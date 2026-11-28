@@ -3,7 +3,7 @@ kit; system fonts only, so the page loads nothing from the internet."""
 
 import json
 
-from radiobooth import LICENSE_URL, __version__
+from radiobooth import LICENSE_URL, PRIVACY_URL, __version__
 
 MARK = (
     '<svg viewBox="0 0 120 100" width="44" height="37" aria-hidden="true"><defs><radialGradient id="g">'
@@ -324,7 +324,8 @@ HTML = f"""<!doctype html>
   </section>
 
   <footer id="footer"><span id="footer-text"></span><a id="terms" href="{LICENSE_URL}" target="_blank"
-    rel="noopener">free software, no warranty (GNU GPL)</a>
+    rel="noopener">free software, no warranty (GNU GPL)</a><span id="privacy"> ·
+    <a href="{PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></span>
     <p class="plex">Works with Plex. Radio Booth is not affiliated with or endorsed by Plex.</p></footer>
 </main>
 </body>
@@ -630,6 +631,7 @@ function render(s) {
   $("footer").classList.remove("hidden");
   $("footer-text").textContent = s.restarting ? "Radio Booth is starting again with the new version..." : "Radio Booth " + s.version + " · this page is only on this computer · ";
   $("terms").classList.toggle("hidden", !!s.restarting);
+  $("privacy").classList.toggle("hidden", !!s.restarting);
 }
 
 async function refresh() {

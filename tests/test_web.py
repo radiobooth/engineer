@@ -1001,3 +1001,5 @@ def test_page_says_works_with_plex_and_not_endorsed():
     from radiobooth import page
 
     assert "Works with Plex. Radio Booth is not affiliated with or endorsed by Plex." in page.HTML
+    # Plex's terms: software that uses Plex links a privacy notice.
+    assert 'href="https://my.radiobooth.fm/privacy"' in page.HTML

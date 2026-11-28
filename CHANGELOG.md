@@ -10,6 +10,7 @@ lines indented): that's what Radio Booth's page shows under "What's new".
   Settings, your account stays connected and the code box stays out of the way. To switch Plex libraries,
   click **Change Plex library** and pick the one you want. **Connect a different account** is still there
   if you need it.
+- **Radio Booth's privacy policy is a click away.** The link is at the bottom of Radio Booth's page.
 
 ## 0.5.8 (2026-11-27)
 

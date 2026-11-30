@@ -488,7 +488,8 @@ function render(s) {
     : st.step === "server" ? "Which Plex server has your music?"
     : st.step === "library" ? "Which Plex library is your music in?"
     : st.step === "plex_wait" ? "Sign in to Plex and allow Radio Booth. Radio Booth never sees your Plex password."
-    : !files && s.plex.ready ? "Plex stopped accepting Radio Booth's sign-in. Sign in again, or use a folder instead."
+    : st.step === "folder" ? "One last thing: where the DJ's breaks go."
+    : !files && e.state === "needs_plex" ? "Plex stopped accepting Radio Booth's sign-in. Sign in again, or use a folder instead."
     : "Is your music in Plex, or in a folder of music files?";
   $("plex-go").textContent = s.music.ready && !files ? (plexDone ? "Change Plex library" : "Sign in to Plex again") : s.music.ready ? "Use Plex instead" : "It's in Plex";
   $("files-go").textContent = s.music.ready && files ? "Change folders" : s.music.ready ? "Use a folder instead" : "It's in a folder";

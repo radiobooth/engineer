@@ -4,7 +4,14 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
-## 0.5.9
+## 0.5.10
+
+- **No more false "Plex stopped accepting" message during setup.** When your Plex server is on another
+  computer (a NAS, say), setup's last step asks where the DJ's breaks folder is from this computer. That
+  step used to say Plex had stopped accepting Radio Booth's sign-in, though nothing was wrong. It now says
+  what it's asking for.
+
+## 0.5.9 (2026-11-30)
 
 - **Switching music libraries no longer asks for a pairing code.** When you click **Change** under
   Settings, your account stays connected and the code box stays out of the way. To switch Plex libraries,

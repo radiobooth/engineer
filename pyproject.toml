@@ -1,6 +1,6 @@
 [project]
 name = "radiobooth"
-version = "0.5.9"
+version = "0.5.10"
 description = "Booth Engineer: the home client for Radio Booth. Turns your own music library into radio shows with an AI DJ."
 readme = "README.md"
 license = "GPL-3.0-or-later"

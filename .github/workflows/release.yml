@@ -90,10 +90,12 @@ jobs:
       - if: runner.os == 'Windows'
         run: uv run python packaging/version_info.py > version_info.txt
         shell: bash
-      # The GPL and the notices for what's bundled (Python itself) go inside the program, so they travel
-      # with every copy, self-updates included. The source link names the release's tag, or for a build
-      # that isn't a release, its commit.
-      - run: uv run python packaging/notices.py "$REF" > NOTICES.txt
+      # The GPL and the notices for what's bundled (Python, PyInstaller's bootloader, mutagen, PyAV and the
+      # FFmpeg libraries it brings, each with its license text) go inside the program, so they travel with
+      # every copy, self-updates included. It stops the build if PyAV brings a library whose license isn't
+      # on file in packaging/licenses/. The source link names the release's tag, or for a build that isn't
+      # a release, its commit.
+      - run: uv run --locked --group build python packaging/notices.py "$REF" > NOTICES.txt
         shell: bash
         env:
           REF: ${{ needs.version.outputs.tag || github.sha }}
@@ -215,7 +217,7 @@ jobs:
           FOOTER: |
             Download the file for your computer. [Setup steps](https://github.com/${{ github.repository }}/blob/main/docs/getting-started.md)
 
-            Booth is free software under the GNU GPL, version 3 or later, with no warranty (LICENSE.txt). The apps also contain Python, the PyInstaller bootloader, mutagen, and PyAV with FFmpeg, under their own licenses (NOTICES-Windows.txt, NOTICES-macOS.txt). [Source code for this release](https://github.com/${{ github.repository }}/tree/${{ needs.version.outputs.tag }})
+            Booth is free software under the GNU GPL, version 3 or later, with no warranty (LICENSE.txt). The apps also contain Python, the PyInstaller bootloader, mutagen, and PyAV with FFmpeg and its libraries (LAME, x264, x265 and more), under their own licenses: their texts are in NOTICES-Windows.txt and NOTICES-macOS.txt, and under Licenses on Radio Booth's page. [Source code for this release](https://github.com/${{ github.repository }}/tree/${{ needs.version.outputs.tag }})
       # On a run started by hand this also makes the tag, on the commit that was built. (A tag made with
       # this token doesn't start the workflow again.)
       - run: >-

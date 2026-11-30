@@ -324,7 +324,8 @@ HTML = f"""<!doctype html>
   </section>
 
   <footer id="footer"><span id="footer-text"></span><a id="terms" href="{LICENSE_URL}" target="_blank"
-    rel="noopener">free software, no warranty (GNU GPL)</a><span id="privacy"> ·
+    rel="noopener">free software, no warranty (GNU GPL)</a><span id="licenses"> ·
+    <a href="/licenses" target="_blank" rel="noopener">Licenses</a></span><span id="privacy"> ·
     <a href="{PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></span>
     <p class="plex">Works with Plex. Radio Booth is not affiliated with or endorsed by Plex.</p></footer>
 </main>
@@ -631,6 +632,7 @@ function render(s) {
   $("footer").classList.remove("hidden");
   $("footer-text").textContent = s.restarting ? "Radio Booth is starting again with the new version..." : "Radio Booth " + s.version + " · this page is only on this computer · ";
   $("terms").classList.toggle("hidden", !!s.restarting);
+  $("licenses").classList.toggle("hidden", !!s.restarting);
   $("privacy").classList.toggle("hidden", !!s.restarting);
 }
 

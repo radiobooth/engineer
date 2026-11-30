@@ -11,6 +11,9 @@ lines indented): that's what Radio Booth's page shows under "What's new".
   click **Change Plex library** and pick the one you want. **Connect a different account** is still there
   if you need it.
 - **Radio Booth's privacy policy is a click away.** The link is at the bottom of Radio Booth's page.
+- **See the licenses of everything inside the app.** Radio Booth is built with free software from many
+  people (Python, FFmpeg, the LAME MP3 encoder and more). Click **Licenses** at the bottom of Radio Booth's
+  page to read their licenses and copyright notices.
 
 ## 0.5.8 (2026-11-27)
 

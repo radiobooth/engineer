@@ -74,8 +74,11 @@ when Booth restarts or the computer sleeps.
 ## Sending the catalog for a show
 
 `PUT <catalog_url>` with a [`catalog`](catalog.schema.json), gzip-compressed (`Content-Encoding: gzip`).
-It is sent only when you have asked for a show, and Booth DJ keeps it in memory just long enough to make
-that one show. It is never stored. → `202`, or `409` if it was already sent.
+It is sent only when you have asked for a show, and Booth DJ keeps it just long enough to make that one
+show: encrypted with a key of its own in Booth DJ's storage while the show is made (so whichever of its
+servers is free can make it), and deleted as soon as the show is made or fails. It is never kept beyond
+that; a storage rule also deletes any copy left after two days. → `202`, `409` if it was already sent, or
+`503` if Booth DJ can't take it right now (send it again on the next check-in).
 
 The one exception is a show your own AI assistant makes, if you connected one to Booth (Booth DJ's MCP
 server). The assistant picks the songs and writes the DJ's breaks itself, so while it works on that show

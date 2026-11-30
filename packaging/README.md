@@ -6,9 +6,12 @@ Files the release workflow uses to build the double-click apps.
   with rounded corners; 16 to 24 px are just the lit on-air light, as the kit says for small sizes.
 - `version_info.py`: writes the Windows file details (name "Radio Booth", version from `radiobooth`), and
   holds the copyright line the apps use.
-- `notices.py`: writes `NOTICES.txt` (the copyright, the GPL, where the source is, and the licenses of the
-  Python, PyInstaller bootloader and mutagen bundled in the apps). It goes inside each program with `LICENSE`, in the
-  Mac app's Resources, and next to the downloads.
+- `notices.py`: writes `NOTICES.txt`: the copyright, where the source is, and the license texts of everything
+  bundled in the apps (Python and the libraries it's built with, the PyInstaller bootloader, mutagen, PyAV, and
+  FFmpeg with the libraries PyAV builds it with). It goes inside each program with `LICENSE`, in the Mac app's
+  Resources, and next to the downloads; Radio Booth's page serves it at `/licenses` (the **Licenses** link) and
+  `booth license` prints it. Texts the installed packages don't carry are in `licenses/` (sources in its
+  README). The build stops when PyAV bundles a library or FFmpeg option it has no license for.
 - `booth.icns`: the Mac app icon, from the same kit: the 1024 icon drawn on Apple's icon grid (an 824 px
   rounded square with a soft shadow), and the lit light alone at 16 px.
 - `macos/launcher.c`: the Mac app's main program. Built for both chips in one file; it starts the Booth

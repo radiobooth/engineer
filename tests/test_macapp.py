@@ -147,23 +147,171 @@ def test_the_app_bundle_is_put_together(tmp_path):
     )
 
 
-def test_notices_name_the_holder_the_version_source_and_python(monkeypatch):
+def load_notices():
     sys.path.insert(0, str(Path(__file__).parent.parent / "packaging"))
     try:
         import notices
         import version_info
     finally:
         sys.path.pop(0)
+    return notices, version_info
+
+
+# What PyAV 19.0.2's wheels bundle (its library folder, and FFmpeg's --enable- options that bring in code).
+WINDOWS_LIBS = [
+    "avcodec-63-27.dll",
+    "avdevice-63-2b.dll",
+    "avfilter-12-87.dll",
+    "avformat-63-e8.dll",
+    "avutil-61-e5.dll",
+    "libSvtAv1Enc-7a.dll",
+    "libdav1d-54.dll",
+    "libgcc_s_seh-1-3e.dll",
+    "libiconv-2-5e.dll",
+    "libopus-0-27.dll",
+    "libsharpyuv-90.dll",
+    "libstdc++-6-7a.dll",
+    "libvmaf-e1.dll",
+    "libvpl-45.dll",
+    "libvpx-1-dd.dll",
+    "libwebp-ab.dll",
+    "libwebpmux-0b.dll",
+    "libwinpthread-1-3e.dll",
+    "libx264-165-0f.dll",
+    "libx265-ee.dll",
+    "swresample-7-4f.dll",
+    "swscale-10-9a.dll",
+    "zlib1-4d.dll",
+]
+MAC_LIBS = [
+    "libSvtAv1Enc.4.2.0.dylib",
+    "libavcodec.63.1.102.dylib",
+    "libavdevice.63.1.102.dylib",
+    "libavfilter.12.1.102.dylib",
+    "libavformat.63.1.102.dylib",
+    "libavutil.61.1.102.dylib",
+    "libdav1d.7.dylib",
+    "libopus.0.dylib",
+    "libsharpyuv.0.1.2.dylib",
+    "libswresample.7.1.102.dylib",
+    "libswscale.10.1.102.dylib",
+    "libvmaf.3.dylib",
+    "libvpx.12.dylib",
+    "libwebp.7.2.0.dylib",
+    "libwebpmux.3.1.2.dylib",
+    "libx264.165.dylib",
+    "libx265.217.dylib",
+]
+CODECS = [
+    "version3",
+    "shared",
+    "libdav1d",
+    "libmp3lame",
+    "libopus",
+    "libsvtav1",
+    "libvmaf",
+    "libvpx",
+    "libwebp",
+    "zlib",
+    "libx265",
+    "libx264",
+]
+WINDOWS_FLAGS = [*CODECS, "mediafoundation", "nvenc", "nvdec", "amf", "libvpl"]
+MAC_FLAGS = [*CODECS, "videotoolbox", "audiotoolbox"]
+
+
+@pytest.fixture
+def notices(monkeypatch):
+    notices, _ = load_notices()
     monkeypatch.setattr(notices, "python_license", lambda: "PSF LICENSE AGREEMENT\n")
-    text = notices.render("0.3.0")
+    monkeypatch.setattr(notices, "installed_version", lambda package: "1.0")
+    monkeypatch.setattr(notices, "package_license", lambda package, name: f"{package}'s {name}\n")
+    return notices
+
+
+def ffmpeg(notices, libs, flags, license="LGPL version 3 or later"):
+    return notices.FFmpeg("9.0.2", license, frozenset(flags), tuple(libs))
+
+
+def test_notices_name_the_holder_the_version_source_and_python(notices):
+    _, version_info = load_notices()
+    ff = ffmpeg(notices, MAC_LIBS, MAC_FLAGS)
+    text = notices.render("0.3.0", ffmpeg=ff, python_version="3.13.9", plat="darwin")
     assert text.startswith("Radio Booth 0.3.0\nCopyright \u00a9 2026 Thomas Bohmbach, Jr.")
-    assert "radiobooth/engineer/tree/v0.3.0" in text and "== Python " in text and "PSF LICENSE" in text
+    assert (
+        "radiobooth/engineer/tree/v0.3.0" in text and "== Python 3.13.9 ==" in text and "PSF LICENSE" in text
+    )
     assert "Copyright \u00a9 2026 Thomas Bohmbach, Jr.\n" in text
-    assert "/engineer/tree/abc123\n" in notices.render("0.3.0", ref="abc123")  # a build, not a release
+    assert "/engineer/tree/abc123\n" in notices.render(
+        "0.3.0", "abc123", ff, "3.13.9"
+    )  # a build, not a release
     assert "Thomas Bohmbach, Jr. GNU GPL v3 or later." in version_info.render("0.3.0")
-    monkeypatch.setattr(notices, "python_license", lambda: (_ for _ in ()).throw(SystemExit("no license")))
+    notices.python_license = lambda: (_ for _ in ()).throw(SystemExit("no license"))
     with pytest.raises(SystemExit):
-        notices.render("0.3.0")
+        notices.render("0.3.0", ffmpeg=ff, python_version="3.13.9")
+
+
+@pytest.mark.parametrize(
+    ("libs", "flags", "plat", "only_here"),
+    [
+        (WINDOWS_LIBS, WINDOWS_FLAGS, "win32", ["Intel VPL", "GCC runtime libraries", "winpthreads"]),
+        (MAC_LIBS, MAC_FLAGS, "darwin", ["libedit"]),
+    ],
+)
+def test_notices_carry_every_bundled_librarys_license_text(notices, libs, flags, plat, only_here):
+    text = notices.render("0.3.0", ffmpeg=ffmpeg(notices, libs, flags), python_version="3.13.9", plat=plat)
+    for name in ("FFmpeg 9.0.2", "LAME", "x264", "x265", "Opus", "libvpx", "SVT-AV1", "OpenSSL", *only_here):
+        assert f"== {name} ==" in text or f"\n{name}\n" in text, name
+    # The texts themselves, not just names: LAME's notice and the full LGPL it points to, Opus's BSD terms.
+    assert "Copyright (c) 1999 Mark Taylor" in text and "GNU LESSER GENERAL PUBLIC LICENSE" in text
+    assert "Redistributions in binary form must reproduce the above copyright" in text
+    assert "pyinstaller's COPYING.txt" in text and "av's LICENSE.txt" in text
+    assert text.count("== GNU General Public License, version 2 ==") == 1  # each full text once
+
+
+def test_both_macs_get_the_same_notices(notices):
+    # The Mac app holds both chips' programs and one NOTICES.txt; the Intel FFmpeg is built with one more
+    # option, which must not change the notices.
+    arm = "--disable-static --enable-shared --enable-version3 --disable-alsa " + " ".join(
+        f"--enable-{f}" for f in MAC_FLAGS
+    )
+    intel = arm + " --disable-avx512"
+    assert notices.enabled(arm) == notices.enabled(intel) == frozenset(MAC_FLAGS)
+    a, i = (
+        notices.FFmpeg("9.0.2", "LGPL version 3 or later", notices.enabled(c), tuple(MAC_LIBS))
+        for c in (arm, intel)
+    )
+    assert notices.render("0.3.0", ffmpeg=a, python_version="3.13.9") == notices.render(
+        "0.3.0", ffmpeg=i, python_version="3.13.9"
+    )
+
+
+@pytest.mark.parametrize(
+    ("libs", "flags", "license", "says"),
+    [
+        ([*MAC_LIBS, "libfreetype.6.dylib"], MAC_FLAGS, "LGPL version 3 or later", "libfreetype.6.dylib"),
+        (MAC_LIBS, [*MAC_FLAGS, "libass"], "LGPL version 3 or later", "--enable-libass"),
+        (MAC_LIBS, [*MAC_FLAGS, "nonfree"], "nonfree and unredistributable", "can't be shared"),
+    ],
+)
+def test_a_library_without_a_known_license_stops_the_build(notices, libs, flags, license, says):
+    with pytest.raises(SystemExit, match=says):
+        notices.render("0.3.0", ffmpeg=ffmpeg(notices, libs, flags, license), python_version="3.13.9")
+
+
+def test_another_python_needs_its_license_file_refreshed(notices):
+    with pytest.raises(SystemExit, match="refresh it"):
+        notices.render("0.3.0", ffmpeg=ffmpeg(notices, MAC_LIBS, MAC_FLAGS), python_version="3.14.1")
+
+
+def test_every_license_text_named_is_on_file():
+    notices, _ = load_notices()
+    named = {t for p in (*notices.PYTHON_PARTS, *notices.CODEC_PARTS) for t in p.texts}
+    named |= {f"{f}.txt" for f in notices.FULL_TEXTS} | {"ffmpeg.txt"}
+    on_file = {p.name for p in notices.LICENSES.glob("*.txt")}
+    assert named == on_file  # and nothing on file goes unused
+    for name in on_file:
+        assert len((notices.LICENSES / name).read_text(encoding="utf-8")) > 200, name
 
 
 def test_a_newer_download_restarts_the_booth_that_starts_at_sign_in(tmp_path, monkeypatch):

@@ -1003,3 +1003,15 @@ def test_page_says_works_with_plex_and_not_endorsed():
     assert "Works with Plex. Radio Booth is not affiliated with or endorsed by Plex." in page.HTML
     # Plex's terms: software that uses Plex links a privacy notice.
     assert 'href="https://my.radiobooth.fm/privacy"' in page.HTML
+
+
+def test_the_page_links_the_licenses_it_serves(booth):
+    # The notices for what the app bundles are one click from the page, behind the page key like the rest.
+    from radiobooth import page
+
+    _, port, key, _ = booth
+    assert 'href="/licenses"' in page.HTML
+    assert call(port, "GET", "/licenses")[0] == 403
+    status, headers, body = call(port, "GET", "/licenses", headers={"Cookie": f"{web.COOKIE}={key}"})
+    assert status == 200 and headers["Content-Type"] == "text/plain; charset=utf-8"
+    assert b"GNU GENERAL PUBLIC LICENSE" in body and b"Radio Booth" in body

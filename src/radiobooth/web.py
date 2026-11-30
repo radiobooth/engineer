@@ -735,6 +735,10 @@ def handler(app: App, key: str, origins: set[str]) -> type[BaseHTTPRequestHandle
                 return self._send(403, page.LOCKED.encode(), "text/html; charset=utf-8")
             if path == "/":
                 return self._send(200, page.HTML.encode(), "text/html; charset=utf-8")
+            if path == "/licenses":  # Radio Booth's license and the notices for what the app bundles
+                from radiobooth.cli import license_text
+
+                return self._send(200, license_text().encode(), "text/plain; charset=utf-8")
             if path == "/page.js":
                 return self._send(200, page.SCRIPT.encode(), "text/javascript; charset=utf-8")
             if path == "/api/state":

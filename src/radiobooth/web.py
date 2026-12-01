@@ -369,8 +369,8 @@ class App:
                 )
             if not playlist_target.MIXING.acquire(blocking=False):
                 raise SetupError(
-                    "Radio Booth is making a show into one file for a phone right now. Try again when"
-                    " that's done."
+                    "Radio Booth is busy with a show (copying it, or making it into one file, maybe for a"
+                    " phone). Try again when that's done."
                 )
             try:
                 self.copy = {"show_id": show_id, "kind": kind, "done": 0, "total": 0, "finished": False}

@@ -69,6 +69,11 @@ def guided(
         # `booth run` or the app runs here already (a container's, say): it takes these up, and reads the
         # music itself (one at a time: not here as well).
         say("Radio Booth is already running here, and picks up these settings by itself in a few seconds.")
+        if onboard.in_container():
+            say(
+                "If it runs in another container, that one needs any new folder mounted too: start it again"
+                " with the same -v options you gave here."
+            )
         say(f"\nNow ask for a show on your phone. It shows up {where} a few minutes later.")
         return 0
     if folder:

@@ -376,6 +376,14 @@ def wiring(settings: dict) -> tuple:
     return tuple(settings.get(k) for k in WIRING) + (people,)
 
 
+def music_changed(before: dict, after: dict) -> bool:
+    """Whether `after` reads music from somewhere else than `before` (another folder, or Plex instead)."""
+    return (folder_mode(before), folder_settings(before)[0]["music"]) != (
+        folder_mode(after),
+        folder_settings(after)[0]["music"],
+    )
+
+
 def ready(settings: dict) -> bool:
     """Whether `settings` are complete enough to check in with (paired, nothing missing)."""
     return bool(settings.get("device_token") and settings.get("server")) and not needs(settings)[1]
@@ -679,7 +687,10 @@ class Engine:
                 before = {p["id"]: p["device_token"] for p in config.people(settings)}
                 now = {p["id"]: p["device_token"] for p in config.people(self._load_or(settings))}
                 self.unpaired = {i for i in self.unpaired if i in now and now[i] == before.get(i)}
-                self.scan_music(again=True)  # the music folder may be another now: read it in the background
+                if music_changed(
+                    settings, self._load_or(settings)
+                ):  # another folder: read it in the background
+                    self.scan_music(again=True)
                 continue
             except LinkError as e:
                 if e.status == 401:

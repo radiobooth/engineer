@@ -82,7 +82,10 @@ def qr_text(text: str) -> str:
 
 
 def status(args: argparse.Namespace) -> int:
-    settings = config.load()
+    try:
+        settings = config.load()
+    except (OSError, ValueError) as e:
+        return fail("status", f"couldn't read Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"Radio Booth {__version__}")
     if engine.folder_mode(settings):
         found, missing = engine.folder_settings(settings)
@@ -243,7 +246,7 @@ def shows(args: argparse.Namespace) -> int:
         return copy_show(app, show, "file" if action == "file" else "folder")
     except SetupError as e:
         return fail("shows", str(e))
-    except OSError as e:  # the settings couldn't be read or saved
+    except (OSError, ValueError) as e:  # the settings couldn't be read (damaged) or saved
         return fail("shows", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
@@ -376,7 +379,7 @@ def people(args: argparse.Namespace) -> int:
         return plex_user(app, who, name, args.user, args.nobody)
     except SetupError as e:
         return fail("people", str(e))
-    except OSError as e:  # the settings couldn't be read or saved
+    except (OSError, ValueError) as e:  # the settings couldn't be read (damaged) or saved
         return fail("people", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 

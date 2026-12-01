@@ -206,11 +206,14 @@ def is_locked(path: Path) -> bool:
     """Whether another process holds `path`'s lock (`booth run` or the app holds run.lock while it runs).
     Looking takes the lock for a moment; those that start then try more than once. A lock file that can't
     be made (a folder that can't be written) means nothing runs from there."""
-    try:
-        f = lock_file(path)
-    except OSError:
-        return False
-    if f is None:
-        return True
-    unlock_close(f)
-    return False
+    for i in range(3):  # another looker may hold it for a moment too: only a lock that stays counts
+        try:
+            f = lock_file(path)
+        except OSError:
+            return False
+        if f is not None:
+            unlock_close(f)
+            return False
+        if i < 2:
+            time.sleep(0.1)
+    return True

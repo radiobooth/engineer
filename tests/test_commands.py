@@ -730,15 +730,27 @@ def test_settings_held_elsewhere_too_long_are_an_error(home):
     assert config.load()["x"] == 1
 
 
-def test_the_engine_reads_a_new_music_folder_after_a_change(home, monkeypatch):
+def test_the_engine_reads_a_new_music_folder_after_a_change_and_only_then(home, monkeypatch):
     folder_booth(home)
-    scans, done = [], threading.Event()
+    (home / "Other music").mkdir()
+    scans, rounds, done = [], [], threading.Event()
     monkeypatch.setattr(engine.Engine, "scan_music", lambda self, again=False: scans.append(again))
 
     def run_desks(found, *, sleep, unpaired):
-        if not done.is_set() and len(scans) == 0:
-            done.set()
+        rounds.append(len(scans))
+        if len(rounds) == 1:  # someone added: the same music, nothing to read
+            person = {
+                "id": "p_jen",
+                "device_token": "be_jen",
+                "name": "Jen",
+                "server": "https://booth.example",
+            }
+            config.update({"people": [person]})
             raise engine.SettingsChanged
+        if len(rounds) == 2:  # another music folder: read it
+            config.update({"music_folder": str(home / "Other music")})
+            raise engine.SettingsChanged
+        done.set()
         raise engine._Stopped
 
     monkeypatch.setattr(engine, "run_desks", run_desks)
@@ -746,7 +758,7 @@ def test_the_engine_reads_a_new_music_folder_after_a_change(home, monkeypatch):
     e.start()
     assert done.wait(5)
     e.stop()
-    assert scans == [True]
+    assert rounds == [0, 0, 1] and scans == [True]
 
 
 def test_setup_says_when_settings_cant_be_saved(home, monkeypatch, capsys):
@@ -931,3 +943,23 @@ def test_pairing_beside_a_running_booth_says_it_takes_it_up(home, monkeypatch, c
     finally:
         lock.close()
     assert "uses it within a few seconds" in capsys.readouterr().err
+
+
+def test_a_damaged_config_is_explained(home, capsys):
+    config.path().parent.mkdir(parents=True, exist_ok=True)
+    config.path().write_text("{not json", encoding="utf-8")
+    for command in (["status"], ["shows"], ["people"]):
+        assert cli.main(command) == 1
+        assert "Radio Booth's settings" in capsys.readouterr().err
+
+
+def test_a_pairing_that_cant_be_saved_says_the_code_is_used(home, monkeypatch, capsys):
+    config.save({})
+    monkeypatch.setattr(web.Link, "redeem", lambda self, code, name: "be_new")
+
+    def busy(**k):
+        raise TimeoutError("busy")
+
+    monkeypatch.setattr(config, "changing", busy)
+    assert cli.main(["pair", "ABCD-2345", "--server", "https://booth.example"]) == 1
+    assert "get a new one" in capsys.readouterr().err

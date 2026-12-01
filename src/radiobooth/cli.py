@@ -373,9 +373,17 @@ def pair(args: argparse.Namespace) -> int:
     except LinkError as e:
         print(f"booth pair: {e}", file=sys.stderr)
         return 1
-    with config.changing():
-        kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's now
-        saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
+    try:
+        with config.changing():
+            kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's
+            saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
+    except (OSError, ValueError) as e:
+        print(
+            f"booth pair: couldn't save the pairing ({getattr(e, 'strerror', None) or e}). The code is used"
+            " up: get a new one on your phone and try again.",
+            file=sys.stderr,
+        )
+        return 1
     running = config.is_locked(saved.parent / "run.lock")
     nxt = "The Radio Booth running here uses it within a few seconds." if running else "Next: booth run"
     print(f"Paired as {args.name!r}. Settings saved in {saved}. {nxt}", file=sys.stderr)
@@ -455,8 +463,9 @@ def run(args: argparse.Namespace) -> int:
                 settings = repaired(settings)
             else:
                 break
-            settings = folders_there(settings, log)
-            scanner.scan_music(again=True)  # the music folder may be another now
+            before, settings = settings, folders_there(settings, log)
+            if engine.music_changed(before, settings):  # another music folder: read it in the background
+                scanner.scan_music(again=True)
         if args.once:
             wait_sending()  # a file for a phone that check-in started finishes before Booth exits
     except LinkError as e:

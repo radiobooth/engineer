@@ -4,12 +4,15 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
-## 0.5.10
+## 0.5.11
 
 - **Easier to install on Linux, a NAS or as a command.** `uv tool install radiobooth` installs Radio Booth
   and `uv tool upgrade radiobooth` updates it. For Docker there's a ready-made image,
   `ghcr.io/radiobooth/engineer`, for Intel and ARM machines, so there's nothing to build yourself. The
   double-click apps for Windows and macOS are unchanged.
+
+## 0.5.10 (2026-11-30)
+
 - **No more false "Plex stopped accepting" message during setup.** When your Plex server is on another
   computer (a NAS, say), setup's last step asks where the DJ's breaks folder is from this computer. That
   step used to say Plex had stopped accepting Radio Booth's sign-in, though nothing was wrong. It now says

@@ -219,7 +219,7 @@ wheels = [
 
 [[package]]
 name = "radiobooth"
-version = "0.5.10"
+version = "0.5.11"
 source = { editable = "." }
 dependencies = [
     { name = "av" },

@@ -80,9 +80,7 @@ docker run -d --name booth --restart unless-stopped -e TZ=America/Chicago \
   ghcr.io/radiobooth/engineer
 ```
 
-Use your own folder and time zone. On a Synology NAS, follow
-[A Synology NAS](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#a-synology-nas) for
-Container Manager. Updating, and what each step does, are in
+Use your own folder and time zone. Updating, and what each step does, are in
 [Docker](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#docker-for-example-on-a-nas).
 
 ## First run

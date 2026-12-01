@@ -11,7 +11,6 @@ the rest:
 
 - [Linux](#linux)
 - [Docker, for example on a NAS](#docker-for-example-on-a-nas)
-- [A Synology NAS](#a-synology-nas)
 - [Radio Booth as a command on a Mac](#booth-as-a-command-on-a-mac)
 - [What isn't supported yet](#what-isnt-supported-yet)
 
@@ -103,61 +102,6 @@ being on another computer, since the two don't see the same folders, which is wh
 Settings and the pairing live in the `booth-config` volume. You can also set everything by environment
 instead of running setup (`PLEX_URL`, `PLEX_TOKEN`, `BOOTH_BREAKS_LIBRARY`, `BOOTH_BREAKS_DIR`, see the
 [README](../README.md#settings-by-hand)), but you still need `booth pair` once, with `-it`, for the pairing code.
-
-## A Synology NAS
-
-On a Synology NAS that runs Plex (the Plex Media Server package), Radio Booth runs in Container Manager. It
-needs no ports and has no page of its own there: you set it up once over SSH, then Container Manager keeps it
-running.
-
-1. **Make the `Radio Booth` library in Plex**, as in [the Plex side](getting-started.md#with-plex): for
-   example a `Radio Booth` folder in your `audio` shared folder, added to Plex as a Music library named
-   `Radio Booth`, with read permission for the user `PlexMediaServer`.
-2. **Make a folder for Radio Booth's settings**: in File Station, a `radiobooth` folder inside the `docker`
-   shared folder (Container Manager creates that shared folder when it's installed).
-3. **Turn on SSH** (**Control Panel > Terminal & SNMP > Enable SSH service**), sign in from a computer
-   (`ssh you@your-nas`) and run setup once:
-
-   ```sh
-   sudo docker run -it --rm \
-     -v /volume1/docker/radiobooth:/config \
-     -v "/volume1/audio/Radio Booth:/breaks" \
-     ghcr.io/radiobooth/engineer setup
-   ```
-
-   Open the Plex sign-in link it prints, in a browser on any device. When it asks where the folder is from
-   this computer, type `/breaks`. For the pairing code, tap **Get a pairing code** on your phone's Radio
-   Booth page. Say **no** to starting automatically. When it says it's on air, press Ctrl+C. You can turn
-   SSH off again afterwards.
-4. **Keep it running with Container Manager**: open **Project > Create**, name it `radiobooth`, choose
-   `/docker/radiobooth` as its path, pick **Create docker-compose.yml** and paste:
-
-   ```yaml
-   services:
-     booth:
-       image: ghcr.io/radiobooth/engineer:latest
-       container_name: radiobooth
-       restart: unless-stopped
-       environment:
-         TZ: America/Chicago
-       volumes:
-         - /volume1/docker/radiobooth:/config
-         - /volume1/audio/Radio Booth:/breaks
-   ```
-
-   Put your own time zone in `TZ`, and your own volume and folder names if they differ (File Station's
-   folder **Properties** shows the full path). Click **Next** and **Done**: the project starts.
-
-What Radio Booth is doing shows under **Container > radiobooth > Log**. To update, open the project, click
-**Action > Build** (it pulls the newest image) or stop it, pull `ghcr.io/radiobooth/engineer:latest` under
-**Image**, and start it again. Your settings and pairing stay in `docker/radiobooth`.
-
-If your music is a plain folder on the NAS instead of Plex, skip step 1 and the `/breaks` mount. Mount the
-shared folder your music is in, for example `/volume1/music:/music`, and set `BOOTH_SOURCE: folder`,
-`BOOTH_MUSIC_FOLDER: /music` and `BOOTH_SHOWS_FOLDER: "/music/Radio Booth shows"` under `environment`. Pair
-once over SSH with the same mount and settings (`-e BOOTH_SOURCE=folder ...`), running `pair` instead of
-`setup`. Keep the shows folder inside the same mount as your music: playlists name songs relative to
-themselves, so they play from any computer that opens the shared folder.
 
 <a id="an-intel-mac"></a>
 

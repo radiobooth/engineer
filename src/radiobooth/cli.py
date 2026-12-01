@@ -21,8 +21,8 @@ NEEDS_SETUP, NEEDS_PAIRING, ALREADY_RUNNING = 3, 4, 5
 
 COMMANDS = {
     "setup": (
-        "Set up Radio Booth step by step: sign in to Plex, pick your music, connect to your Radio Booth"
-        " account."
+        "Set up Radio Booth step by step: choose your music (in Plex or in a folder), connect to your Radio"
+        " Booth account."
     ),
     "index": "Read your music library and write a catalog file (nothing leaves this machine).",
     "scan": (
@@ -39,6 +39,17 @@ COMMANDS["license"] = (
     "Show Radio Booth's license (GNU GPL v3 or later) and the notices for what the app bundles."
 )
 COMMANDS["render"] = "Make one MP3 of a show, with a chapter per song and break, from its playlist."
+COMMANDS["status"] = (
+    "Say how Radio Booth is set up here: your music, where shows go, your account, who else it serves."
+)
+COMMANDS["shows"] = (
+    "List your latest shows; copy one to a folder, make it into one MP3, or remove it (as on Radio Booth's"
+    " page)."
+)
+COMMANDS["people"] = (
+    "Make shows for other people with their own Radio Booth account too, from the same music (Add another"
+    " person on Radio Booth's page)."
+)
 COMMANDS["app"] = (
     "Run Radio Booth with its page in your browser (setup, status, settings), or open the page of the Radio "
     "Booth already running here."
@@ -93,12 +104,56 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--replace",
                 action="store_true",
-                help="drop the Radio Booth account this computer is connected to now (to share it, use Add "
-                "another person on Radio Booth's page instead)",
+                help="drop the Radio Booth account this computer is connected to now (to share it, use "
+                "booth people add instead)",
             )
         if name == "setup":
             p.add_argument("--server", help=argparse.SUPPRESS)
             p.add_argument("--name", default=socket.gethostname(), help="what to call this machine")
+            where = p.add_mutually_exclusive_group()
+            where.add_argument(
+                "--plex", action="store_const", const="plex", dest="source", help="your music is in Plex"
+            )
+            where.add_argument(
+                "--folder", metavar="MUSIC", help="your music is in this folder of music files (not in Plex)"
+            )
+            p.add_argument("--shows", metavar="FOLDER", help="with --folder: the folder your shows go into")
+        if name == "status":
+            p.add_argument(
+                "--qr", action="store_true", help="also draw your phone page's address as a QR code"
+            )
+        if name == "shows":
+            p.add_argument(
+                "--for", dest="person", metavar="NAME", help="another person's shows (see booth people)"
+            )
+            acts = p.add_subparsers(dest="action", metavar="ACTION")
+            acts.add_parser("list", help="list the latest shows (the default)")
+            for act, text in (
+                ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
+                ("file", "mix a show into one MP3, with a chapter for each song and break"),
+                ("remove", "delete a show's playlist and breaks (never your music)"),
+            ):
+                a = acts.add_parser(act, help=text, description=text)
+                a.add_argument("show", help="the show's number in booth shows, or its id")
+                a.add_argument("--for", dest="person", metavar="NAME", help="another person's show")
+                if act == "remove":
+                    a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
+        if name == "people":
+            acts = p.add_subparsers(dest="action", metavar="ACTION")
+            acts.add_parser("list", help="who Radio Booth here makes shows for (the default)")
+            a = acts.add_parser("add", help="add someone, with a pairing code from their phone")
+            a.add_argument("code", nargs="?", help="the code (asked for if left out)")
+            a = acts.add_parser("remove", help="stop making shows for someone")
+            a.add_argument("name", help="their name (or id) in booth people")
+            a = acts.add_parser(
+                "plex",
+                help="share someone's playlists with their Plex user (lists your Plex users without one)",
+            )
+            a.add_argument("name", help="their name (or id) in booth people")
+            a.add_argument("user", nargs="?", help="the Plex user: their number in the list, or their name")
+            a.add_argument(
+                "--nobody", action="store_true", help="stop sharing; their playlists stay in yours"
+            )
         if name == "run":
             p.add_argument(
                 "--library",
@@ -287,8 +342,7 @@ def pair(args: argparse.Namespace) -> int:
             )
             print(
                 f"booth pair: this computer is already connected to {whose}, and pairing again would drop it."
-                "\n  To make shows for someone else too, open Radio Booth's page (booth app), go to Settings "
-                "and use Add another person with a code from their phone."
+                "\n  To make shows for someone else too: booth people add, with a code from their phone."
                 "\n  To switch this computer to another account for good: booth pair --replace",
                 file=sys.stderr,
             )
@@ -341,19 +395,33 @@ def run(args: argparse.Namespace) -> int:
     lock = single_instance(config.path().parent / "run.lock")
     if lock is None:
         print(
-            "booth run: Radio Booth is already running on this computer. If you just changed its settings, "
-            "close the other Radio Booth window and open Radio Booth again so they take effect.",
+            "booth run: Radio Booth is already running on this computer. It picks up changes to its settings "
+            "by itself within a few seconds.",
             file=sys.stderr,
         )
         return ALREADY_RUNNING
-    desks, people = engine.desks(settings, log, Link, music=args.library)
-    log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
-
-    def unpaired(i: int) -> None:
-        log(f"This computer was removed from {people[i - 1]['name']}'s Radio Booth.")
+    gone: set[tuple[str, str]] = set()  # (person, token) whose Radio Booth account forgot this computer
 
     try:
-        run_desks(desks, once=args.once, unpaired=unpaired)
+        while True:
+            skip = {p["id"] for p in config.people(settings) if (p["id"], p["device_token"]) in gone}
+            desks, people = engine.desks(settings, log, Link, skip=skip, music=args.library)
+            log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
+            if people:
+                log(f"Also making shows for {', '.join(p['name'] for p in people)}.")
+
+            def unpaired(i: int, people: list[dict] = people) -> None:
+                gone.add((people[i - 1]["id"], people[i - 1]["device_token"]))
+                log(f"This computer was removed from {people[i - 1]['name']}'s Radio Booth.")
+
+            sleep = None if args.once else engine.watched_sleep(settings, nap)
+            try:
+                run_desks(desks, once=args.once, unpaired=unpaired, sleep=sleep)
+            except engine.SettingsChanged:
+                log("Radio Booth's settings changed: connecting again with them.")
+                settings = config.load()
+                continue
+            break
         if args.once:
             wait_sending()  # a file for a phone that check-in started finishes before Booth exits
     except LinkError as e:
@@ -364,6 +432,12 @@ def run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         return 0
     return 0
+
+
+def nap(seconds: float) -> bool:
+    """A plain wait, for `engine.watched_sleep` (never cut short)."""
+    time.sleep(seconds)
+    return False
 
 
 def single_instance(path: Path):
@@ -391,7 +465,11 @@ def setup(args: argparse.Namespace) -> int:
     from radiobooth.setup_flow import guided
 
     server = args.server or os.environ.get("BOOTH_SERVER") or config.load().get("server") or DEFAULT_SERVER
-    return guided(server, args.name)
+    if args.shows and not args.folder:
+        print("booth setup: --shows goes with --folder.", file=sys.stderr)
+        return 2
+    source = "folder" if args.folder else args.source
+    return guided(server, args.name, source=source, music=args.folder, shows=args.shows)
 
 
 def app(args: argparse.Namespace) -> int:
@@ -591,7 +669,12 @@ def dispatch(argv: list[str] | None) -> int:
         return 0
     if args.command == "index":
         return index(args)
+    from radiobooth import commands as more
+
     commands = {
+        "people": more.people,
+        "shows": more.shows,
+        "status": more.status,
         "app": app,
         "deliver": deliver,
         "license": license_,

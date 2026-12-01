@@ -346,6 +346,68 @@ def desks(
     return out, people
 
 
+# The saved settings `desks` builds from: when they change while Booth runs (`booth setup`, `booth people`
+# or `booth pair` run in another window or a `docker exec`), Booth starts its check-ins again with them.
+WIRING = (
+    "server",
+    "device_token",
+    "music_source",
+    "music_folder",
+    "shows_folder",
+    "library_name",
+    "plex_url",
+    "plex_token",
+    "music_library",
+    "breaks_library",
+    "breaks_dir",
+)
+WATCH_S = 5  # how often a waiting Booth looks at the config file for those changes
+
+
+def wiring(settings: dict) -> tuple:
+    """What of `settings` the check-ins are built from (see WIRING), to compare."""
+    people = tuple(
+        (p["id"], p["device_token"], p["name"], json.dumps(p.get("plex_user"), sort_keys=True))
+        for p in config.people(settings)
+    )
+    return tuple(settings.get(k) for k in WIRING) + (people,)
+
+
+def ready(settings: dict) -> bool:
+    """Whether `settings` are complete enough to check in with (paired, nothing missing)."""
+    return bool(settings.get("device_token") and settings.get("server")) and not needs(settings)[1]
+
+
+class SettingsChanged(Exception):
+    """Raised from a watched wait: the settings the check-ins were built from changed."""
+
+
+def watched_sleep(
+    built_from: dict,
+    wait: Callable[[float], bool],
+    load: Callable[[], dict] = config.load,
+    every: float = WATCH_S,
+) -> Callable[[float], None]:
+    """A sleep for `run_desks` that raises SettingsChanged once the saved settings differ from `built_from`
+    in what matters (and are complete: a setup half done elsewhere changes nothing yet). `wait(seconds)`
+    waits, returning True to stop waiting early (it raises nothing itself)."""
+    before = wiring(built_from)
+
+    def sleep(seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if wait(min(left, every)):
+                return
+            try:
+                now = load()
+            except (OSError, ValueError):  # being written, or damaged: look again next time
+                continue
+            if wiring(now) != before and ready(now):
+                raise SettingsChanged
+
+    return sleep
+
+
 # What the Booth page says about the engine.
 NOT_SET_UP, STARTING, ON_AIR, OFFLINE, NEEDS_PAIRING, NEEDS_PLEX, NEEDS_FOLDER, STOPPED = (
     "not_set_up",
@@ -524,9 +586,10 @@ class Engine:
             self.state = ON_AIR
 
     def _loop(self, stop: threading.Event, previous: threading.Thread | None = None) -> None:
-        def sleep(seconds: float) -> None:
+        def wait(seconds: float) -> bool:
             if stop.wait(seconds):
                 raise _Stopped
+            return False
 
         if previous is not None:
             previous.join()
@@ -549,6 +612,7 @@ class Engine:
                 continue
             if self.state != NEEDS_PLEX:
                 self.state = STARTING
+            sleep = watched_sleep(settings, wait, self._load)
             try:
                 found_desks, people = desks(
                     settings,
@@ -584,6 +648,10 @@ class Engine:
                 run_desks(found_desks, sleep=sleep, unpaired=unpaired)
             except _Stopped:
                 break
+            except SettingsChanged:
+                self.log("Radio Booth's settings changed: connecting again with them.")
+                self.unpaired = set()
+                continue
             except LinkError as e:
                 if e.status == 401:
                     self.log("This computer was removed from your Radio Booth: pair it again.")
@@ -597,3 +665,17 @@ class Engine:
                 break
         if self._thread is None:  # stopped, not replaced by a newer start
             self.state = STOPPED
+
+
+class Idle(Engine):
+    """An engine that never runs, for the `booth` commands that change settings while `booth run` (or the
+    app) runs elsewhere: that one notices the change by itself (see `watched_sleep`)."""
+
+    def __init__(self):
+        super().__init__(echo=False)
+
+    def start(self) -> None:
+        pass
+
+    def scan_music(self, again: bool = False) -> bool:
+        return False

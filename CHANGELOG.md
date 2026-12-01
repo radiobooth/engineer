@@ -4,6 +4,19 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.12
+
+- **Everything on Radio Booth's page now works from the `booth` command too**, for a NAS, a server or a
+  container with no browser. `booth status` says how Radio Booth is set up and where your phone page is.
+  `booth shows` lists your latest shows, and `booth shows copy`, `booth shows file` and `booth shows remove`
+  do what the buttons under each show do. `booth people add` shares Radio Booth with someone who has their
+  own account, `booth people plex` picks their Plex user, and `booth people remove` stops making their shows.
+- **`booth setup` works with music in a folder**, not only Plex: it asks where your music is, or take
+  `booth setup --folder ~/Music --shows ~/Shows`.
+- **Radio Booth picks up changed settings by itself.** Run setup, pair or add someone from another window
+  (or with `docker exec`), and the Radio Booth already running uses the change within a few seconds, with
+  no restart.
+
 ## 0.5.11
 
 - **Easier to install on Linux, a NAS or as a command.** `uv tool install radiobooth` installs Radio Booth

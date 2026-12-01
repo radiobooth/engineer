@@ -124,12 +124,39 @@ def open_folder(path: Path, platform: str = sys.platform, popen=subprocess.Popen
             popen(["open" if platform == "darwin" else "xdg-open", str(path)], close_fds=True)
 
 
-class App:
-    """Everything the page shows and does."""
+# What App's messages tell the person to do next, on the page or (`booth` commands) in a terminal.
+HINTS = {
+    "page": {
+        "reload": "Reload this page.",
+        "add_again": "Add them again in Settings with a new code from their phone.",
+        "pair_again": "Pair it again in Settings.",
+        "connect": "",
+    },
+    "terminal": {
+        "reload": "Run `booth people` to see who's on it now.",
+        "add_again": "Add them again with `booth people add` and a new code from their phone.",
+        "pair_again": "Pair it again with `booth pair`.",
+        "connect": " Run `booth pair` with a code from your phone.",
+    },
+}
 
-    def __init__(self, name: str, platform: str = sys.platform):
+
+class App:
+    """Everything the page shows and does. The `booth` commands that do the same (`booth shows`, `booth
+    people`) use it too, with `terminal` set and an engine that doesn't run: the `booth run` or app already
+    running here notices their changes to the settings by itself."""
+
+    def __init__(
+        self,
+        name: str,
+        platform: str = sys.platform,
+        *,
+        terminal: bool = False,
+        engine_: engine.Engine | None = None,
+    ):
         self.platform = platform
-        self.engine = engine.Engine()
+        self.hints = HINTS["terminal" if terminal else "page"]
+        self.engine = engine_ or engine.Engine()
         self.setup = WebSetup(self.server, name, on_saved=self._saved)
         self.updater = update.Updater(
             busy=lambda: self.engine.busy,
@@ -306,10 +333,10 @@ class App:
                 else "That show's breaks aren't in Radio Booth's breaks folder any more."
             )
 
-    def copy_show(self, show_id: str, kind: str = "folder", title: str = "") -> None:
-        """In the background, copy a show whole into a folder of its own (songs and breaks as numbered files,
-        ready to drag onto a phone, a USB stick or a car's drive) or, `kind` "file", mix it into one MP3 with
-        chapters. Then open the folder it's in. One at a time."""
+    def copy_job(self, show_id: str, kind: str = "folder", title: str = "") -> Callable:
+        """What copies a show whole into a folder of its own (songs and breaks as numbered files, ready to
+        drag onto a phone, a USB stick or a car's drive) or, `kind` "file", mixes it into one MP3 with
+        chapters: call it with `progress(done, total)`. SetupError when that can't be done here."""
         settings = config.load()
         plex = self._plex_shows(settings)
         if (
@@ -327,10 +354,13 @@ class App:
                     "Radio Booth is running in a container, so a copy would stay inside it. Mount a folder "
                     "and set BOOTH_SHOWS_FOLDER to it, and copies go there."
                 )
-            run = functools.partial(make, client, dest, copies, show_id, title)
-        else:
-            shows = Path(engine.folder_settings(settings)[0]["shows"]).expanduser()
-            run = functools.partial(make, shows, show_id)
+            return functools.partial(make, client, dest, copies, show_id, title)
+        shows = Path(engine.folder_settings(settings)[0]["shows"]).expanduser()
+        return functools.partial(make, shows, show_id)
+
+    def copy_show(self, show_id: str, kind: str = "folder", title: str = "") -> None:
+        """In the background, `copy_job`'s copy or one file. Then open the folder it's in. One at a time."""
+        run = self.copy_job(show_id, kind, title)
         with self._copy_lock:
             if self.copy and not self.copy.get("finished"):
                 raise SetupError(
@@ -384,11 +414,13 @@ class App:
         settings = settings or config.load()
         token = settings.get("device_token")
         if not token:
-            raise SetupError("Connect Radio Booth to your account first.")
+            raise SetupError(f"Connect Radio Booth to your account first.{self.hints['connect']}")
         if who:
             person = next((p for p in config.people(settings) if p["id"] == who), None)
             if person is None:
-                raise SetupError("Radio Booth doesn't make shows for that person any more. Reload this page.")
+                raise SetupError(
+                    f"Radio Booth doesn't make shows for that person any more. {self.hints['reload']}"
+                )
             token = person["device_token"]
         try:
             # The server it paired with and checks in with, never another one the token would mean nothing to.
@@ -402,8 +434,7 @@ class App:
         if who and e.status == 401:
             name = next((p["name"] for p in config.people(config.load()) if p["id"] == who), "Their")
             return SetupError(
-                f"This computer was removed from {name}'s Radio Booth. Add them again in Settings with a new"
-                " code from their phone."
+                f"This computer was removed from {name}'s Radio Booth. {self.hints['add_again']}"
             )
         if e.network:
             return SetupError("Radio Booth can't reach Radio Booth right now. Is this computer online?")
@@ -412,7 +443,7 @@ class App:
                 "Radio Booth sent an answer Radio Booth didn't understand. Try again in a moment."
             )
         if e.status == 401:
-            return SetupError("This computer was removed from your Radio Booth. Pair it again in Settings.")
+            return SetupError(f"This computer was removed from your Radio Booth. {self.hints['pair_again']}")
         if said.startswith("HTTP "):  # no message of its own (a 502 from in front of it, say)
             return SetupError("Radio Booth is having trouble right now. Try again in a moment.")
         return SetupError(said)
@@ -593,7 +624,7 @@ class App:
                     (u for u in plexshare.users(token, client_id) if str(u["id"]) == str(user_id)), None
                 )
                 if user is None:
-                    raise SetupError("That Plex user isn't one of yours any more. Reload this page.")
+                    raise SetupError(f"That Plex user isn't one of yours any more. {self.hints['reload']}")
                 sees = plexshare.sees_library(token, client_id, machine, user["id"], library)
             except (PlexError, KeyError, TypeError) as e:
                 raise SetupError(f"Radio Booth couldn't check that Plex user ({e}).") from None

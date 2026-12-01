@@ -6,7 +6,7 @@ import sys
 import webbrowser
 from pathlib import Path
 
-from radiobooth import autostart, config, onboard
+from radiobooth import autostart, config, engine, onboard
 from radiobooth.link import Link, LinkError
 from radiobooth.onboard import SetupError
 from radiobooth.sources.plex import PlexAuthError, PlexClient, PlexError, music_sections
@@ -21,17 +21,31 @@ def yes(question: str, ask=input) -> bool:
     return ask(f"{question} [Y/n] ").strip().lower() in ("", "y", "yes")
 
 
+SOURCES = {"plex": "In Plex", "folder": "In a folder of music files (MP3, FLAC and the like)"}
+
+
 def guided(
-    server: str, name: str, *, ask=input, open_browser=webbrowser.open, keep_pairing: bool = True
+    server: str,
+    name: str,
+    *,
+    ask=input,
+    open_browser=webbrowser.open,
+    keep_pairing: bool = True,
+    source: str | None = None,
+    music: str | None = None,
+    shows: str | None = None,
 ) -> int:
-    """The whole setup. keep_pairing=False when the saved pairing is known to be dead, so it isn't offered."""
+    """The whole setup. keep_pairing=False when the saved pairing is known to be dead, so it isn't offered.
+    `source` ("plex" or "folder") skips asking where the music is; `music` and `shows` name the folders for
+    "folder" (asked for when left out)."""
     say("Radio Booth setup\n")
-    say(
-        "Radio Booth reads the titles and details of your music in Plex to plan shows, and puts each finished"
-    )
-    say("show into Plex as a playlist. Your music files never leave this computer.\n")
+    say("Radio Booth reads the titles and details of your music, in Plex or in a folder of music files,")
+    say("to plan shows, and puts each finished show where you listen: into Plex, or into a folder as a")
+    say("playlist file. Your music files never leave this computer.\n")
     try:
-        settings = plex_step(config.load(), ask=ask, open_browser=open_browser)
+        settings = music_step(
+            config.load(), ask=ask, open_browser=open_browser, source=source, music=music, shows=shows
+        )
         config.save(settings)
         settings = pair_step(settings, server, name, ask=ask, offer_keep=keep_pairing)
         config.save(settings)
@@ -42,31 +56,143 @@ def guided(
         say("\nSetup stopped. Run it again any time; what's done so far is kept.")
         return 1
     say("\nAll set.")
+    folder = engine.folder_mode(settings)
+    if folder:
+        read_music(settings)
+    where = "in your shows folder as a playlist" if folder else "in Plex as a playlist"
+    from radiobooth.cli import build_parser, run, single_instance
+
+    lock = single_instance(config.path().parent / "run.lock")
+    if lock is None:  # `booth run` or the app runs here already (a container's, say): it takes these up
+        say("Radio Booth is already running here, and picks up these settings by itself in a few seconds.")
+        say(f"\nNow ask for a show on your phone. It shows up {where} a few minutes later.")
+        return 0
+    lock.close()
     background = False
-    if yes("Start Radio Booth automatically when you sign in to this computer? (Recommended)", ask):
+    if not onboard.in_container() and yes(
+        "Start Radio Booth automatically when you sign in to this computer? (Recommended)", ask
+    ):
         try:
             say(autostart.install())
             background = sys.platform != "win32"  # Windows starts it at the next sign-in
         except OSError as e:
             say(f"Couldn't set that up ({e}). You can start Radio Booth yourself instead.")
-    say("\nNow ask for a show on your phone. It shows up in Plex as a playlist a few minutes later.")
+    say(f"\nNow ask for a show on your phone. It shows up {where} a few minutes later.")
     if background:
         return 0
     say("Radio Booth is running in this window. Leave it open; close it to stop Radio Booth.\n")
-    from radiobooth.cli import build_parser, run
-
     return run(build_parser().parse_args(["run"]))
 
 
-def plex_step(settings: dict, *, ask, open_browser) -> dict:
+def music_step(
+    settings: dict,
+    *,
+    ask,
+    open_browser,
+    source: str | None = None,
+    music: str | None = None,
+    shows: str | None = None,
+) -> dict:
+    """Where the music is: Plex (`plex_step`) or a folder of music files (`folder_step`)."""
+    say("Step 1 of 3: your music")
+    if source is None:
+        kept = current_music(settings)
+        if kept and yes(f"{kept} Keep it?", ask):
+            say("")
+            return settings
+        source = onboard.choose("Where's your music?", list(SOURCES), SOURCES.get, ask, say)
+        say("")
+    if source == "folder":
+        return folder_step(settings, ask=ask, music=music, shows=shows)
+    return plex_step(settings, ask=ask, open_browser=open_browser, offer_keep=False)
+
+
+def current_music(settings: dict) -> str | None:
+    """The music setup that's there and still works, in a few words, else None."""
+    if engine.folder_mode(settings):
+        found, missing = engine.folder_settings(settings)
+        if missing or not all(Path(f).expanduser().is_dir() for f in found.values()):
+            return None
+        return f"Your music is set up: the folder {found['music']}, with shows going to {found['shows']}."
+    keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
+    if not (all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()):
+        return None
+    if not still_signed_in(settings["plex_url"], settings["plex_token"]):
+        return None
+    return f"Plex is already set up (music from {settings['music_library']!r})."
+
+
+def folder_step(settings: dict, *, ask, music: str | None = None, shows: str | None = None) -> dict:
+    """Music from a folder of files; shows into a folder of their own, as playlist files. Folders named on
+    the command line are used as they are; those asked for are asked again until they work."""
+    from radiobooth.websetup import WebSetup, default_shows_folder
+
+    say("Step 2 of 3: your music folder")
+    in_box = onboard.in_container()  # a home folder there means nothing to anyone: always ask
+    suggest = "" if in_box else str(default_shows_folder())
+    setup = WebSetup(lambda: "", "", on_saved=lambda: None)
+    while True:
+        music_now = music or ask("Where's your music? Type the folder's full path: ").strip()
+        if shows is not None:
+            shows_now = shows
+        else:
+            hint = f" [{suggest}]" if suggest else ""
+            shows_now = ask(f"Which folder should your shows go into?{hint} ").strip() or suggest
+        if not music_now.strip() or not shows_now.strip():
+            if music and shows is not None:
+                raise SetupError("Name both folders: your music, and one for your shows.")
+            say("Radio Booth needs both folders.")
+            continue
+        try:
+            setup.use_music_folder(music_now, shows_now)
+        except SetupError as e:
+            if music and shows is not None:  # all from the command line: nothing to ask again
+                raise
+            say(str(e))
+            continue
+        saved = config.load()
+        found = engine.folder_settings(saved)[0]
+        say(f"Using your music in {found['music']}. Shows go into {found['shows']} as playlists.\n")
+        return settings | {k: saved[k] for k in ("music_source", "music_folder", "shows_folder")}
+
+
+def read_music(settings: dict) -> None:
+    """Read the music folder's tags now, so the first show doesn't wait for it (Ctrl+C skips it)."""
+    say("Reading your music now. The first read of a big collection takes a while; Ctrl+C skips it, and")
+    say("Radio Booth reads it when you ask for your first show instead.")
+    tty = sys.stdout.isatty()
+
+    def progress(*what) -> None:
+        if len(what) == 2 and tty and (what[0] % 250 == 0 or what[0] == what[1]):
+            print(f"\r  {what[0]} of {what[1]} files", end="", flush=True)
+        elif len(what) == 1 and what[0] is not None:
+            report = what[0]
+            if tty:
+                print()
+            say(
+                f"{report.used} tracks ready for shows, from {report.files} music files. `booth scan` lists"
+                " what was left out and why."
+            )
+
+    try:
+        engine.read_folder(settings, progress)
+    except KeyboardInterrupt:
+        say("\nSkipped. Radio Booth reads your music when you ask for your first show.")
+    except Exception as e:  # noqa: BLE001 - it's tried again for each show; say what for now
+        say(f"Couldn't read your music folder ({e}). Radio Booth tries again when you ask for a show.")
+
+
+def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> dict:
     settings = dict(settings)
     client_id = settings.setdefault("plex_client_id", onboard.new_client_id())
 
-    say("Step 1 of 3: Plex")
+    say("Step 2 of 3: Plex")
     keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
     ready = all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()
     if (
-        ready
+        offer_keep
+        and ready
+        and not engine.folder_mode(settings)
         and still_signed_in(settings["plex_url"], settings["plex_token"])
         and yes(f"Plex is already set up (music from {settings['music_library']!r}). Keep it?", ask)
     ):
@@ -85,8 +211,6 @@ def plex_step(settings: dict, *, ask, open_browser) -> dict:
     token = server.get("accessToken") or token
     plex = PlexClient(url, token)
     say(f"Connected to Plex server {server.get('name')!r}.\n")
-
-    say("Step 2 of 3: your music")
     try:
         sections = music_sections(plex)
     except PlexError as e:
@@ -127,6 +251,7 @@ def plex_step(settings: dict, *, ask, open_browser) -> dict:
         "music_library": chosen.get("title"),
         "breaks_library": onboard.BREAKS_LIBRARY,
         "breaks_dir": breaks_dir,
+        "music_source": "plex",  # not a folder of music any more, if it was before
     }
 
 

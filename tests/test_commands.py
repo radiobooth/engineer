@@ -794,3 +794,68 @@ class _Server:
 
     def server_close(self):
         pass
+
+
+def test_the_qr_code_is_left_out_where_it_cant_be_drawn(home, monkeypatch, capsys):
+    folder_booth(home)
+
+    class Latin1(io.StringIO):
+        encoding = "cp1252"
+
+    monkeypatch.setattr("sys.stdout", Latin1())
+    assert cli.main(["status", "--qr"]) == 0
+    out = commands.sys.stdout.getvalue()
+    assert "can't draw the QR code" in out and "█" not in out
+
+
+def test_setup_with_plex_named_still_offers_to_keep_a_working_plex(home, monkeypatch):
+    asked = []
+    monkeypatch.setattr(
+        setup_flow, "plex_step", lambda settings, **k: asked.append(k["offer_keep"]) or settings
+    )
+    setup_flow.music_step({}, ask=lambda q: "1", open_browser=None, source="plex")
+    setup_flow.music_step({}, ask=lambda q: "1", open_browser=None)
+    assert asked == [True, False]  # asked already, in the second: not twice
+
+
+def test_pairing_in_setup_saves_only_what_pairing_changed(home, monkeypatch):
+    from test_folder import tagged
+
+    music = home / "Music"
+    tagged(music, "a/1.flac", TITLE="One", ARTIST="A")
+    monkeypatch.setattr(cli, "run", lambda args: 0)
+
+    def redeem(self, code, name):
+        config.update({"shows_folder": str(home / "corrected")})  # the running one, meanwhile
+        return "be_device"
+
+    monkeypatch.setattr(setup_flow.Link, "redeem", redeem)
+    answers = iter(["ABCD-2345", "n"])
+    setup_flow.guided(
+        "https://booth.example",
+        "nash",
+        ask=lambda q: next(answers),
+        open_browser=None,
+        source="folder",
+        music=str(music),
+        shows=str(home / "shows"),
+    )
+    assert config.load()["shows_folder"] == str(home / "corrected")
+
+
+def test_the_page_hears_of_a_plex_show_removed_in_another_window(home, monkeypatch):
+    (home / "breaks").mkdir()
+    config.save(
+        {
+            "plex_url": "http://plex",
+            "plex_token": "t",
+            "breaks_library": "Radio Booth",
+            "breaks_dir": str(home / "breaks"),
+            "device_token": "be_own",
+            "server": "https://booth.example",
+        }
+    )
+    app = commands.make_app()  # the running app's, made before the removal
+    config.update({"plex_removed": ["show_abcdef123456"]})
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS[:1]})
+    assert app.shows()["shows"][0]["on_disk"] is False

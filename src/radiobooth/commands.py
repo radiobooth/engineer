@@ -6,7 +6,6 @@ changed settings by itself."""
 from __future__ import annotations
 
 import argparse
-import contextlib
 import sys
 import time
 from collections.abc import Callable
@@ -130,8 +129,15 @@ def status(args: argparse.Namespace) -> int:
     phone = server.rstrip("/") + "/"
     say(f"Ask for shows on your phone: {phone}")
     if args.qr:
-        with contextlib.suppress(ValueError):  # an address too long for the small QR maker
-            say(qr_text(phone))
+        try:
+            drawn = qr_text(phone)
+            drawn.encode(sys.stdout.encoding or "utf-8")
+        except (UnicodeEncodeError, LookupError):  # (before ValueError, which UnicodeEncodeError is)
+            say("(This terminal can't draw the QR code.)")
+        except ValueError:  # an address too long for the small QR maker
+            pass
+        else:
+            say(drawn)
     return 0
 
 
@@ -262,7 +268,10 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
     name = show.get("playlist") or show.get("title") or show["show_id"]
     if not sure:
         if not sys.stdin.isatty():
-            return fail("shows", "add --yes to remove a show without being asked.")
+            return fail(
+                "shows",
+                "to remove a show without being asked, add --yes and name it by its id from booth shows.",
+            )
         question = (
             f"Remove {name!r} from {where}? Its playlist, DJ breaks and any copy or one file Radio Booth made"
             " of it are deleted. Your music stays where it is. [y/N] "
@@ -304,7 +313,11 @@ def copy_show(app, show: dict, kind: str) -> int:
     try:
         made = run(progress)
     except KeyboardInterrupt:
-        said = "stopped. What was copied so far stays in Copies/; remove it or run this again."
+        said = (
+            "stopped; no file was made."
+            if kind == "file"
+            else "stopped. What was copied so far stays in Copies/; remove it or run this again."
+        )
     except (playlist_target.PlaylistError, PlexError) as e:
         said = str(e)
     except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback

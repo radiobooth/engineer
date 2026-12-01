@@ -303,7 +303,7 @@ class App:
                 what = (
                     "sending that show to a phone"
                     if link_sending(show_id)
-                    else "busy making a show into a file"
+                    else "busy with a show (copying it, or making it into one file, maybe for a phone)"
                 )
                 raise SetupError(f"Radio Booth is {what}. Wait for that to finish, then remove it.")
             try:
@@ -484,7 +484,8 @@ class App:
             for s in shows:
                 if s.get("show_id") in here:
                     s["on_disk"] = True
-                elif s.get("show_id") in self._removed:
+                elif s.get("show_id") in self._removed | set(settings.get("plex_removed") or []):
+                    # (the saved list too: `booth shows remove` in another window adds to it)
                     s["on_disk"] = False
         return {"shows": shows}
 

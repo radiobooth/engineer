@@ -48,6 +48,7 @@ def guided(
             before, ask=ask, open_browser=open_browser, source=source, music=music, shows=shows
         )
         save_changes(before, settings)
+        before = settings  # what pairing changes, only: the running Radio Booth may have saved more since
         settings = pair_step(settings, server, name, ask=ask, offer_keep=keep_pairing)
         save_changes(before, settings)
     except SetupError as e:
@@ -107,7 +108,8 @@ def music_step(
 ) -> dict:
     """Where the music is: Plex (`plex_step`) or a folder of music files (`folder_step`)."""
     say("Step 1 of 3: your music")
-    if source is None:
+    asked = source is None
+    if asked:
         kept = current_music(settings)
         if kept and yes(f"{kept} Keep it?", ask):
             say("")
@@ -116,7 +118,8 @@ def music_step(
         say("")
     if source == "folder":
         return folder_step(settings, ask=ask, music=music, shows=shows)
-    return plex_step(settings, ask=ask, open_browser=open_browser, offer_keep=False)
+    # Named on the command line: a Plex setup that works can still be kept (asked here, when not named).
+    return plex_step(settings, ask=ask, open_browser=open_browser, offer_keep=not asked)
 
 
 def current_music(settings: dict) -> str | None:

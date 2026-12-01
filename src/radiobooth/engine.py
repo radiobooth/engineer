@@ -515,6 +515,13 @@ class Engine:
         if thread is not None:  # each start waits for the one before it, so the newest is the last to end
             thread.join(wait)
 
+    def _load_or(self, settings: dict) -> dict:
+        """The saved settings, or `settings` while the file can't be read (being written, or damaged)."""
+        try:
+            return self._load()
+        except (OSError, ValueError):
+            return settings
+
     def _mark(self, on: bool) -> None:
         with self._lock:
             self._busy += 1 if on else -1
@@ -548,6 +555,10 @@ class Engine:
             "files": report.files,
             "used": report.used,
         }
+
+    def reading(self) -> dict | None:
+        """How the background read of the music folder is going, while one is under way."""
+        return self.scan if self._reading else None
 
     def scan_music(self, again: bool = False) -> bool:
         """Read the music folder now, in the background (after setup, and when Booth starts, so the first
@@ -631,7 +642,7 @@ class Engine:
                     busy=self._mark,
                     on_delivered=self._delivered,
                     on_scan=self._scanned,
-                    reading=lambda: self.scan if self._reading else None,
+                    reading=self.reading,
                 )
                 for _, st in found_desks:
                     original_log = st.log
@@ -660,8 +671,9 @@ class Engine:
                 self.log("Radio Booth's settings changed: connecting again with them.")
                 # Still forgotten by their account, unless they were added again with a new token.
                 before = {p["id"]: p["device_token"] for p in config.people(settings)}
-                now = {p["id"]: p["device_token"] for p in config.people(self._load())}
+                now = {p["id"]: p["device_token"] for p in config.people(self._load_or(settings))}
                 self.unpaired = {i for i in self.unpaired if i in now and now[i] == before.get(i)}
+                self.scan_music(again=True)  # the music folder may be another now: read it in the background
                 continue
             except LinkError as e:
                 if e.status == 401:
@@ -670,7 +682,7 @@ class Engine:
                         self.state = NEEDS_PAIRING
                     # Paired again in another window (`booth pair`, a `docker exec`): start then.
                     while not stop.wait(WATCH_S):
-                        if self._load().get("device_token") != settings.get("device_token"):
+                        if self._load_or(settings).get("device_token") != settings.get("device_token"):
                             break
                     continue
                 self.log(str(e))

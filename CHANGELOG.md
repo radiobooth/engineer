@@ -15,7 +15,8 @@ lines indented): that's what Radio Booth's page shows under "What's new".
   `booth setup --folder ~/Music --shows ~/Shows`.
 - **Radio Booth picks up changed settings by itself.** Run setup, pair or add someone from another window
   (or with `docker exec`), and the Radio Booth already running uses the change within a few seconds, with
-  no restart.
+  no restart. `booth run` also reads a music folder in the background when it starts, as the app does, and
+  waits to be paired again if the computer is removed from your account, instead of stopping.
 
 ## 0.5.11
 

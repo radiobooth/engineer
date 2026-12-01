@@ -260,9 +260,9 @@ def test_qr_text_is_the_qr_code():
 
     m = qr.matrix("https://my.radiobooth.fm/")
     lines = commands.qr_text("https://my.radiobooth.fm/").splitlines()
-    assert len(lines) == (len(m) + 4 + 1) // 2 and all(len(x) == len(m) + 4 for x in lines)
-    assert lines[0] == "█" * (len(m) + 4)  # the light quiet zone
-    assert m[0][0] and m[1][0] and lines[1][2] == " "  # the corner finder pattern is dark: no block
+    assert len(lines) == (len(m) + 8 + 1) // 2 and all(len(x) == len(m) + 8 for x in lines)
+    assert lines[0] == lines[1] == "█" * (len(m) + 8)  # the light quiet zone, 4 modules
+    assert m[0][0] and m[1][0] and lines[2][4] == " "  # the corner finder pattern is dark: no block
 
 
 # booth setup with music in a folder
@@ -657,3 +657,93 @@ def test_setup_while_booth_runs_leaves_reading_the_music_to_it(home, monkeypatch
     finally:
         lock.close()
     assert code == 0
+
+
+def test_booth_run_waits_to_be_paired_again(home, monkeypatch, capsys):
+    folder_booth(home)
+    tokens = []
+
+    def desks(settings, log, link_for, skip=frozenset(), **k):
+        tokens.append(settings["device_token"])
+        return [], []
+
+    def run_desks(found, *, once, unpaired, sleep):
+        if len(tokens) == 1:
+            raise LinkError("Radio Booth: Unknown computer", 401)
+
+    def wait(s):
+        config.update({"device_token": "be_again"})  # `booth pair`, in another window
+
+    monkeypatch.setattr(engine, "desks", desks)
+    monkeypatch.setattr("radiobooth.link.run_all", run_desks)
+    monkeypatch.setattr(cli.time, "sleep", wait)
+    assert cli.main(["run"]) == 0
+    assert tokens == ["be_own", "be_again"] and "pair it again with `booth pair`" in capsys.readouterr().err
+
+
+def test_booth_run_waits_for_complete_settings(home):
+    music, _ = folder_booth(home)
+    config.update({"device_token": None})
+    lines = []
+
+    def wait(s):
+        config.update({"device_token": "be_new"})
+
+    got = cli.folders_there({}, lines.append, wait)
+    assert got["device_token"] == "be_new" and lines == [
+        "Radio Booth isn't set up. Waiting for `booth setup`."
+    ]
+
+
+def test_people_add_needs_this_computer_paired_first(home, monkeypatch, capsys):
+    config.save({})
+    monkeypatch.setattr("builtins.input", lambda q: pytest.fail("asked for a code"))
+    assert cli.main(["people", "add"]) == 1
+    assert "booth pair" in capsys.readouterr().err
+
+
+def test_a_copy_stopped_with_ctrl_c_says_so(home, monkeypatch, capsys):
+    from radiobooth.targets import playlist
+
+    folder_booth(home)
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS})
+
+    def stopped(*a, **k):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(playlist, "copy_out", stopped)
+    assert cli.main(["shows", "copy", "1"]) == 1
+    assert "stopped" in capsys.readouterr().err
+    assert playlist.MIXING.acquire(blocking=False)
+    playlist.MIXING.release()
+
+
+def test_settings_held_elsewhere_too_long_are_an_error(home):
+    config.save({})
+    other = config.lock_file(config.path().parent / "config.lock")
+    try:
+        with pytest.raises(TimeoutError), config.changing(wait_s=0.1):
+            pass
+    finally:
+        config.unlock_close(other)
+    config.update({"x": 1})
+    assert config.load()["x"] == 1
+
+
+def test_the_engine_reads_a_new_music_folder_after_a_change(home, monkeypatch):
+    folder_booth(home)
+    scans, done = [], threading.Event()
+    monkeypatch.setattr(engine.Engine, "scan_music", lambda self, again=False: scans.append(again))
+
+    def run_desks(found, *, sleep, unpaired):
+        if not done.is_set() and len(scans) == 0:
+            done.set()
+            raise engine.SettingsChanged
+        raise engine._Stopped
+
+    monkeypatch.setattr(engine, "run_desks", run_desks)
+    e = engine.Engine(echo=False)
+    e.start()
+    assert done.wait(5)
+    e.stop()
+    assert scans == [True]

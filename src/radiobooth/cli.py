@@ -373,8 +373,9 @@ def pair(args: argparse.Namespace) -> int:
     except LinkError as e:
         print(f"booth pair: {e}", file=sys.stderr)
         return 1
-    kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's now
-    saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
+    with config.changing():
+        kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's now
+        saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
     print(f"Paired as {args.name!r}. Settings saved in {saved}. Next: booth run", file=sys.stderr)
     return 0
 
@@ -412,11 +413,24 @@ def run(args: argparse.Namespace) -> int:
         )
         return ALREADY_RUNNING
     gone: set[tuple[str, str]] = set()  # (person, token) whose Radio Booth account forgot this computer
+    # Reads the music folder in the background, as the app does: when Booth starts and when the folder
+    # changes, so a first read of a big folder doesn't hold up check-ins (the show waits for it instead).
+    scanner = engine.Engine()
+    if not args.once:
+        scanner.scan_music()
 
     try:
         while True:
             skip = {p["id"] for p in config.people(settings) if (p["id"], p["device_token"]) in gone}
-            desks, people = engine.desks(settings, log, Link, skip=skip, music=args.library)
+            desks, people = engine.desks(
+                settings,
+                log,
+                Link,
+                skip=skip,
+                music=args.library,
+                on_scan=scanner._scanned,
+                reading=scanner.reading,
+            )
             log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
             if people:
                 log(f"Also making shows for {', '.join(p['name'] for p in people)}.")
@@ -430,9 +444,17 @@ def run(args: argparse.Namespace) -> int:
                 run_desks(desks, once=args.once, unpaired=unpaired, sleep=sleep)
             except engine.SettingsChanged:
                 log("Radio Booth's settings changed: connecting again with them.")
-                settings = folders_there(config.load(), log)
-                continue
-            break
+            except LinkError as e:
+                if e.status != 401 or args.once:
+                    raise
+                # Removed from the account on the phone: wait for `booth pair` (a `docker exec`, say) rather
+                # than stop, so a container isn't restarted over and over meanwhile.
+                log(f"{e}. This computer was removed from your Radio Booth: pair it again with `booth pair`.")
+                settings = repaired(settings)
+            else:
+                break
+            settings = folders_there(settings, log)
+            scanner.scan_music(again=True)  # the music folder may be another now
         if args.once:
             wait_sending()  # a file for a phone that check-in started finishes before Booth exits
     except LinkError as e:
@@ -449,22 +471,50 @@ RETRY_S = 60  # how often `booth run` looks again for a folder that isn't there
 
 
 def folders_there(settings: dict, log, wait=None) -> dict:
-    """`settings` once the folders they name are there (a drive or share connected), checked as when
-    `booth run` starts; meanwhile it says so once and looks again now and then, at the settings as they are
-    then (set up again, say)."""
-    from radiobooth import config, engine
+    """The saved settings once they're complete and the folders they name are there (a drive or share
+    connected), checked as when `booth run` starts; meanwhile it says so once and looks again now and then
+    (set up again, say). `settings`: the ones read last."""
+    from radiobooth import engine
 
     wait = wait or time.sleep
     said = None
-    while absent := next(
-        (f for f in engine.needs(settings)[2] if f and not Path(f).expanduser().is_dir()), None
-    ):
-        if absent != said:
-            log(f"{absent} isn't a folder here (is the drive or share connected?). Waiting for it.")
-            said = absent
+    while True:
+        settings = load_or(settings)
+        folders = engine.needs(settings)[2]
+        absent = next((f for f in folders if f and not Path(f).expanduser().is_dir()), None)
+        if engine.ready(settings) and not absent:
+            return settings
+        what = (
+            f"{absent} isn't a folder here (is the drive or share connected?). Waiting for it."
+            if absent
+            else "Radio Booth isn't set up. Waiting for `booth setup`."
+        )
+        if what != said:
+            log(what)
+            said = what
         wait(RETRY_S)
-        settings = config.load()
-    return settings
+
+
+def load_or(settings: dict) -> dict:
+    """The saved settings, or `settings` while the file can't be read (being written, or damaged)."""
+    from radiobooth import config
+
+    try:
+        return config.load()
+    except (OSError, ValueError):
+        return settings
+
+
+def repaired(settings: dict, wait=None) -> dict:
+    """The saved settings once this computer has been paired again (a new device token)."""
+    from radiobooth import engine
+
+    wait = wait or time.sleep
+    while True:
+        wait(engine.WATCH_S)
+        now = load_or(settings)
+        if now.get("device_token") and now.get("device_token") != settings.get("device_token"):
+            return now
 
 
 def nap(seconds: float) -> bool:
@@ -580,7 +630,7 @@ def windows_home(platform: str = sys.platform, popen=None) -> int | None:
     home = autostart.app_home(platform, Path.home())
     if autostart.same_file(sys.executable, home):
         return None
-    lock = single_instance(config.path().parent / "run.lock")
+    lock = single_instance(config.path().parent / "run.lock", tries=3)  # `booth status` may be looking
     if lock is None:  # Booth's already running: just open its page
         return 0 if web.open_running(webbrowser.open) else None
     lock.close()

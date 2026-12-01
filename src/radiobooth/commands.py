@@ -61,7 +61,7 @@ def running() -> bool:
 def qr_text(text: str) -> str:
     """`text` as a QR code drawn with block characters, two rows to a line, for a phone to scan."""
     m = qr.matrix(text)
-    size, quiet = len(m), 2
+    size, quiet = len(m), 4  # the quiet zone QR codes need around them
     dark = lambda r, c: 0 <= r < size and 0 <= c < size and m[r][c]  # noqa: E731
     lines = []
     for r in range(-quiet, size + quiet, 2):
@@ -303,6 +303,8 @@ def copy_show(app, show: dict, kind: str) -> int:
     say("Making the show into one file..." if kind == "file" else "Copying the show...")
     try:
         made = run(progress)
+    except KeyboardInterrupt:
+        said = "stopped. What was copied so far stays in Copies/; remove it or run this again."
     except (playlist_target.PlaylistError, PlexError) as e:
         said = str(e)
     except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback
@@ -377,6 +379,8 @@ def list_people(app) -> int:
 
 
 def add_person(app, code: str | None, ask: Callable[[str], str] = input) -> int:
+    if not config.load().get("device_token"):  # before anyone fetches a code for nothing
+        raise SetupError("Connect this computer to your own Radio Booth account first: booth pair")
     if not code:
         server = make_server(config.load())
         say(

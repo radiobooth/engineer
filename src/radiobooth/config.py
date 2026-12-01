@@ -75,14 +75,19 @@ def save(settings: dict) -> Path:
 
 
 @contextlib.contextmanager
-def changing(wait_s: float = 10):
+def changing(wait_s: float = 30):
     """One change to the settings at a time, in this process and across processes (`booth people` or
-    `booth setup` run beside the Radio Booth that's running): a lock, and a lock file next to the config."""
+    `booth setup` run beside the Radio Booth that's running): a lock, and a lock file next to the config.
+    TimeoutError (an OSError) when another process holds it for `wait_s` seconds."""
     with _changing:
         f, deadline = None, time.monotonic() + wait_s
         try:
-            while (f := lock_file(path().parent / "config.lock")) is None and time.monotonic() < deadline:
+            while (f := lock_file(path().parent / "config.lock")) is None:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Radio Booth's settings are busy being changed elsewhere. Try again.")
                 time.sleep(0.02)
+        except TimeoutError:
+            raise
         except OSError:  # no lock file to be had (a read-only folder): saving fails there anyway
             f = None
         try:
@@ -103,7 +108,7 @@ def update(changes: dict) -> dict:
 def plex_client_id() -> str:
     """This install's id for plex.tv (X-Plex-Client-Identifier), made and saved the first time it's needed,
     so plex.tv sees one device, not a new one each call."""
-    with _changing:
+    with changing():
         settings = load()
         if not settings.get("plex_client_id"):
             settings["plex_client_id"] = f"radiobooth-{uuid.uuid4()}"
@@ -114,7 +119,7 @@ def plex_client_id() -> str:
 def folder_key() -> bytes:
     """This install's secret for folder track ids, made and saved the first time it's needed. Ids are keyed
     hashes of file paths, so the service can't check a guessed path against them."""
-    with _changing:
+    with changing():
         settings = load()
         if not re.fullmatch(r"[0-9a-f]{64}", str(settings.get("folder_key") or "")):
             settings["folder_key"] = secrets.token_hex(32)

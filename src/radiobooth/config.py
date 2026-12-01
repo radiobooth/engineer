@@ -204,8 +204,12 @@ def unlock_close(f) -> None:
 
 def is_locked(path: Path) -> bool:
     """Whether another process holds `path`'s lock (`booth run` or the app holds run.lock while it runs).
-    Looking takes the lock for a moment; those that start then try more than once."""
-    f = lock_file(path)
+    Looking takes the lock for a moment; those that start then try more than once. A lock file that can't
+    be made (a folder that can't be written) means nothing runs from there."""
+    try:
+        f = lock_file(path)
+    except OSError:
+        return False
     if f is None:
         return True
     unlock_close(f)

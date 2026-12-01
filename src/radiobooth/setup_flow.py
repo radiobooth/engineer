@@ -53,6 +53,9 @@ def guided(
     except SetupError as e:
         say(f"\n{e}")
         return 1
+    except OSError as e:  # the settings couldn't be saved (a folder that can't be written, or busy elsewhere)
+        say(f"\nRadio Booth couldn't save its settings ({getattr(e, 'strerror', None) or e}).")
+        return 1
     except (EOFError, KeyboardInterrupt):
         say("\nSetup stopped. Run it again any time; what's done so far is kept.")
         return 1

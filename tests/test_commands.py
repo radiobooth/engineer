@@ -747,3 +747,50 @@ def test_the_engine_reads_a_new_music_folder_after_a_change(home, monkeypatch):
     assert done.wait(5)
     e.stop()
     assert scans == [True]
+
+
+def test_setup_says_when_settings_cant_be_saved(home, monkeypatch, capsys):
+    def busy(changes):
+        raise TimeoutError("Radio Booth's settings are busy being changed elsewhere. Try again.")
+
+    monkeypatch.setattr(config, "update", busy)
+    code = setup_flow.guided(
+        "https://booth.example",
+        "nash",
+        ask=lambda q: "",
+        open_browser=None,
+        source="folder",
+        music=str(home),
+        shows=str(home / "shows"),
+    )
+    assert code == 1 and "couldn't save its settings" in capsys.readouterr().out
+
+
+def test_a_lock_file_that_cant_be_made_means_nothing_runs(home, monkeypatch):
+    def refuse(path):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(config, "lock_file", refuse)
+    assert config.is_locked(home / "run.lock") is False
+
+
+def test_the_app_starts_its_engine_before_setup_so_setup_elsewhere_reaches_it(home, monkeypatch):
+    started = []
+    monkeypatch.setattr(engine.Engine, "start", lambda self: started.append(True))
+    monkeypatch.setattr(web, "serve", lambda app, sock, key: app.quit.set() or (_Server(), "http://x/"))
+    monkeypatch.setattr(web, "bind", lambda *a: None)
+    monkeypatch.setattr(web, "write_page_file", lambda link: None)
+    config.save({})
+    web.main("nash", background=True, lock_path=home / "run.lock")
+    assert started == [True]
+
+
+class _Server:
+    def serve_forever(self, *a, **k):
+        pass
+
+    def shutdown(self):
+        pass
+
+    def server_close(self):
+        pass

@@ -905,10 +905,10 @@ def main(
     key = page_key()
     httpd, link = serve(app, bind(), key)
     write_page_file(link)
-    settings = config.load()
     app.engine.scan_music()  # anything added or changed while Booth was off is read now, not at the next show
-    if music_ready(settings) and settings.get("device_token"):
-        app.engine.start()
+    # Started even before setup: it waits for setup and pairing, done on the page or in another window
+    # (`booth setup`, `booth pair`), and starts checking in once they are.
+    app.engine.start()
     if app.updater.can_install:  # the apps only: the `booth` command never asks GitHub by itself
         app.updater.start()
     if not background:
@@ -923,5 +923,5 @@ def main(
     httpd.server_close()
     with contextlib.suppress(OSError):
         page_file().unlink()
-    lock.close()
+    config.unlock_close(lock)
     return 0

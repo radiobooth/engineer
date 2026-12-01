@@ -633,7 +633,7 @@ def windows_home(platform: str = sys.platform, popen=None) -> int | None:
     lock = single_instance(config.path().parent / "run.lock", tries=3)  # `booth status` may be looking
     if lock is None:  # Booth's already running: just open its page
         return 0 if web.open_running(webbrowser.open) else None
-    lock.close()
+    config.unlock_close(lock)  # unlocked first: Windows can keep a lock a while after the file closes
     try:
         target = autostart.keep_app([sys.executable], Path.home(), platform)[0]
     except OSError:

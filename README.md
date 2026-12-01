@@ -5,42 +5,178 @@
 
 # Radio Booth Engineer
 
-The home client for **Radio Booth**: personal radio shows made from the music you own, with an AI DJ
-talking between songs.
+**Your music, on the air.**
 
-Booth Engineer runs next to your music: in Plex, or in a plain folder of music files. When you ask for a
-show, it reads your library's metadata and sends it to the Booth DJ service, picks up the finished show, puts
-the DJ breaks where your player can see them and builds the playlist. It only makes outbound connections, your music never leaves your machine (unless you ask to download a show
-on your phone: then that one show goes, as one file, and Radio Booth deletes it soon after), and your server
-is never exposed to the internet.
+Radio Booth makes personal radio shows from the music you own, with a DJ talking between the songs. You ask
+for a show on your phone ("Sunday morning coffee, an hour"), and a few minutes later it's a playlist in Plex,
+or in a folder your music player opens.
 
-Status: early development. Exactly what is sent, and when, is in [`protocol/`](https://github.com/radiobooth/engineer/tree/main/protocol/).
+This is the part that runs at home, next to your music. It reads your library's details when you ask for a
+show and puts the finished show where you listen. Your music files stay on your computer, and nothing on the
+internet can connect in to it.
 
-## Using it
+Radio Booth is in early testing: you need a Radio Booth account to use it.
 
-**Setting it up for the first time?** Follow [docs/getting-started.md](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md): download
-the app for Windows or macOS and open it. Radio Booth opens its page in your browser, which walks you through
-choosing your music (signing in to Plex, or naming your music folder) and connecting to your Radio Booth account, then shows how Radio Booth is doing. The app runs in the
-background with no window and keeps itself up to date. With the command installed, `booth app` does the
-same, and `booth setup` is the step-by-step version in the terminal. Either saves its settings in the config
-file below, so nothing needs to be set in the environment.
+## Install
 
-Radio Booth's page is served only to this computer (on 127.0.0.1, behind a random key the app hands your
-browser); nothing on your network can reach it.
+Pick one:
 
-**Use Claude, ChatGPT or Gemini?** Connect it to Radio Booth (a custom connector at
-`https://my.radiobooth.fm/mcp`) and it can make shows for you in a chat: it picks the songs from your library
-and writes the DJ's breaks, and Radio Booth voices and delivers them through this Booth Engineer as usual. See
+| You have | Install |
+| --- | --- |
+| A **Windows PC** or a **Mac** | [The app](#windows-or-mac-the-app) (recommended) |
+| **Linux**, or you'd like a command | [`uv tool install radiobooth`](#linux-or-the-command-line) |
+| A **NAS** or server that runs **Docker** | [`ghcr.io/radiobooth/engineer`](#docker-for-example-on-a-nas) |
+
+Run it on the computer with your music, or on any computer at home that can reach it (a NAS, a media PC).
+It needs to be on and awake when you ask for a show.
+
+### Windows or Mac: the app
+
+1. Download it from the [latest release](https://github.com/radiobooth/engineer/releases/latest):
+   - **Windows:** `RadioBooth-Windows.exe`
+   - **Mac:** `RadioBooth-macOS.zip` (macOS 11 or later, Apple silicon or Intel)
+2. Open it. Because the app is new, Windows and macOS warn about it the first time:
+   - **Windows:** on "Windows protected your PC", click **More info**, then **Run anyway**.
+   - **Mac:** click **Done**, then **System Settings > Privacy & Security > Open Anyway**. The app moves
+     itself into Applications.
+3. Radio Booth's page opens in your browser. Continue with [First run](#first-run).
+
+The app runs in the background with no window, starts when you sign in, and updates itself. The
+[getting started guide](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md) walks through
+every step, browser warnings included.
+
+### Linux, or the command line
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+
+```sh
+uv tool install radiobooth
+booth setup
+```
+
+`booth setup` is the guided setup in the terminal: it prints a Plex sign-in link to open in any browser,
+asks a few questions, and pairs with your Radio Booth account. If you'd rather use the browser, `booth app`
+opens Radio Booth's page instead. Update later with `uv tool upgrade radiobooth`.
+
+On Linux, setup can install a systemd user service, `radiobooth`, so Radio Booth starts by itself. See
+[Linux](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#linux) for running it on a headless
+machine and for Plex on the same machine.
+
+### Docker, for example on a NAS
+
+The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM. First make a music library in Plex named
+`Radio Booth` for the DJ's breaks
+([how](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#with-plex)), then give the
+container its folder as `/breaks`:
+
+```sh
+# Once: sign in to Plex and pair (when asked where the folder is, type /breaks; say no to starting automatically)
+docker run -it --rm -v booth-config:/config -v "/volume1/audio/Radio Booth:/breaks" \
+  ghcr.io/radiobooth/engineer setup
+
+# Then for good
+docker run -d --name booth --restart unless-stopped -e TZ=America/Chicago \
+  -v booth-config:/config -v "/volume1/audio/Radio Booth:/breaks" \
+  ghcr.io/radiobooth/engineer
+```
+
+Use your own folder and time zone. Updating, and what each step does, are in
+[Docker](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#docker-for-example-on-a-nas).
+
+## First run
+
+Radio Booth's page (or `booth setup`) asks for two things:
+
+1. **Your music.** Choose **It's in Plex** and sign in to Plex (Radio Booth never sees your password), or
+   choose **It's in a folder** and name your music folder and a folder for your shows. With Plex, Radio Booth
+   adds a small `Radio Booth` library for the DJ's breaks, so they never mix into your music.
+2. **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code**, then type the
+   code on the computer.
+
+When the light at the top of the page says **On air**, you're set. Ask for a show on your phone: it arrives
+under **Playlists** in Plex, or as a playlist in your shows folder.
+
+Music on a NAS or another computer? Read
+[Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer)
+first.
+
+### Make shows with Claude, ChatGPT or Gemini
+
+Add Radio Booth to your assistant as a custom connector at `https://my.radiobooth.fm/mcp`. It can then make
+shows in a chat: it picks the songs from your library and writes the DJ's breaks, and Radio Booth voices and
+delivers them as usual. See
 [Make shows with your own AI assistant](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#make-shows-with-your-own-ai-assistant).
 
-**Music on a NAS or another computer?** See
-[Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer). **Linux or Docker?** See
-[docs/other-setups.md](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md).
+## What leaves your computer
 
-### By hand
+When you ask for a show, and only then, Radio Booth sends your library's details (titles, artists, albums,
+years, genres and the like) so the DJ can pick songs and talk about them. Your music files stay home, with
+one exception you ask for: downloading a show on your phone sends that one show, mixed into one MP3, and
+Radio Booth deletes it soon after.
 
-Every setting can also come from the environment, which wins over the config file. You need a Plex music library of its own for the DJ breaks (so they never mix into your music), and that
-library's folder reachable from where Booth Engineer runs.
+It only ever connects out: to Plex, to Radio Booth, and to GitHub for updates. Radio Booth's page is served
+only to the computer it runs on (127.0.0.1, behind a random key), so nothing on your network can reach it.
+Exactly what is sent, and when, is in [`protocol/`](https://github.com/radiobooth/engineer/tree/main/protocol/).
+
+## More
+
+- [Getting started](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md): the full guide,
+  troubleshooting and updating.
+- [Other setups](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md): Linux, Docker, the
+  command on a Mac, and what isn't supported yet.
+- [Radio Booth Discord](https://discord.gg/aN2bNKB74y): questions and feedback.
+
+### Music in a folder
+
+Radio Booth reads MP3, FLAC, Ogg, Opus, M4A, WMA, WAV and AIFF files. Each show arrives in your shows folder
+as an `.m3u8` playlist, with its DJ breaks in `breaks/` beside it, so any player that opens playlists plays it
+(foobar2000, MusicBee, VLC, Winamp, Music on a Mac). Radio Booth only reads your music: it never changes,
+moves, renames or uploads it.
+
+It reads your tags at setup (the first read of a big collection takes a while), then only files that are new
+or changed, and keeps what it read next to its config file (`folders/`). Radio Booth's page shows what it found:
+how many tracks it can use, which files it left out and why. `booth scan ~/Music` prints the same report;
+add `--catalog catalog.json` to see exactly what would be sent.
+
+### Taking a show with you
+
+Under each show on Radio Booth's page, with Plex or a folder:
+
+- **Remove** deletes the show's playlist and breaks.
+- **Copy to a folder** copies the show's songs and breaks as numbered files in playing order, plus a playlist,
+  to put on a phone, a USB stick or a car's drive.
+- **Make one file** mixes the show into one MP3 the way it sounds on the radio (levels evened, songs
+  crossfaded, the DJ talking over the ends and starts of songs), with a chapter for each song and break and a
+  `.cue` sheet beside it for players that don't read MP3 chapters. It's made on your computer.
+
+Both go into `Copies/` in your shows folder (with Plex, the `Radio Booth shows` folder in your home folder,
+or `BOOTH_SHOWS_FOLDER`).
+
+### Sharing with someone at home
+
+Someone with their own Radio Booth account can use your Radio Booth: under **Settings**, click **Add another
+person** and type the pairing code from their phone. Their shows come from the same music, with their name at
+the start of each playlist's title, and count against their own account. With Plex, pick their Plex user and
+Radio Booth shares their playlists with them.
+
+### What Radio Booth remembers
+
+So new shows don't repeat what you've just heard, and so the DJ can say what's true ("that's been in two of
+your shows"), Radio Booth keeps these next to its config file (normally `~/.config/radiobooth/`):
+
+- `history.json`, and `history-<id>.json` for each other person sharing it: which tracks were in delivered
+  shows.
+- `library-seen.json`: when tracks first turned up in your library, as Radio Booth saw it (music already there
+  when you started never gets a date).
+
+Neither leaves your machine except inside a show's catalog. Delete a file to start it over.
+
+### Settings by hand
+
+The page and `booth setup` save settings in the config file (`BOOTH_CONFIG`, normally
+`~/.config/radiobooth/config.json`). Every setting can also come from the environment, which wins over the
+config file. With Plex you need a Plex music library of its own for the DJ's breaks, and that library's folder
+reachable from where Radio Booth runs:
 
 ```sh
 export PLEX_URL=http://your-server:32400 PLEX_TOKEN=...      # your Plex server
@@ -48,56 +184,14 @@ export BOOTH_MUSIC_LIBRARY="Music"                             # if Plex has mor
 export BOOTH_BREAKS_LIBRARY="Radio Booth"                      # the Plex library for breaks
 export BOOTH_BREAKS_DIR=/path/to/that/library/folder           # the same folder, as seen from here
 
-booth pair --server https://...   # once: asks for the code from the Radio Booth page on your phone
-booth run                         # stays connected; leave it running
+booth pair    # once: asks for the code from the Radio Booth page on your phone
+booth run     # stays connected; leave it running
 ```
 
-`booth index` writes your catalog to a file so you can see exactly what would be sent, and
-`booth deliver` puts a show folder into Plex by hand.
+For a music folder instead of Plex, set `BOOTH_SOURCE=folder`, `BOOTH_MUSIC_FOLDER` and `BOOTH_SHOWS_FOLDER`.
 
-### Music in a folder
-
-Radio Booth can use a plain folder of music files (MP3, FLAC, Ogg, Opus, M4A, WMA, WAV, AIFF) instead of Plex:
-on Radio Booth's page, choose **It's in a folder** and name your music folder and a folder for your shows. Each show
-arrives there as an `.m3u8` playlist, with its DJ breaks in `breaks/` beside it, so any player that opens
-playlists plays it (foobar2000, MusicBee, VLC, Winamp, Music on a Mac). The playlist points at your music
-where it is: Radio Booth only reads your files, and never changes, moves, renames or uploads them. **Remove** on
-Radio Booth's page deletes a show's playlist and breaks. **Copy to a folder** copies a show whole into
-`Copies/<title>/` in the shows folder: its songs and breaks as numbered files in playing order, plus a
-playlist, to put on a phone, a USB stick or a car's drive. **Make one file** mixes a show into one MP3,
-`Copies/<title>.mp3`, the way it sounds on the radio: levels evened, songs crossfaded (the next track of the
-same album stays gapless), the DJ talking over the ends and starts of songs, and a chapter for each song and
-break. Beside it sits `<title>.cue`, a cue sheet with the same song list, for players that don't read MP3
-chapters (VLC, foobar2000, MusicBee, Winamp: open the `.cue` instead of the MP3). It's made on your computer;
-nothing is uploaded.
-
-The same three buttons sit under shows delivered to Plex. **Remove** deletes the show's Plex playlist and its
-breaks. **Copy to a folder** and **Make one file** fetch the show's songs from your Plex server to this
-computer and write the copy into `Copies/` in the `Radio Booth shows` folder in your home folder (or in
-`BOOTH_SHOWS_FOLDER`, when that's set).
-
-Radio Booth reads the folder's tags when you set it up (with a progress bar: the first read of a big collection
-takes a while) and again when Radio Booth starts and for each show, reading only files that are new or changed. It
-keeps what it read in an index next to its config file (`folders/`). Radio Booth's page shows what it found in your
-tags: how many tracks it can use, which files it left out and why, and how much of the library has years,
-genres and other details. `booth scan ~/Music` prints the same report; add `--catalog catalog.json` to see
-exactly what would be sent. By hand, set `BOOTH_SOURCE=folder`, `BOOTH_MUSIC_FOLDER` and
-`BOOTH_SHOWS_FOLDER` instead of the Plex settings above.
-
-So new shows don't repeat what you've just heard, and so the DJ can say what's true ("that's been in two of
-your shows"), Radio Booth remembers which tracks were in the shows it delivered, in `history.json`
-next to its config file (normally `~/.config/radiobooth/`), and in `history-<id>.json` for each other person
-sharing this Radio Booth (see below). `library-seen.json` beside it records when tracks first turned up in
-your library, as Radio Booth saw it, so the DJ can say "that turned up in your library about a month ago" (music
-already there when you started never gets a date). Neither leaves your machine except inside a show's
-catalog. Delete a file to start it over.
-
-Someone with their own Radio Booth account can share this Radio Booth: on Radio Booth's page, under **Settings**, click
-**Add another person** and type the pairing code from their phone. Their shows come from the same music and go
-to the same place (Plex, or the shows folder), with their name at the start of each playlist's title, and
-count against their own show time. With Plex, pick their Plex user next to their name and Radio Booth shares each of
-their new playlists with them in Plex.
-`booth run` makes shows for everyone added there.
+Other commands: `booth index` writes your Plex catalog to a file so you can see exactly what would be sent,
+`booth deliver` puts a show folder into Plex by hand, and `booth --help` lists the rest.
 
 ## Development
 

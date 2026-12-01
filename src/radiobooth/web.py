@@ -876,7 +876,7 @@ def main(
     from radiobooth.cli import single_instance
 
     lock_path = lock_path or config.path().parent / "run.lock"
-    lock = single_instance(lock_path)
+    lock = single_instance(lock_path, tries=3)  # `booth status` may be looking at it for a moment
     deadline = time.monotonic() + (30 if wait else 0)
     while lock is None and time.monotonic() < deadline:  # an update: the old version is on its way out
         time.sleep(0.5)

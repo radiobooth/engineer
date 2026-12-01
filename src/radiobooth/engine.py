@@ -395,6 +395,7 @@ def watched_sleep(
     in what matters (and are complete: a setup half done elsewhere changes nothing yet). `wait(seconds)`
     waits, returning True to stop waiting early (it raises nothing itself)."""
     before = wiring(built_from)
+    OWN_WRITES.clear()  # check-ins built now are built from those, so they're no longer news
 
     def sleep(seconds: float) -> None:
         end = time.monotonic() + seconds

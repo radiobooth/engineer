@@ -7,6 +7,7 @@ $XDG_CONFIG_HOME/radiobooth/config.json (normally ~/.config/radiobooth/config.js
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -73,10 +74,27 @@ def save(settings: dict) -> Path:
     return p
 
 
+@contextlib.contextmanager
+def changing(wait_s: float = 10):
+    """One change to the settings at a time, in this process and across processes (`booth people` or
+    `booth setup` run beside the Radio Booth that's running): a lock, and a lock file next to the config."""
+    with _changing:
+        f, deadline = None, time.monotonic() + wait_s
+        try:
+            while (f := lock_file(path().parent / "config.lock")) is None and time.monotonic() < deadline:
+                time.sleep(0.02)
+        except OSError:  # no lock file to be had (a read-only folder): saving fails there anyway
+            f = None
+        try:
+            yield
+        finally:
+            unlock_close(f)
+
+
 def update(changes: dict) -> dict:
     """Change some settings and keep the rest. One change at a time, so two parts of Booth saving at once
     (the page and setup, say) never lose each other's settings."""
-    with _changing:
+    with changing():
         settings = load() | changes
         save(settings)
         return settings
@@ -140,7 +158,7 @@ def new_person_id() -> str:
 
 def change_people(change) -> list[dict]:
     """Save `change(people)`'s list of people, with the same one-at-a-time care as `update`."""
-    with _changing:
+    with changing():
         settings = load()
         settings["people"] = change(people(settings))  # people of another server are dropped
         save(settings)
@@ -164,3 +182,26 @@ def lock_file(path: Path):
         f.close()
         return None
     return f
+
+
+def unlock_close(f) -> None:
+    """Let go of a file `lock_file` locked (None: nothing to do)."""
+    if f is None:
+        return
+    with contextlib.suppress(OSError):
+        if sys.platform == "win32":  # Windows may keep a lock a while after the file closes: unlock first
+            import msvcrt
+
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        f.close()
+
+
+def is_locked(path: Path) -> bool:
+    """Whether another process holds `path`'s lock (`booth run` or the app holds run.lock while it runs).
+    Looking takes the lock for a moment; those that start then try more than once."""
+    f = lock_file(path)
+    if f is None:
+        return True
+    unlock_close(f)
+    return False

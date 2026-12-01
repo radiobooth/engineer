@@ -55,13 +55,7 @@ def make_server(settings: dict) -> str:
 
 def running() -> bool:
     """Whether `booth run` or the app is running on this computer (it holds the run lock)."""
-    from radiobooth.cli import single_instance
-
-    lock = single_instance(config.path().parent / "run.lock")
-    if lock is None:
-        return True
-    lock.close()
-    return False
+    return config.is_locked(config.path().parent / "run.lock")
 
 
 def qr_text(text: str) -> str:
@@ -199,11 +193,16 @@ def person_for(name: str | None) -> tuple[str | None, str]:
     return found[0]["id"], found[0]["name"]
 
 
-def pick_show(app, who: str | None, which: str) -> dict:
+def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
     """The show `which` names: its number in `booth shows`, or its id."""
     listed = app.shows(who)["shows"]
     which = which.strip()
     if which.isdigit():
+        if sure:  # nobody's asked which show it is: a newer show may have taken its number since
+            raise SetupError(
+                "With --yes, name the show by its id (from booth shows), so a newer show can't take its"
+                " number."
+            )
         n = int(which)
         if not 1 <= n <= len(listed):
             raise SetupError(f"There's no show number {n}: `booth shows` lists {len(listed)}.")
@@ -230,7 +229,7 @@ def shows(args: argparse.Namespace) -> int:
         who, whose = person_for(args.person)
         if action == "list":
             return list_shows(app, who, whose)
-        show = pick_show(app, who, args.show)
+        show = pick_show(app, who, args.show, sure=action == "remove" and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
         return copy_show(app, show, "file" if action == "file" else "folder")

@@ -58,17 +58,17 @@ def guided(
         return 1
     say("\nAll set.")
     folder = engine.folder_mode(settings)
-    if folder:
-        read_music(settings)
     where = "in your shows folder as a playlist" if folder else "in Plex as a playlist"
-    from radiobooth.cli import build_parser, run, single_instance
+    from radiobooth.cli import build_parser, run
 
-    lock = single_instance(config.path().parent / "run.lock")
-    if lock is None:  # `booth run` or the app runs here already (a container's, say): it takes these up
+    if config.is_locked(config.path().parent / "run.lock"):
+        # `booth run` or the app runs here already (a container's, say): it takes these up, and reads the
+        # music itself (one at a time: not here as well).
         say("Radio Booth is already running here, and picks up these settings by itself in a few seconds.")
         say(f"\nNow ask for a show on your phone. It shows up {where} a few minutes later.")
         return 0
-    lock.close()
+    if folder:
+        read_music(settings)
     background = False
     if not onboard.in_container() and yes(
         "Start Radio Booth automatically when you sign in to this computer? (Recommended)", ask

@@ -88,15 +88,17 @@ def test_shows_are_listed_copied_made_into_one_file_and_removed(home, monkeypatc
     # Only shows that are here can be taken along or removed; nothing else is touched.
     assert cli.main(["shows", "copy", "3"]) == 1
     assert "isn't here to do that with" in capsys.readouterr().err
-    assert cli.main(["shows", "remove", "9", "--yes"]) == 1
+    assert cli.main(["shows", "remove", "9"]) == 1
     assert "no show number 9" in capsys.readouterr().err
+    assert cli.main(["shows", "remove", "1", "--yes"]) == 1  # a number may be another show's by now
+    assert "name the show by its id" in capsys.readouterr().err
     assert cli.main(["shows", "remove", "../../x", "--yes"]) == 1
 
     # Asks first; without a terminal to ask in, only with --yes.
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert cli.main(["shows", "remove", "1"]) == 1 and playlist.shows(shows)
     assert "--yes" in capsys.readouterr().err
-    assert cli.main(["shows", "remove", "1", "--yes"]) == 0
+    assert cli.main(["shows", "remove", "show_abcdef123456", "--yes"]) == 0
     assert playlist.shows(shows) == [] and not copy.exists() and not one.exists()
     assert (music / "a" / "1.flac").exists()
     assert "Removed 'Wipers On, Long Way Home' from your shows folder." in capsys.readouterr().out
@@ -580,3 +582,78 @@ def test_setup_keeps_settings_saved_meanwhile(home, monkeypatch):
     saved = config.load()
     assert saved["account_name"] == "Thomas" and saved["plex_removed"] == ["show_x"]
     assert saved["device_token"] == "be_device" and saved["music_source"] == "folder"
+
+
+def test_list_takes_for_too():
+    assert cli.build_parser().parse_args(["shows", "list", "--for", "Sam"]).person == "Sam"
+
+
+def test_settings_saved_by_two_processes_at_once_are_both_kept(home):
+    import multiprocessing
+
+    config.save({"people": []})
+    ctx = multiprocessing.get_context("spawn")
+    procs = [ctx.Process(target=_save_many, args=(str(config.path()), k)) for k in ("a", "b")]
+    for p in procs:
+        p.start()
+    for p in procs:
+        p.join(30)
+    saved = config.load()
+    assert all(saved.get(f"{k}{i}") == i for k in ("a", "b") for i in range(20))
+
+
+def _save_many(where: str, key: str) -> None:
+    import os
+
+    os.environ["BOOTH_CONFIG"] = where
+    for i in range(20):
+        config.update({f"{key}{i}": i})
+
+
+def test_a_breaks_folder_set_back_after_a_change_is_noticed(home, monkeypatch):
+    base = {"device_token": "be", "server": "https://b", "plex_url": "http://p", "plex_token": "t"}
+    config.save(base | {"breaks_library": "Radio Booth", "breaks_dir": "/c"})
+    monkeypatch.setattr(engine, "OWN_WRITES", {"breaks_dir": "/b"})  # corrected once, before a rebuild
+    sleep = engine.watched_sleep(config.load(), lambda s: False, every=1)
+    config.update({"breaks_dir": "/b"})
+    with pytest.raises(engine.SettingsChanged):
+        sleep(1)
+
+
+def test_booth_run_waits_for_a_folder_after_settings_change(home, monkeypatch):
+    music, shows = folder_booth(home)
+    config.update({"music_folder": str(home / "unplugged")})
+    lines, waits = [], []
+
+    def wait(s):
+        waits.append(s)
+        if len(waits) == 2:
+            config.update({"music_folder": str(music)})
+
+    got = cli.folders_there(config.load(), lines.append, wait)
+    assert got["music_folder"] == str(music) and len(waits) == 2
+    assert len(lines) == 1 and "unplugged isn't a folder here" in lines[0]
+
+
+def test_setup_while_booth_runs_leaves_reading_the_music_to_it(home, monkeypatch):
+    from test_folder import tagged
+
+    music = home / "Music"
+    tagged(music, "a/1.flac", TITLE="One", ARTIST="A")
+    monkeypatch.setattr(setup_flow.Link, "redeem", lambda self, code, name: "be_device")
+    monkeypatch.setattr(setup_flow, "read_music", lambda s: pytest.fail("read the music alongside"))
+    config.save({})
+    lock = cli.single_instance(config.path().parent / "run.lock")
+    try:
+        code = setup_flow.guided(
+            "https://booth.example",
+            "nash",
+            ask=lambda q: "ABCD-2345",
+            open_browser=None,
+            source="folder",
+            music=str(music),
+            shows=str(home / "shows"),
+        )
+    finally:
+        lock.close()
+    assert code == 0

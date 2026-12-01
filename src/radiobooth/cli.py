@@ -127,7 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
                 "--for", dest="person", metavar="NAME", help="another person's shows (see booth people)"
             )
             acts = p.add_subparsers(dest="action", metavar="ACTION")
-            acts.add_parser("list", help="list the latest shows (the default)")
+            a = acts.add_parser("list", help="list the latest shows (the default)")
+            a.add_argument(
+                "--for", dest="person", metavar="NAME", default=argparse.SUPPRESS, help=argparse.SUPPRESS
+            )
             for act, text in (
                 ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
                 ("file", "mix a show into one MP3, with a chapter for each song and break"),
@@ -427,7 +430,7 @@ def run(args: argparse.Namespace) -> int:
                 run_desks(desks, once=args.once, unpaired=unpaired, sleep=sleep)
             except engine.SettingsChanged:
                 log("Radio Booth's settings changed: connecting again with them.")
-                settings = config.load()
+                settings = folders_there(config.load(), log)
                 continue
             break
         if args.once:
@@ -440,6 +443,28 @@ def run(args: argparse.Namespace) -> int:
     except KeyboardInterrupt:
         return 0
     return 0
+
+
+RETRY_S = 60  # how often `booth run` looks again for a folder that isn't there
+
+
+def folders_there(settings: dict, log, wait=None) -> dict:
+    """`settings` once the folders they name are there (a drive or share connected), checked as when
+    `booth run` starts; meanwhile it says so once and looks again now and then, at the settings as they are
+    then (set up again, say)."""
+    from radiobooth import config, engine
+
+    wait = wait or time.sleep
+    said = None
+    while absent := next(
+        (f for f in engine.needs(settings)[2] if f and not Path(f).expanduser().is_dir()), None
+    ):
+        if absent != said:
+            log(f"{absent} isn't a folder here (is the drive or share connected?). Waiting for it.")
+            said = absent
+        wait(RETRY_S)
+        settings = config.load()
+    return settings
 
 
 def nap(seconds: float) -> bool:

@@ -17,12 +17,10 @@ break, in the same Copies folder.
 
 from __future__ import annotations
 
-import contextlib
 import errno
 import os
 import re
 import shutil
-import sys
 import threading
 import time
 import unicodedata
@@ -66,14 +64,7 @@ class Mixing:
 
     def release(self) -> None:
         f, self._file = self._file, None
-        if f is not None:
-            with contextlib.suppress(OSError):
-                if sys.platform == "win32":
-                    import msvcrt
-
-                    f.seek(0)
-                    msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
-                f.close()
+        config.unlock_close(f)
         self._here.release()
 
     def locked(self) -> bool:

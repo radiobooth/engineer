@@ -376,7 +376,9 @@ def pair(args: argparse.Namespace) -> int:
     with config.changing():
         kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's now
         saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
-    print(f"Paired as {args.name!r}. Settings saved in {saved}. Next: booth run", file=sys.stderr)
+    running = config.is_locked(saved.parent / "run.lock")
+    nxt = "The Radio Booth running here uses it within a few seconds." if running else "Next: booth run"
+    print(f"Paired as {args.name!r}. Settings saved in {saved}. {nxt}", file=sys.stderr)
     return 0
 
 

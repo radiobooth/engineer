@@ -6,6 +6,7 @@ changed settings by itself."""
 from __future__ import annotations
 
 import argparse
+import socket
 import sys
 import time
 from collections.abc import Callable
@@ -38,7 +39,8 @@ def fail(command: str, msg: str) -> int:
 def make_app(name: str | None = None):
     from radiobooth import web
 
-    return web.App(name or config.load().get("name") or "", terminal=True, engine_=engine.Idle())
+    name = name or config.load().get("name") or socket.gethostname()  # as `booth setup` names it
+    return web.App(name, terminal=True, engine_=engine.Idle())
 
 
 def make_server(settings: dict) -> str:
@@ -241,6 +243,8 @@ def shows(args: argparse.Namespace) -> int:
         return copy_show(app, show, "file" if action == "file" else "folder")
     except SetupError as e:
         return fail("shows", str(e))
+    except OSError as e:  # the settings couldn't be read or saved
+        return fail("shows", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
 def list_shows(app, who: str | None, whose: str) -> int:
@@ -372,6 +376,8 @@ def people(args: argparse.Namespace) -> int:
         return plex_user(app, who, name, args.user, args.nobody)
     except SetupError as e:
         return fail("people", str(e))
+    except OSError as e:  # the settings couldn't be read or saved
+        return fail("people", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
 def list_people(app) -> int:

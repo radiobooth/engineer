@@ -564,7 +564,10 @@ class Engine:
         """Read the music folder now, in the background (after setup, and when Booth starts, so the first
         long read happens before anyone asks for a show). False when there's no folder to read, or a read
         is under way; with `again`, that read is followed by another (the folder may have changed)."""
-        settings = self._load()
+        try:
+            settings = self._load()
+        except (OSError, ValueError):  # being written, or damaged: the show reads it, or the next start
+            return False
         if not folder_mode(settings) or folder_settings(settings)[1]:
             return False
         folder = folder_settings(settings)[0]["music"]
@@ -613,8 +616,9 @@ class Engine:
             return
         self.state = STARTING
 
+        settings: dict = {}
         while not stop.is_set():
-            settings = self._load()
+            settings = self._load_or(settings)
             _, missing, folders = needs(settings)
             if not settings.get("device_token") or not settings.get("server") or missing:
                 self.state = NOT_SET_UP
@@ -629,6 +633,8 @@ class Engine:
                 if stop.wait(self._retry_s):
                     break
                 continue
+            if self.state in (NOT_SET_UP, NEEDS_FOLDER):  # set up (or plugged in) meanwhile: read it now
+                self.scan_music(again=True)
             if self.state != NEEDS_PLEX:
                 self.state = STARTING
             sleep = watched_sleep(settings, wait, self._load)

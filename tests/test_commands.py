@@ -859,3 +859,75 @@ def test_the_page_hears_of_a_plex_show_removed_in_another_window(home, monkeypat
     config.update({"plex_removed": ["show_abcdef123456"]})
     monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS[:1]})
     assert app.shows()["shows"][0]["on_disk"] is False
+
+
+def test_the_app_reads_a_music_folder_set_up_in_another_window(home, monkeypatch):
+    monkeypatch.setattr(engine, "WATCH_S", 0.01)
+    config.save({})
+    scans, done = [], threading.Event()
+    monkeypatch.setattr(engine.Engine, "scan_music", lambda self, again=False: scans.append(again))
+
+    def run_desks(found, *, sleep, unpaired):
+        done.set()
+        raise engine._Stopped
+
+    monkeypatch.setattr(engine, "run_desks", run_desks)
+    e = engine.Engine(echo=False)
+    e.start()
+    wait_until = threading.Event()
+    wait_until.wait(0.1)
+    assert e.state == engine.NOT_SET_UP
+    folder_booth(home)  # `booth setup --folder ...` in a terminal
+    assert done.wait(5)
+    e.stop()
+    assert scans == [True]
+
+
+def test_a_config_that_cant_be_read_for_a_moment_doesnt_stop_the_engine(home, monkeypatch):
+    monkeypatch.setattr(engine, "WATCH_S", 0.01)
+    reads = []
+
+    def load():
+        reads.append(1)
+        if len(reads) < 3:
+            raise PermissionError(13, "busy")
+        return {}
+
+    e = engine.Engine(load=load, echo=False)
+    e.start()
+    for _ in range(500):
+        if len(reads) > 4:
+            break
+        threading.Event().wait(0.01)
+    assert e._thread.is_alive() and e.state == engine.NOT_SET_UP
+    e.stop()
+
+
+def test_people_and_shows_say_when_settings_cant_be_saved(home, monkeypatch, capsys):
+    config.save(
+        {
+            "device_token": "be_own",
+            "server": "https://booth.example",
+            "people": [
+                {"id": "p_jen", "device_token": "be_jen", "name": "Jen", "server": "https://booth.example"}
+            ],
+        }
+    )
+
+    def busy(change):
+        raise TimeoutError("Radio Booth's settings are busy being changed elsewhere. Try again.")
+
+    monkeypatch.setattr(config, "change_people", busy)
+    assert cli.main(["people", "remove", "Jen"]) == 1
+    assert "busy being changed elsewhere" in capsys.readouterr().err
+
+
+def test_pairing_beside_a_running_booth_says_it_takes_it_up(home, monkeypatch, capsys):
+    config.save({})
+    monkeypatch.setattr(web.Link, "redeem", lambda self, code, name: "be_new")
+    lock = cli.single_instance(config.path().parent / "run.lock")
+    try:
+        assert cli.main(["pair", "ABCD-2345", "--server", "https://booth.example"]) == 0
+    finally:
+        lock.close()
+    assert "uses it within a few seconds" in capsys.readouterr().err

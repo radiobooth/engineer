@@ -145,3 +145,22 @@ def change_people(change) -> list[dict]:
         settings["people"] = change(people(settings))  # people of another server are dropped
         save(settings)
         return settings["people"]
+
+
+def lock_file(path: Path):
+    """`path` opened and locked, or None when another process (or file) holds its lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a+")  # noqa: SIM115 - held while locked
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f

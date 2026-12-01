@@ -43,12 +43,13 @@ def guided(
     say("to plan shows, and puts each finished show where you listen: into Plex, or into a folder as a")
     say("playlist file. Your music files never leave this computer.\n")
     try:
+        before = config.load()
         settings = music_step(
-            config.load(), ask=ask, open_browser=open_browser, source=source, music=music, shows=shows
+            before, ask=ask, open_browser=open_browser, source=source, music=music, shows=shows
         )
-        config.save(settings)
+        save_changes(before, settings)
         settings = pair_step(settings, server, name, ask=ask, offer_keep=keep_pairing)
-        config.save(settings)
+        save_changes(before, settings)
     except SetupError as e:
         say(f"\n{e}")
         return 1
@@ -82,6 +83,14 @@ def guided(
         return 0
     say("Radio Booth is running in this window. Leave it open; close it to stop Radio Booth.\n")
     return run(build_parser().parse_args(["run"]))
+
+
+def save_changes(before: dict, after: dict) -> None:
+    """Save what setup changed, and only that: a Radio Booth running meanwhile may have saved other settings
+    since setup read them (a corrected breaks folder, someone added), and those stay."""
+    changed = {k: v for k, v in after.items() if before.get(k) != v}
+    if changed:
+        config.update(changed)
 
 
 def music_step(
@@ -131,6 +140,10 @@ def folder_step(settings: dict, *, ask, music: str | None = None, shows: str | N
     in_box = onboard.in_container()  # a home folder there means nothing to anyone: always ask
     suggest = "" if in_box else str(default_shows_folder())
     setup = WebSetup(lambda: "", "", on_saved=lambda: None)
+    if music:  # named on the command line: checked once, never asked again
+        where = Path(music.strip().strip('"')).expanduser()
+        if not where.is_absolute() or not where.is_dir():
+            raise SetupError(f"Radio Booth can't find the music folder {music}. Give its full path.")
     while True:
         music_now = music or ask("Where's your music? Type the folder's full path: ").strip()
         if shows is not None:

@@ -189,6 +189,7 @@ def station(
                 log(f"Saving breaks in {done.folder.parent} from now on: that's the folder Plex watches.")
                 dest = done.folder.parent
                 config.update({"breaks_dir": str(dest)})
+                OWN_WRITES["breaks_dir"] = str(dest)  # not a change to connect again for
             remember(show_dir, log, who)
             if share_with:
                 share(done, share_with)
@@ -362,6 +363,8 @@ WIRING = (
     "breaks_dir",
 )
 WATCH_S = 5  # how often a waiting Booth looks at the config file for those changes
+# Settings this Booth's own check-ins saved (breaks_dir, corrected after a delivery): already in use.
+OWN_WRITES: dict[str, str] = {}
 
 
 def wiring(settings: dict) -> tuple:
@@ -402,7 +405,8 @@ def watched_sleep(
                 now = load()
             except (OSError, ValueError):  # being written, or damaged: look again next time
                 continue
-            if wiring(now) != before and ready(now):
+            ours = {k: built_from.get(k) for k, v in OWN_WRITES.items() if now.get(k) == v}
+            if wiring(now | ours) != before and ready(now):
                 raise SettingsChanged
 
     return sleep
@@ -602,7 +606,10 @@ class Engine:
             _, missing, folders = needs(settings)
             if not settings.get("device_token") or not settings.get("server") or missing:
                 self.state = NOT_SET_UP
-                return
+                # Set up later in another window (`booth setup`, a `docker exec`): start then.
+                if stop.wait(WATCH_S):
+                    break
+                continue
             absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
             if absent:
                 self.log(f"The folder {absent} isn't there (is the drive or share connected?).")
@@ -650,14 +657,21 @@ class Engine:
                 break
             except SettingsChanged:
                 self.log("Radio Booth's settings changed: connecting again with them.")
-                self.unpaired = set()
+                # Still forgotten by their account, unless they were added again with a new token.
+                before = {p["id"]: p["device_token"] for p in config.people(settings)}
+                now = {p["id"]: p["device_token"] for p in config.people(self._load())}
+                self.unpaired = {i for i in self.unpaired if i in now and now[i] == before.get(i)}
                 continue
             except LinkError as e:
                 if e.status == 401:
                     self.log("This computer was removed from your Radio Booth: pair it again.")
                     if not stop.is_set():
                         self.state = NEEDS_PAIRING
-                    return
+                    # Paired again in another window (`booth pair`, a `docker exec`): start then.
+                    while not stop.wait(WATCH_S):
+                        if self._load().get("device_token") != settings.get("device_token"):
+                            break
+                    continue
                 self.log(str(e))
             except Exception as e:  # noqa: BLE001 - say what, and try again in a minute
                 self.log(f"Something went wrong: {e}")

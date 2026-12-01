@@ -135,7 +135,14 @@ def build_parser() -> argparse.ArgumentParser:
             ):
                 a = acts.add_parser(act, help=text, description=text)
                 a.add_argument("show", help="the show's number in booth shows, or its id")
-                a.add_argument("--for", dest="person", metavar="NAME", help="another person's show")
+                # SUPPRESS: left out here, it mustn't undo a --for given before the action
+                a.add_argument(
+                    "--for",
+                    dest="person",
+                    metavar="NAME",
+                    default=argparse.SUPPRESS,
+                    help="another person's show",
+                )
                 if act == "remove":
                     a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
         if name == "people":
@@ -392,7 +399,8 @@ def run(args: argparse.Namespace) -> int:
     def log(msg: str) -> None:
         print(f"{time.strftime('%H:%M:%S')} {msg}", file=sys.stderr, flush=True)
 
-    lock = single_instance(config.path().parent / "run.lock")
+    # A few tries: `booth status` or setup holds the lock for a moment to see whether Booth is running.
+    lock = single_instance(config.path().parent / "run.lock", tries=5)
     if lock is None:
         print(
             "booth run: Radio Booth is already running on this computer. It picks up changes to its settings "
@@ -440,24 +448,16 @@ def nap(seconds: float) -> bool:
     return False
 
 
-def single_instance(path: Path):
+def single_instance(path: Path, tries: int = 1, pause: float = 0.2):
     """An open, locked file while this is the only `booth run` here, else None. The lock goes when the
-    process does, however it ends."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a+")  # noqa: SIM115 - held for the life of the process
-    try:
-        if sys.platform == "win32":
-            import msvcrt
+    process does, however it ends. `tries`: how many times to try, `pause` seconds apart."""
+    from radiobooth import config
 
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        f.close()
-        return None
-    return f
+    for i in range(tries):
+        if (f := config.lock_file(path)) is not None or i == tries - 1:
+            return f
+        time.sleep(pause)
+    return None
 
 
 def setup(args: argparse.Namespace) -> int:

@@ -304,10 +304,20 @@ def _fast_run_desks(desks, sleep, unpaired):
 
 
 def test_the_engine_waits_for_setup(monkeypatch):
-    eng = engine.Engine(load=lambda: {}, echo=False)
+    # Setup done in another window (`booth setup`, a `docker exec`) starts it: it keeps looking.
+    monkeypatch.setattr(engine, "WATCH_S", 0.01)
+    saved: dict = {}
+    built = threading.Event()
+    monkeypatch.setattr(engine, "desks", lambda *a, **k: built.set() or ([], []))
+    monkeypatch.setattr(engine, "run_desks", lambda *a, **k: None)
+    eng = engine.Engine(load=lambda: dict(saved), echo=False, retry_s=0.01)
     eng.start()
-    wait_for(lambda: not eng._thread.is_alive())
-    assert eng.state == engine.NOT_SET_UP
+    wait_for(lambda: eng.state == engine.NOT_SET_UP)
+    assert eng._thread.is_alive() and not built.is_set()
+    saved.update({"device_token": "be", "server": "https://b", "music_source": "folder"})
+    saved.update({"music_folder": "/", "shows_folder": "/"})
+    assert built.wait(5)
+    eng.stop()
 
 
 def test_updates_wait_until_no_show_is_on_its_way(monkeypatch):

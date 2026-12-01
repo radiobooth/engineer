@@ -309,7 +309,17 @@ def test_setup_from_the_command_line_says_what_is_wrong_and_stops(home, monkeypa
         music=str(home / "nope"),
         shows=str(home / "shows"),
     )
-    assert code == 1 and asked == [] and "can't find that music folder" in capsys.readouterr().out
+    assert code == 1 and asked == [] and "can't find the music folder" in capsys.readouterr().out
+    # A wrong music folder on the command line stops setup even when the shows folder is to be asked for.
+    code = setup_flow.guided(
+        "https://booth.example",
+        "nash",
+        ask=lambda q: asked.append(q) or str(home / "shows"),
+        open_browser=None,
+        source="folder",
+        music="Music",  # not a full path
+    )
+    assert code == 1 and asked == []
     assert cli.main(["setup", "--shows", "/x"]) == 2
 
 
@@ -446,3 +456,127 @@ def test_the_apps_engine_connects_again_when_settings_change(home, monkeypatch):
     assert done.wait(5)
     e.stop()
     assert rounds == [1, 2] and any("settings changed" in line for line in e.lines)
+
+
+def test_for_works_before_or_after_the_action():
+    parse = cli.build_parser().parse_args
+    assert parse(["shows", "--for", "Sam", "remove", "1"]).person == "Sam"
+    assert parse(["shows", "remove", "1", "--for", "Sam"]).person == "Sam"
+    assert parse(["shows", "remove", "1"]).person is None
+
+
+def test_a_copy_waits_for_a_mix_in_another_radio_booth(home, monkeypatch, capsys):
+    from radiobooth.targets import playlist
+
+    folder_booth(home)
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS})
+    other = playlist.Mixing()  # the lock file is shared: as another process's Radio Booth would hold it
+    assert other.acquire(blocking=False)
+    try:
+        assert not playlist.MIXING.acquire(blocking=False)  # a show can't be removed meanwhile either
+        assert cli.main(["shows", "file", "1"]) == 1
+        assert "right now" in capsys.readouterr().err
+    finally:
+        other.release()
+    assert playlist.MIXING.acquire(blocking=False)
+    playlist.MIXING.release()
+
+
+def test_a_copy_that_fails_says_why_without_a_traceback(home, monkeypatch, capsys):
+    from radiobooth.targets import playlist
+
+    folder_booth(home)
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS})
+
+    def broken(*a, **k):
+        raise ValueError("bad audio")
+
+    monkeypatch.setattr(playlist, "one_file", broken)
+    assert cli.main(["shows", "file", "1"]) == 1
+    assert "couldn't make that show into one file (bad audio)" in capsys.readouterr().err
+    assert playlist.MIXING.acquire(blocking=False)  # let go
+    playlist.MIXING.release()
+
+
+def test_a_removed_show_is_explained_in_folder_words(home, monkeypatch, capsys):
+    folder_booth(home)
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS})
+    assert cli.main(["shows", "copy", "2"]) == 1
+    assert "removed from your shows folder" in capsys.readouterr().err
+
+
+def test_a_breaks_folder_booth_corrected_itself_is_no_change(home, monkeypatch):
+    base = {"device_token": "be", "server": "https://b", "plex_url": "http://p", "plex_token": "t"}
+    config.save(base | {"breaks_library": "Radio Booth", "breaks_dir": "/share"})
+    monkeypatch.setattr(engine, "OWN_WRITES", {})
+    sleep = engine.watched_sleep(config.load(), lambda s: False, every=1)
+    config.update({"breaks_dir": "/share/Radio Booth"})
+    engine.OWN_WRITES["breaks_dir"] = "/share/Radio Booth"
+    sleep(1)
+    config.update({"breaks_dir": "/elsewhere"})  # set up again elsewhere: that is a change
+    with pytest.raises(engine.SettingsChanged):
+        sleep(1)
+
+
+def test_people_still_forgotten_stay_forgotten_when_settings_change(home, monkeypatch):
+    music, shows = folder_booth(home)
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jen", "server": "https://booth.example"}
+    sam = {"id": "p_sam", "device_token": "be_sam", "name": "Sam", "server": "https://booth.example"}
+    config.update({"people": [jen, sam]})
+    skipped, done = [], threading.Event()
+
+    def desks(settings, log, link_for, skip=frozenset(), **k):
+        skipped.append(set(skip))
+        return [], config.people(settings)
+
+    def run_desks(found, *, sleep, unpaired):
+        if len(skipped) == 1:
+            e.unpaired = {"p_jen", "p_sam"}
+            config.update({"people": [jen, sam | {"device_token": "be_sam2"}]})  # Sam added again
+            raise engine.SettingsChanged
+        done.set()
+        raise engine._Stopped
+
+    monkeypatch.setattr(engine, "desks", desks)
+    monkeypatch.setattr(engine, "run_desks", run_desks)
+    e = engine.Engine(echo=False)
+    e.start()
+    assert done.wait(5)
+    e.stop()
+    assert skipped == [set(), {"p_jen"}]
+
+
+def test_booth_run_waits_a_moment_for_a_look_at_the_lock(home):
+    path = config.path().parent / "run.lock"
+    held = cli.single_instance(path)
+    threading.Timer(0.3, held.close).start()
+    again = cli.single_instance(path, tries=10, pause=0.1)
+    assert again is not None
+    again.close()
+
+
+def test_setup_keeps_settings_saved_meanwhile(home, monkeypatch):
+    from test_folder import tagged
+
+    music = home / "Music"
+    tagged(music, "a/1.flac", TITLE="One", ARTIST="A")
+    monkeypatch.setattr(cli, "run", lambda args: 0)
+
+    def redeem(self, code, name):
+        config.update({"account_name": "Thomas", "plex_removed": ["show_x"]})  # the running one, meanwhile
+        return "be_device"
+
+    monkeypatch.setattr(setup_flow.Link, "redeem", redeem)
+    answers = iter(["ABCD-2345", "n"])
+    setup_flow.guided(
+        "https://booth.example",
+        "nash",
+        ask=lambda q: next(answers),
+        open_browser=None,
+        source="folder",
+        music=str(music),
+        shows=str(home / "shows"),
+    )
+    saved = config.load()
+    assert saved["account_name"] == "Thomas" and saved["plex_removed"] == ["show_x"]
+    assert saved["device_token"] == "be_device" and saved["music_source"] == "folder"

@@ -218,7 +218,8 @@ def pick_show(app, who: str | None, which: str) -> dict:
             # Older than the list goes: its breaks may still be here, so let the action look for them.
             return {"show_id": which, "title": "", "status": "delivered", "on_disk": True}
     if not can_act(show):
-        raise SetupError(f"That show isn't here to do that with ({describe(show, False).lower()}).")
+        folder = engine.folder_mode(config.load())
+        raise SetupError(f"That show isn't here to do that with ({describe(show, folder).lower()}).")
     return show
 
 
@@ -294,19 +295,28 @@ def copy_show(app, show: dict, kind: str) -> int:
     from radiobooth.sources.plex import PlexError
     from radiobooth.targets import playlist as playlist_target
 
+    # One copy or mix at a time, here and in the Radio Booth running alongside (a file for a phone, say).
+    if not playlist_target.MIXING.acquire(blocking=False):
+        return fail(
+            "shows",
+            "Radio Booth is copying a show or making one into a file right now. Try again when that's done.",
+        )
     say("Making the show into one file..." if kind == "file" else "Copying the show...")
     try:
         made = run(progress)
     except (playlist_target.PlaylistError, PlexError) as e:
+        said = str(e)
+    except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback
+        what = "make that show into one file" if kind == "file" else "copy that show"
+        said = f"couldn't {what} ({getattr(e, 'strerror', None) or e})."
+    else:
+        said = ""
+    finally:
+        playlist_target.MIXING.release()
         if tty:
-            print()
-        return fail("shows", str(e))
-    except OSError as e:
-        if tty:
-            print()
-        return fail("shows", f"couldn't finish ({e.strerror or e}).")
-    if tty:
-        print()
+            print()  # after the progress line
+    if said:
+        return fail("shows", said)
     what = "use" if kind == "file" else "copy"
     missing = (
         f" {made.missing} {'file was' if made.missing == 1 else 'files were'}n't there to {what}."

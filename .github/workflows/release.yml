@@ -1,10 +1,12 @@
 name: Release
 
 # Builds the double-click apps testers download: RadioBooth-Windows.exe, and Radio Booth.app for macOS (one
-# app for Apple silicon and Intel: Booth is built on an arm64 and an Intel runner, then put together).
-# Two ways to publish them on a GitHub release: push a tag like v0.1.0, or run this workflow by hand on main
-# with "release" set to the version in pyproject.toml (the workflow then makes the tag itself). Run it by hand
-# with "release" empty to just build them.
+# app for Apple silicon and Intel: Booth is built on an arm64 and an Intel runner, then put together). Also
+# builds the `booth` command's Python package (for `uv tool install radiobooth`) and the Docker image.
+# Two ways to publish a release: push a tag like v0.1.0, or run this workflow by hand on main with "release"
+# set to the version in pyproject.toml (the workflow then makes the tag itself). A release puts the apps on a
+# GitHub release, then the package on PyPI and the image on GHCR (ghcr.io/radiobooth/engineer). Run it by
+# hand with "release" empty to just build and check everything.
 on:
   push:
     tags: ["v*"]
@@ -126,6 +128,55 @@ jobs:
             LICENSE
             NOTICES.txt
 
+  # The `booth` command's package (wheel and sdist), checked by installing the wheel on its own.
+  package:
+    needs: version
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          version: "0.13.6"  # pinned: bump only to a uv release at least 7 days old
+      - run: uv build
+      # Installed the way listeners will, on the oldest Python it supports, outside this checkout.
+      - run: |
+          uv tool install --exclude-newer "7 days" --python 3.12 ./dist/radiobooth-*.whl
+          cd "$RUNNER_TEMP" && booth --version | tee version.txt
+          version=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$GITHUB_WORKSPACE/pyproject.toml")
+          grep -q "^booth $version " version.txt
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: python-package
+          path: dist/
+
+  # The Docker image, one per chip (NAS boxes are Intel or ARM), each built on its own kind of runner and
+  # saved for image-publish to push after the GitHub release is made.
+  image:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: >-
+          docker build --pull -t "radiobooth:${{ matrix.arch }}"
+          --label "org.opencontainers.image.version=${TAG#v}"
+          --label "org.opencontainers.image.revision=$GITHUB_SHA" .
+        env:
+          TAG: ${{ needs.version.outputs.tag || 'dev' }}
+      - run: docker run --rm "radiobooth:${{ matrix.arch }}" --version
+      - run: docker save "radiobooth:${{ matrix.arch }}" | gzip > image-${{ matrix.arch }}.tar.gz
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
+        with:
+          name: image-${{ matrix.arch }}
+          path: image-${{ matrix.arch }}.tar.gz
+          retention-days: 7
+
   mac-app:
     needs: build
     runs-on: macos-latest
@@ -179,7 +230,7 @@ jobs:
 
   publish:
     if: needs.version.outputs.tag != ''
-    needs: [version, build, mac-app]
+    needs: [version, build, mac-app, package, image]  # everything built and checked before any of it goes out
     runs-on: ubuntu-latest
     permissions:
       contents: write  # only this job publishes the release
@@ -225,4 +276,60 @@ jobs:
           --title "Radio Booth $TAG" --notes-file notes.md
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+
+  # After the GitHub release: the `booth` command's package on PyPI, by trusted publishing (no token: PyPI
+  # trusts this workflow, in the pypi environment, on radiobooth/engineer). PyPI never takes a version twice.
+  pypi:
+    if: needs.version.outputs.tag != ''
+    needs: [version, package, publish]
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/radiobooth/
+    permissions:
+      id-token: write  # only for PyPI's trusted publishing
+    steps:
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e  # v6.8.0
+        with:
+          version: "0.13.6"  # pinned: bump only to a uv release at least 7 days old
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          name: python-package
+          path: dist
+      - run: uv publish --trusted-publishing always dist/*
+
+  # After the GitHub release: the image on GHCR as ghcr.io/radiobooth/engineer:<version> and :latest, one
+  # name for both chips (Docker picks the right one). Each chip's image also keeps its own <version>-<arch>.
+  image-publish:
+    if: needs.version.outputs.tag != ''
+    needs: [version, image, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write  # only this job pushes the image
+    env:
+      IMAGE: ghcr.io/radiobooth/engineer
+      SOURCE: https://github.com/${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093  # v4.3.0
+        with:
+          pattern: image-*
+          merge-multiple: true
+      - run: echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: |
+          version="${TAG#v}"
+          for arch in amd64 arm64; do
+            gunzip -c "image-$arch.tar.gz" | docker load
+            docker tag "radiobooth:$arch" "$IMAGE:$version-$arch"
+            docker push "$IMAGE:$version-$arch"
+          done
+          docker buildx imagetools create -t "$IMAGE:$version" -t "$IMAGE:latest" \
+            --annotation "index:org.opencontainers.image.source=$SOURCE" \
+            --annotation "index:org.opencontainers.image.description=Radio Booth's home app, the booth command" \
+            --annotation "index:org.opencontainers.image.licenses=GPL-3.0-or-later" \
+            "$IMAGE:$version-amd64" "$IMAGE:$version-arm64"
+          docker buildx imagetools inspect "$IMAGE:$version"
+        env:
           TAG: ${{ needs.version.outputs.tag }}

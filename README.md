@@ -1,6 +1,6 @@
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-horizontal-on-dark.svg">
-  <img alt="Radio Booth" src="docs/images/logo-horizontal-on-light.svg" width="280">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/radiobooth/engineer/main/docs/images/logo-horizontal-on-dark.svg">
+  <img alt="Radio Booth" src="https://raw.githubusercontent.com/radiobooth/engineer/main/docs/images/logo-horizontal-on-light.svg" width="280">
 </picture>
 
 # Radio Booth Engineer
@@ -14,11 +14,11 @@ the DJ breaks where your player can see them and builds the playlist. It only ma
 on your phone: then that one show goes, as one file, and Radio Booth deletes it soon after), and your server
 is never exposed to the internet.
 
-Status: early development. Exactly what is sent, and when, is in [`protocol/`](protocol/).
+Status: early development. Exactly what is sent, and when, is in [`protocol/`](https://github.com/radiobooth/engineer/tree/main/protocol/).
 
 ## Using it
 
-**Setting it up for the first time?** Follow [docs/getting-started.md](docs/getting-started.md): download
+**Setting it up for the first time?** Follow [docs/getting-started.md](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md): download
 the app for Windows or macOS and open it. Radio Booth opens its page in your browser, which walks you through
 choosing your music (signing in to Plex, or naming your music folder) and connecting to your Radio Booth account, then shows how Radio Booth is doing. The app runs in the
 background with no window and keeps itself up to date. With the command installed, `booth app` does the
@@ -31,11 +31,11 @@ browser); nothing on your network can reach it.
 **Use Claude, ChatGPT or Gemini?** Connect it to Radio Booth (a custom connector at
 `https://my.radiobooth.fm/mcp`) and it can make shows for you in a chat: it picks the songs from your library
 and writes the DJ's breaks, and Radio Booth voices and delivers them through this Booth Engineer as usual. See
-[Make shows with your own AI assistant](docs/getting-started.md#make-shows-with-your-own-ai-assistant).
+[Make shows with your own AI assistant](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#make-shows-with-your-own-ai-assistant).
 
 **Music on a NAS or another computer?** See
-[Music on another computer](docs/getting-started.md#music-on-another-computer). **Linux or Docker?** See
-[docs/other-setups.md](docs/other-setups.md).
+[Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer). **Linux or Docker?** See
+[docs/other-setups.md](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md).
 
 ### By hand
 
@@ -112,13 +112,13 @@ uv run ruff check && uv run ruff format --check
 
 Copyright © 2026 Thomas Bohmbach, Jr.
 
-Booth Engineer is licensed under the GNU General Public License, version 3 or later ([LICENSE](LICENSE)).
+Booth Engineer is licensed under the GNU General Public License, version 3 or later ([LICENSE](https://github.com/radiobooth/engineer/blob/main/LICENSE)).
 Code published here up to commit 2349c50 (the last before this license change), including every release up
 to v0.2.6, was released under Apache-2.0 and stays available under it for anyone who has it. The packaged
 apps also contain Python, the PyInstaller bootloader and mutagen, whose licenses are in `NOTICES-*.txt` next to the
 downloads and inside the apps (`booth license` shows them).
 
-The protocol schemas and API docs in [`protocol/`](protocol/) are Apache-2.0 ([protocol/LICENSE](protocol/LICENSE)),
+The protocol schemas and API docs in [`protocol/`](https://github.com/radiobooth/engineer/tree/main/protocol/) are Apache-2.0 ([protocol/LICENSE](https://github.com/radiobooth/engineer/blob/main/protocol/LICENSE)),
 so anyone can build a compatible client or server under any license.
 
-This project is open source but not open to contributions; see [CONTRIBUTING.md](CONTRIBUTING.md).
+This project is open source but not open to contributions; see [CONTRIBUTING.md](https://github.com/radiobooth/engineer/blob/main/CONTRIBUTING.md).

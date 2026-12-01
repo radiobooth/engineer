@@ -183,10 +183,10 @@ def test_pair_refuses_to_drop_an_account_that_still_works(monkeypatch, tmp_path,
     monkeypatch.setattr(Link, "get", get)
     monkeypatch.setattr(Link, "redeem", lambda self, code, name: redeemed.append(code) or "be_jen")
 
-    # Jennifer's code typed here by mistake: refused before the code is spent, pointing at Add another person.
+    # Jennifer's code typed here by mistake: refused before the code is spent, pointing at booth people add.
     assert main(["pair", "JENN-0001"]) == 1
     err = capsys.readouterr().err
-    assert "already connected to Thomas's Radio Booth account" in err and "Add another person" in err
+    assert "already connected to Thomas's Radio Booth account" in err and "booth people add" in err
     assert redeemed == [] and config.load()["device_token"] == "be_own"
 
     # --replace does it anyway (and forgets the old account's name).

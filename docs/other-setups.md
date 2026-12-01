@@ -12,6 +12,7 @@ the rest:
 - [Linux](#linux)
 - [Docker, for example on a NAS](#docker-for-example-on-a-nas)
 - [Radio Booth as a command on a Mac](#booth-as-a-command-on-a-mac)
+- [Without a browser: everything the page does, as commands](#without-a-browser)
 - [What isn't supported yet](#what-isnt-supported-yet)
 
 <a id="plex-runs-on-a-different-computer"></a><a id="what-you-set-up-on-the-plex-side-once"></a>
@@ -29,8 +30,9 @@ uv tool install radiobooth
 booth setup
 ```
 
-`booth setup` is the same guided setup as the apps: it prints a Plex sign-in link to open in any browser,
-asks a few questions, and pairs with your Radio Booth account. To update Radio Booth later, run
+`booth setup` is the same guided setup as the apps: it asks whether your music is in Plex or in a folder
+of music files (for Plex it prints a sign-in link to open in any browser), asks a few questions, and pairs
+with your Radio Booth account. To update Radio Booth later, run
 `uv tool upgrade radiobooth`, then restart it (`systemctl --user restart radiobooth` if it starts
 automatically).
 
@@ -72,9 +74,9 @@ involved. The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM machines
      ghcr.io/radiobooth/engineer setup
    ```
 
-   Open the Plex sign-in link it prints in a browser on any device. When it asks where the folder is from
-   this computer, type `/breaks`. Say **no** to starting automatically; Docker does that instead. Setup ends
-   by running Radio Booth in the window: press Ctrl+C to stop it.
+   Choose Plex, and open the Plex sign-in link it prints in a browser on any device. When it asks where the
+   folder is from this computer, type `/breaks`. Setup ends by running Radio Booth in the window: press
+   Ctrl+C to stop it.
 3. **Start it for good:**
 
    ```sh
@@ -103,6 +105,23 @@ Settings and the pairing live in the `booth-config` volume. You can also set eve
 instead of running setup (`PLEX_URL`, `PLEX_TOKEN`, `BOOTH_BREAKS_LIBRARY`, `BOOTH_BREAKS_DIR`, see the
 [README](../README.md#settings-by-hand)), but you still need `booth pair` once, with `-it`, for the pairing code.
 
+**Music in a folder instead of Plex?** Give the container your music folder and a folder for your shows,
+and name them to setup. Shows arrive there as playlists that name your songs relative to the playlist, so keep
+the shows folder next to your music folder (not inside it) on the NAS, as `/music` and `/shows` are in the
+container, and the playlists play outside the container too:
+
+```sh
+docker run -it --rm -v booth-config:/config \
+  -v /volume1/music:/music:ro -v "/volume1/Radio Booth shows:/shows" \
+  ghcr.io/radiobooth/engineer setup --folder /music --shows /shows
+```
+
+Then start it for good as in step 3, with those two `-v` options instead of the `/breaks` one.
+
+**Everything else runs in the container that's already going**, with `docker exec`: for example
+`docker exec booth booth status`, or `docker exec -it booth booth people add` (`-it` when it asks you
+something). See [Without a browser](#without-a-browser).
+
 <a id="an-intel-mac"></a>
 
 ## Radio Booth as a command on a Mac
@@ -118,6 +137,31 @@ booth setup
 
 Setup is the same as the app's, and saying yes to starting automatically works the same way. To update it
 later, run `uv tool upgrade radiobooth`.
+
+<a id="without-a-browser"></a>
+
+## Without a browser: everything the page does, as commands
+
+On a computer without a browser (a NAS, a server, a container, a machine you reach over SSH), the `booth`
+command does everything Radio Booth's page does. Changes take effect in the Radio Booth already running there
+within a few seconds; there's nothing to restart.
+
+| On the page | In a terminal |
+| --- | --- |
+| Setup: Plex, or **It's in a folder** | `booth setup` (or `booth setup --folder ~/Music --shows ~/Shows`) |
+| Pairing with your account | `booth pair` |
+| How Radio Booth is doing, and your phone page | `booth status` (`--qr` draws the phone page as a QR code) |
+| What Radio Booth found in your music's tags | `booth scan` |
+| **Your shows** | `booth shows` lists the latest, numbered |
+| **Copy to a folder**, **Make one file**, **Remove** | `booth shows copy 1`, `booth shows file 1`, `booth shows remove 1` |
+| **Add another person** | `booth people add` (asks for the code from their phone) |
+| Their shows | `booth shows --for Sam` |
+| Their Plex user | `booth people plex Sam` lists your Plex users; `booth people plex Sam 2` picks one |
+| Removing them | `booth people remove Sam` |
+
+Updates and starting at sign-in are for the Windows and Mac apps: as a command, update with
+`uv tool upgrade radiobooth` (or a new Docker image), and start it with your system (systemd, Docker).
+`booth --help` lists every command, and `booth <command> --help` explains each one.
 
 ## What isn't supported yet
 

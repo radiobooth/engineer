@@ -21,8 +21,8 @@ NEEDS_SETUP, NEEDS_PAIRING, ALREADY_RUNNING = 3, 4, 5
 
 COMMANDS = {
     "setup": (
-        "Set up Radio Booth step by step: sign in to Plex, pick your music, connect to your Radio Booth"
-        " account."
+        "Set up Radio Booth step by step: choose your music (in Plex or in a folder), connect to your Radio"
+        " Booth account."
     ),
     "index": "Read your music library and write a catalog file (nothing leaves this machine).",
     "scan": (
@@ -39,6 +39,17 @@ COMMANDS["license"] = (
     "Show Radio Booth's license (GNU GPL v3 or later) and the notices for what the app bundles."
 )
 COMMANDS["render"] = "Make one MP3 of a show, with a chapter per song and break, from its playlist."
+COMMANDS["status"] = (
+    "Say how Radio Booth is set up here: your music, where shows go, your account, who else it serves."
+)
+COMMANDS["shows"] = (
+    "List your latest shows; copy one to a folder, make it into one MP3, or remove it (as on Radio Booth's"
+    " page)."
+)
+COMMANDS["people"] = (
+    "Make shows for other people with their own Radio Booth account too, from the same music (Add another"
+    " person on Radio Booth's page)."
+)
 COMMANDS["app"] = (
     "Run Radio Booth with its page in your browser (setup, status, settings), or open the page of the Radio "
     "Booth already running here."
@@ -93,12 +104,66 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--replace",
                 action="store_true",
-                help="drop the Radio Booth account this computer is connected to now (to share it, use Add "
-                "another person on Radio Booth's page instead)",
+                help="drop the Radio Booth account this computer is connected to now (to share it, use "
+                "booth people add instead)",
             )
         if name == "setup":
             p.add_argument("--server", help=argparse.SUPPRESS)
             p.add_argument("--name", default=socket.gethostname(), help="what to call this machine")
+            where = p.add_mutually_exclusive_group()
+            where.add_argument(
+                "--plex", action="store_const", const="plex", dest="source", help="your music is in Plex"
+            )
+            where.add_argument(
+                "--folder", metavar="MUSIC", help="your music is in this folder of music files (not in Plex)"
+            )
+            p.add_argument("--shows", metavar="FOLDER", help="with --folder: the folder your shows go into")
+        if name == "status":
+            p.add_argument(
+                "--qr", action="store_true", help="also draw your phone page's address as a QR code"
+            )
+        if name == "shows":
+            p.add_argument(
+                "--for", dest="person", metavar="NAME", help="another person's shows (see booth people)"
+            )
+            acts = p.add_subparsers(dest="action", metavar="ACTION")
+            a = acts.add_parser("list", help="list the latest shows (the default)")
+            a.add_argument(
+                "--for", dest="person", metavar="NAME", default=argparse.SUPPRESS, help=argparse.SUPPRESS
+            )
+            for act, text in (
+                ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
+                ("file", "mix a show into one MP3, with a chapter for each song and break"),
+                ("remove", "delete a show's playlist and breaks (never your music)"),
+            ):
+                a = acts.add_parser(act, help=text, description=text)
+                a.add_argument("show", help="the show's number in booth shows, or its id")
+                # SUPPRESS: left out here, it mustn't undo a --for given before the action
+                a.add_argument(
+                    "--for",
+                    dest="person",
+                    metavar="NAME",
+                    default=argparse.SUPPRESS,
+                    help="another person's show",
+                )
+                if act == "remove":
+                    a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
+        if name == "people":
+            acts = p.add_subparsers(dest="action", metavar="ACTION")
+            acts.add_parser("list", help="who Radio Booth here makes shows for (the default)")
+            a = acts.add_parser("add", help="add someone, with a pairing code from their phone")
+            a.add_argument("code", nargs="?", help="the code (asked for if left out)")
+            a = acts.add_parser("remove", help="stop making shows for someone")
+            a.add_argument("name", help="their name (or id) in booth people")
+            a = acts.add_parser(
+                "plex",
+                help="share someone's playlists with their Plex user (lists your Plex users without one)",
+            )
+            a.add_argument("name", help="their name (or id) in booth people")
+            a.add_argument("user", nargs="?", help="the Plex user: their number in the list, or their name")
+            a.add_argument(
+                "--nobody", action="store_true", help="stop sharing; their playlists stay in yours"
+            )
         if name == "run":
             p.add_argument(
                 "--library",
@@ -287,8 +352,7 @@ def pair(args: argparse.Namespace) -> int:
             )
             print(
                 f"booth pair: this computer is already connected to {whose}, and pairing again would drop it."
-                "\n  To make shows for someone else too, open Radio Booth's page (booth app), go to Settings "
-                "and use Add another person with a code from their phone."
+                "\n  To make shows for someone else too: booth people add, with a code from their phone."
                 "\n  To switch this computer to another account for good: booth pair --replace",
                 file=sys.stderr,
             )
@@ -309,9 +373,20 @@ def pair(args: argparse.Namespace) -> int:
     except LinkError as e:
         print(f"booth pair: {e}", file=sys.stderr)
         return 1
-    kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's now
-    saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
-    print(f"Paired as {args.name!r}. Settings saved in {saved}. Next: booth run", file=sys.stderr)
+    try:
+        with config.changing():
+            kept = {k: v for k, v in config.load().items() if k != "account_name"}  # maybe another account's
+            saved = config.save({**kept, "server": server, "device_token": token, "name": args.name})
+    except (OSError, ValueError) as e:
+        print(
+            f"booth pair: couldn't save the pairing ({getattr(e, 'strerror', None) or e}). The code is used"
+            " up: get a new one on your phone and try again.",
+            file=sys.stderr,
+        )
+        return 1
+    running = config.is_locked(saved.parent / "run.lock")
+    nxt = "The Radio Booth running here uses it within a few seconds." if running else "Next: booth run"
+    print(f"Paired as {args.name!r}. Settings saved in {saved}. {nxt}", file=sys.stderr)
     return 0
 
 
@@ -324,36 +399,75 @@ def run(args: argparse.Namespace) -> int:
     if not settings.get("device_token"):
         print("booth run: not paired yet. Run `booth pair` first.", file=sys.stderr)
         return NEEDS_PAIRING
-    if engine.folder_mode(settings):
-        _, missing, folders = engine.needs(settings)
-        if missing:
-            print(f"booth run: missing {', '.join(missing)}. Set Radio Booth up first.", file=sys.stderr)
-            return NEEDS_SETUP
-        if absent := next((f for f in folders if not Path(f).expanduser().is_dir()), None):
-            print(f"booth run: {absent} isn't a folder here (is the drive connected?).", file=sys.stderr)
-            return NEEDS_SETUP
-    elif delivery_settings("run", None, None) is None:
+    _, missing, folders = engine.needs(settings)
+    if missing:
+        print(f"booth run: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+        return NEEDS_SETUP
+    # A folder that isn't there yet (a share mounted a moment after a NAS starts its containers) is waited
+    # for below, as it is while Booth runs; only a single check-in gives up at once.
+    absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
+    if absent and args.once:
+        print(f"booth run: {absent} isn't a folder here (is the drive or share connected?).", file=sys.stderr)
         return NEEDS_SETUP
 
     def log(msg: str) -> None:
         print(f"{time.strftime('%H:%M:%S')} {msg}", file=sys.stderr, flush=True)
 
-    lock = single_instance(config.path().parent / "run.lock")
+    # A few tries: `booth status` or setup holds the lock for a moment to see whether Booth is running.
+    lock = single_instance(config.path().parent / "run.lock", tries=5)
     if lock is None:
         print(
-            "booth run: Radio Booth is already running on this computer. If you just changed its settings, "
-            "close the other Radio Booth window and open Radio Booth again so they take effect.",
+            "booth run: Radio Booth is already running on this computer. It picks up changes to its settings "
+            "by itself within a few seconds.",
             file=sys.stderr,
         )
         return ALREADY_RUNNING
-    desks, people = engine.desks(settings, log, Link, music=args.library)
-    log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
-
-    def unpaired(i: int) -> None:
-        log(f"This computer was removed from {people[i - 1]['name']}'s Radio Booth.")
+    gone: set[tuple[str, str]] = set()  # (person, token) whose Radio Booth account forgot this computer
+    # Reads the music folder in the background, as the app does: when Booth starts and when the folder
+    # changes, so a first read of a big folder doesn't hold up check-ins (the show waits for it instead).
+    if absent:
+        settings = folders_there(settings, log)
+    scanner = engine.Engine()
+    if not args.once:
+        scanner.scan_music()
 
     try:
-        run_desks(desks, once=args.once, unpaired=unpaired)
+        while True:
+            skip = {p["id"] for p in config.people(settings) if (p["id"], p["device_token"]) in gone}
+            desks, people = engine.desks(
+                settings,
+                log,
+                Link,
+                skip=skip,
+                music=args.library,
+                on_scan=scanner._scanned,
+                reading=scanner.reading,
+            )
+            log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
+            if people:
+                log(f"Also making shows for {', '.join(p['name'] for p in people)}.")
+
+            def unpaired(i: int, people: list[dict] = people) -> None:
+                gone.add((people[i - 1]["id"], people[i - 1]["device_token"]))
+                log(f"This computer was removed from {people[i - 1]['name']}'s Radio Booth.")
+
+            sleep = None if args.once else engine.watched_sleep(settings, nap)
+            try:
+                run_desks(desks, once=args.once, unpaired=unpaired, sleep=sleep)
+            except engine.SettingsChanged:
+                log("Radio Booth's settings changed: connecting again with them.")
+            except LinkError as e:
+                if e.status != 401 or args.once:
+                    raise
+                # Removed from the account on the phone: wait for `booth pair` (a `docker exec`, say) rather
+                # than stop, so a container isn't restarted over and over meanwhile.
+                log(f"{e}. This computer was removed from your Radio Booth: pair it again with `booth pair`.")
+                settings = repaired(settings)
+            else:
+                break
+            before, settings = settings, folders_there(settings, log)
+            if engine.music_changed(before, settings):  # another music folder: read it in the background
+                scanner.scan_music(again=True)
         if args.once:
             wait_sending()  # a file for a phone that check-in started finishes before Booth exits
     except LinkError as e:
@@ -366,24 +480,69 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
-def single_instance(path: Path):
-    """An open, locked file while this is the only `booth run` here, else None. The lock goes when the
-    process does, however it ends."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    f = open(path, "a+")  # noqa: SIM115 - held for the life of the process
+def folders_there(settings: dict, log, wait=None) -> dict:
+    """The saved settings once they're complete and the folders they name are there (a drive or share
+    connected), checked as when `booth run` starts; meanwhile it says so once and looks again now and then
+    (set up again, say). `settings`: the ones read last."""
+    from radiobooth import engine
+
+    wait = wait or time.sleep
+    said = None
+    while True:
+        settings = load_or(settings)
+        folders = engine.needs(settings)[2]
+        absent = next((f for f in folders if f and not Path(f).expanduser().is_dir()), None)
+        if engine.ready(settings) and not absent:
+            return settings
+        what = (
+            f"{absent} isn't a folder here (is the drive or share connected?). Waiting for it."
+            if absent
+            else "Radio Booth isn't set up. Waiting for `booth setup`."
+        )
+        if what != said:
+            log(what)
+            said = what
+        wait(engine.WATCH_S)
+
+
+def load_or(settings: dict) -> dict:
+    """The saved settings, or `settings` while the file can't be read (being written, or damaged)."""
+    from radiobooth import config
+
     try:
-        if sys.platform == "win32":
-            import msvcrt
+        return config.load()
+    except (OSError, ValueError):
+        return settings
 
-            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
 
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
-        f.close()
-        return None
-    return f
+def repaired(settings: dict, wait=None) -> dict:
+    """The saved settings once this computer has been paired again (a new device token)."""
+    from radiobooth import engine
+
+    wait = wait or time.sleep
+    while True:
+        wait(engine.WATCH_S)
+        now = load_or(settings)
+        if now.get("device_token") and now.get("device_token") != settings.get("device_token"):
+            return now
+
+
+def nap(seconds: float) -> bool:
+    """A plain wait, for `engine.watched_sleep` (never cut short)."""
+    time.sleep(seconds)
+    return False
+
+
+def single_instance(path: Path, tries: int = 1, pause: float = 0.2):
+    """An open, locked file while this is the only `booth run` here, else None. The lock goes when the
+    process does, however it ends. `tries`: how many times to try, `pause` seconds apart."""
+    from radiobooth import config
+
+    for i in range(tries):
+        if (f := config.lock_file(path)) is not None or i == tries - 1:
+            return f
+        time.sleep(pause)
+    return None
 
 
 def setup(args: argparse.Namespace) -> int:
@@ -391,7 +550,11 @@ def setup(args: argparse.Namespace) -> int:
     from radiobooth.setup_flow import guided
 
     server = args.server or os.environ.get("BOOTH_SERVER") or config.load().get("server") or DEFAULT_SERVER
-    return guided(server, args.name)
+    if args.shows and not args.folder:
+        print("booth setup: --shows goes with --folder.", file=sys.stderr)
+        return 2
+    source = "folder" if args.folder else args.source
+    return guided(server, args.name, source=source, music=args.folder, shows=args.shows)
 
 
 def app(args: argparse.Namespace) -> int:
@@ -477,10 +640,10 @@ def windows_home(platform: str = sys.platform, popen=None) -> int | None:
     home = autostart.app_home(platform, Path.home())
     if autostart.same_file(sys.executable, home):
         return None
-    lock = single_instance(config.path().parent / "run.lock")
+    lock = single_instance(config.path().parent / "run.lock", tries=3)  # `booth status` may be looking
     if lock is None:  # Booth's already running: just open its page
         return 0 if web.open_running(webbrowser.open) else None
-    lock.close()
+    config.unlock_close(lock)  # unlocked first: Windows can keep a lock a while after the file closes
     try:
         target = autostart.keep_app([sys.executable], Path.home(), platform)[0]
     except OSError:
@@ -591,7 +754,12 @@ def dispatch(argv: list[str] | None) -> int:
         return 0
     if args.command == "index":
         return index(args)
+    from radiobooth import commands as more
+
     commands = {
+        "people": more.people,
+        "shows": more.shows,
+        "status": more.status,
         "app": app,
         "deliver": deliver,
         "license": license_,

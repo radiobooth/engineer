@@ -223,7 +223,7 @@ def home(tmp_path, monkeypatch):
 def test_guided_setup_end_to_end(home, monkeypatch, capsys):
     tmp_path, plex, codes = home
     monkeypatch.setattr(cli, "run", lambda args: 7)  # then it stays connected in the same window
-    answers = iter(["1", "WRONG-CODE", "ABCD-2345", "n"])
+    answers = iter(["1", "1", "WRONG-CODE", "ABCD-2345", "n"])  # Plex, then its library
     code = setup_flow.guided(
         "https://booth.example", "den-pc", ask=lambda q: next(answers), open_browser=None
     )
@@ -233,7 +233,7 @@ def test_guided_setup_end_to_end(home, monkeypatch, capsys):
     assert saved["music_library"] == "Music" and saved["breaks_library"] == "Radio Booth"
     assert saved["breaks_dir"] == str(tmp_path / "Radio Booth")
     assert saved["device_token"] == "be_device" and saved["server"] == "https://booth.example"
-    assert saved["plex_client_id"].startswith("radiobooth-")
+    assert saved["plex_client_id"].startswith("radiobooth-") and saved["music_source"] == "plex"
     assert codes == ["WRONG-CODE", "ABCD-2345"]
     out = capsys.readouterr().out
     assert "Made a Plex library called 'Radio Booth'" in out and "That code didn't work" in out
@@ -249,7 +249,7 @@ def test_setup_keeps_what_works_and_stops_cleanly(home, monkeypatch, capsys):
             "Location": [{"path": str(tmp_path / "Radio Booth")}],
         }
     )
-    answers = iter(["1"])
+    answers = iter(["1", "1"])
 
     def ask(q):
         try:
@@ -448,7 +448,7 @@ def test_setup_reuses_the_saved_server(tmp_path, monkeypatch):
     monkeypatch.delenv("BOOTH_SERVER", raising=False)
     config.save({"server": "https://staging.example"})
     seen = []
-    monkeypatch.setattr(setup_flow, "guided", lambda server, name: seen.append(server) or 0)
+    monkeypatch.setattr(setup_flow, "guided", lambda server, name, **k: seen.append(server) or 0)
     assert cli.main(["setup"]) == 0 and seen == ["https://staging.example"]
 
 

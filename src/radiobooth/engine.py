@@ -189,6 +189,7 @@ def station(
                 log(f"Saving breaks in {done.folder.parent} from now on: that's the folder Plex watches.")
                 dest = done.folder.parent
                 config.update({"breaks_dir": str(dest)})
+                OWN_WRITES["breaks_dir"] = str(dest)  # not a change to connect again for
             remember(show_dir, log, who)
             if share_with:
                 share(done, share_with)
@@ -346,6 +347,80 @@ def desks(
     return out, people
 
 
+# The saved settings `desks` builds from: when they change while Booth runs (`booth setup`, `booth people`
+# or `booth pair` run in another window or a `docker exec`), Booth starts its check-ins again with them.
+WIRING = (
+    "server",
+    "device_token",
+    "music_source",
+    "music_folder",
+    "shows_folder",
+    "library_name",
+    "plex_url",
+    "plex_token",
+    "music_library",
+    "breaks_library",
+    "breaks_dir",
+)
+WATCH_S = 5  # how often a waiting Booth looks at the config file for those changes
+# Settings this Booth's own check-ins saved (breaks_dir, corrected after a delivery): already in use.
+OWN_WRITES: dict[str, str] = {}
+
+
+def wiring(settings: dict) -> tuple:
+    """What of `settings` the check-ins are built from (see WIRING), to compare."""
+    people = tuple(
+        (p["id"], p["device_token"], p["name"], json.dumps(p.get("plex_user"), sort_keys=True))
+        for p in config.people(settings)
+    )
+    return tuple(settings.get(k) for k in WIRING) + (people,)
+
+
+def music_changed(before: dict, after: dict) -> bool:
+    """Whether `after` reads music from somewhere else than `before` (another folder, or Plex instead)."""
+    return (folder_mode(before), folder_settings(before)[0]["music"]) != (
+        folder_mode(after),
+        folder_settings(after)[0]["music"],
+    )
+
+
+def ready(settings: dict) -> bool:
+    """Whether `settings` are complete enough to check in with (paired, nothing missing)."""
+    return bool(settings.get("device_token") and settings.get("server")) and not needs(settings)[1]
+
+
+class SettingsChanged(Exception):
+    """Raised from a watched wait: the settings the check-ins were built from changed."""
+
+
+def watched_sleep(
+    built_from: dict,
+    wait: Callable[[float], bool],
+    load: Callable[[], dict] = config.load,
+    every: float | None = None,
+) -> Callable[[float], None]:
+    """A sleep for `run_desks` that raises SettingsChanged once the saved settings differ from `built_from`
+    in what matters (and are complete: a setup half done elsewhere changes nothing yet). `wait(seconds)`
+    waits, returning True to stop waiting early (it raises nothing itself)."""
+    before = wiring(built_from)
+    OWN_WRITES.clear()  # check-ins built now are built from those, so they're no longer news
+
+    def sleep(seconds: float) -> None:
+        end = time.monotonic() + seconds
+        while (left := end - time.monotonic()) > 0:
+            if wait(min(left, every or WATCH_S)):
+                return
+            try:
+                now = load()
+            except (OSError, ValueError):  # being written, or damaged: look again next time
+                continue
+            ours = {k: built_from.get(k) for k, v in OWN_WRITES.items() if now.get(k) == v}
+            if wiring(now | ours) != before and ready(now):
+                raise SettingsChanged
+
+    return sleep
+
+
 # What the Booth page says about the engine.
 NOT_SET_UP, STARTING, ON_AIR, OFFLINE, NEEDS_PAIRING, NEEDS_PLEX, NEEDS_FOLDER, STOPPED = (
     "not_set_up",
@@ -448,6 +523,13 @@ class Engine:
         if thread is not None:  # each start waits for the one before it, so the newest is the last to end
             thread.join(wait)
 
+    def _load_or(self, settings: dict) -> dict:
+        """The saved settings, or `settings` while the file can't be read (being written, or damaged)."""
+        try:
+            return self._load()
+        except (OSError, ValueError):
+            return settings
+
     def _mark(self, on: bool) -> None:
         with self._lock:
             self._busy += 1 if on else -1
@@ -482,11 +564,18 @@ class Engine:
             "used": report.used,
         }
 
+    def reading(self) -> dict | None:
+        """How the background read of the music folder is going, while one is under way."""
+        return self.scan if self._reading else None
+
     def scan_music(self, again: bool = False) -> bool:
         """Read the music folder now, in the background (after setup, and when Booth starts, so the first
         long read happens before anyone asks for a show). False when there's no folder to read, or a read
         is under way; with `again`, that read is followed by another (the folder may have changed)."""
-        settings = self._load()
+        try:
+            settings = self._load()
+        except (OSError, ValueError):  # being written, or damaged: the show reads it, or the next start
+            return False
         if not folder_mode(settings) or folder_settings(settings)[1]:
             return False
         folder = folder_settings(settings)[0]["music"]
@@ -524,9 +613,10 @@ class Engine:
             self.state = ON_AIR
 
     def _loop(self, stop: threading.Event, previous: threading.Thread | None = None) -> None:
-        def sleep(seconds: float) -> None:
+        def wait(seconds: float) -> bool:
             if stop.wait(seconds):
                 raise _Stopped
+            return False
 
         if previous is not None:
             previous.join()
@@ -534,21 +624,33 @@ class Engine:
             return
         self.state = STARTING
 
+        settings: dict = {}
         while not stop.is_set():
-            settings = self._load()
+            settings = self._load_or(settings)
             _, missing, folders = needs(settings)
             if not settings.get("device_token") or not settings.get("server") or missing:
                 self.state = NOT_SET_UP
-                return
+                # Set up later in another window (`booth setup`, a `docker exec`): start then.
+                if stop.wait(WATCH_S):
+                    break
+                continue
             absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
             if absent:
                 self.log(f"The folder {absent} isn't there (is the drive or share connected?).")
                 self.state = NEEDS_FOLDER
-                if stop.wait(self._retry_s):
-                    break
+                # Said again now and then; looked for (or for setup naming another) every few seconds.
+                waited, before = 0.0, wiring(settings)
+                while waited < self._retry_s and not stop.wait(WATCH_S):
+                    waited += WATCH_S
+                    now = self._load_or(settings)
+                    if wiring(now) != before or Path(absent).expanduser().is_dir():
+                        break
                 continue
+            if self.state in (NOT_SET_UP, NEEDS_FOLDER):  # set up (or plugged in) meanwhile: read it now
+                self.scan_music(again=True)
             if self.state != NEEDS_PLEX:
                 self.state = STARTING
+            sleep = watched_sleep(settings, wait, self._load)
             try:
                 found_desks, people = desks(
                     settings,
@@ -559,7 +661,7 @@ class Engine:
                     busy=self._mark,
                     on_delivered=self._delivered,
                     on_scan=self._scanned,
-                    reading=lambda: self.scan if self._reading else None,
+                    reading=self.reading,
                 )
                 for _, st in found_desks:
                     original_log = st.log
@@ -584,12 +686,27 @@ class Engine:
                 run_desks(found_desks, sleep=sleep, unpaired=unpaired)
             except _Stopped:
                 break
+            except SettingsChanged:
+                self.log("Radio Booth's settings changed: connecting again with them.")
+                # Still forgotten by their account, unless they were added again with a new token.
+                before = {p["id"]: p["device_token"] for p in config.people(settings)}
+                now = {p["id"]: p["device_token"] for p in config.people(self._load_or(settings))}
+                self.unpaired = {i for i in self.unpaired if i in now and now[i] == before.get(i)}
+                if music_changed(
+                    settings, self._load_or(settings)
+                ):  # another folder: read it in the background
+                    self.scan_music(again=True)
+                continue
             except LinkError as e:
                 if e.status == 401:
                     self.log("This computer was removed from your Radio Booth: pair it again.")
                     if not stop.is_set():
                         self.state = NEEDS_PAIRING
-                    return
+                    # Paired again in another window (`booth pair`, a `docker exec`): start then.
+                    while not stop.wait(WATCH_S):
+                        if self._load_or(settings).get("device_token") != settings.get("device_token"):
+                            break
+                    continue
                 self.log(str(e))
             except Exception as e:  # noqa: BLE001 - say what, and try again in a minute
                 self.log(f"Something went wrong: {e}")
@@ -597,3 +714,17 @@ class Engine:
                 break
         if self._thread is None:  # stopped, not replaced by a newer start
             self.state = STOPPED
+
+
+class Idle(Engine):
+    """An engine that never runs, for the `booth` commands that change settings while `booth run` (or the
+    app) runs elsewhere: that one notices the change by itself (see `watched_sleep`)."""
+
+    def __init__(self):
+        super().__init__(echo=False)
+
+    def start(self) -> None:
+        pass
+
+    def scan_music(self, again: bool = False) -> bool:
+        return False

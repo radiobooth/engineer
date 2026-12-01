@@ -54,9 +54,12 @@ uv tool install radiobooth
 booth setup
 ```
 
-`booth setup` is the guided setup in the terminal: it prints a Plex sign-in link to open in any browser,
-asks a few questions, and pairs with your Radio Booth account. If you'd rather use the browser, `booth app`
-opens Radio Booth's page instead. Update later with `uv tool upgrade radiobooth`.
+`booth setup` is the guided setup in the terminal: it asks whether your music is in Plex (and prints a
+sign-in link to open in any browser) or in a folder, asks a few questions, and pairs with your Radio Booth
+account. If you'd rather use the browser, `booth app` opens Radio Booth's page instead. Without a browser,
+the command does everything the page does: see
+[Without a browser](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#without-a-browser).
+Update later with `uv tool upgrade radiobooth`.
 
 On Linux, setup can install a systemd user service, `radiobooth`, so Radio Booth starts by itself. See
 [Linux](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#linux) for running it on a headless
@@ -70,7 +73,7 @@ The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM. First make a musi
 container its folder as `/breaks`:
 
 ```sh
-# Once: sign in to Plex and pair (when asked where the folder is, type /breaks; say no to starting automatically)
+# Once: choose Plex, sign in and pair (when asked where the folder is, type /breaks)
 docker run -it --rm -v booth-config:/config -v "/volume1/audio/Radio Booth:/breaks" \
   ghcr.io/radiobooth/engineer setup
 
@@ -80,8 +83,9 @@ docker run -d --name booth --restart unless-stopped -e TZ=America/Chicago \
   ghcr.io/radiobooth/engineer
 ```
 
-Use your own folder and time zone. Updating, and what each step does, are in
+Use your own folder and time zone. Music in a folder instead, updating, and what each step does are in
 [Docker](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#docker-for-example-on-a-nas).
+Everything else runs in the container with `docker exec`, for example `docker exec booth booth status`.
 
 ## First run
 
@@ -150,14 +154,16 @@ Under each show on Radio Booth's page, with Plex or a folder:
   `.cue` sheet beside it for players that don't read MP3 chapters. It's made on your computer.
 
 Both go into `Copies/` in your shows folder (with Plex, the `Radio Booth shows` folder in your home folder,
-or `BOOTH_SHOWS_FOLDER`).
+or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows, and `booth shows remove`,
+`booth shows copy` and `booth shows file` do the same.
 
 ### Sharing with someone at home
 
 Someone with their own Radio Booth account can use your Radio Booth: under **Settings**, click **Add another
 person** and type the pairing code from their phone. Their shows come from the same music, with their name at
 the start of each playlist's title, and count against their own account. With Plex, pick their Plex user and
-Radio Booth shares their playlists with them.
+Radio Booth shares their playlists with them. In a terminal: `booth people add`, `booth people plex` and
+`booth people remove`.
 
 ### What Radio Booth remembers
 

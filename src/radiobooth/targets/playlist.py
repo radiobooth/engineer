@@ -22,6 +22,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -33,8 +34,50 @@ from radiobooth.targets.plex import folder_name, load_package
 MARK = "#BOOTH-SHOW:"  # show id, on its own line in each playlist Booth writes
 BREAKS = "breaks"
 COPIES = "Copies"  # in the shows folder: shows copied whole, to take along
-# One copy or one-file mix at a time, whether Booth's page asked for it or a phone did (they share Copies/).
-MIXING = threading.Lock()
+
+
+class Mixing:
+    """One copy or one-file mix at a time, whether Booth's page asked for it, a phone did, or a `booth shows`
+    command run alongside (they share Copies/, and removing a show must wait for them): a lock in this
+    process, and a lock file next to the config for other processes. Used like threading.Lock."""
+
+    def __init__(self, name: str = "mixing.lock", pause: float = 0.5):
+        self._here = threading.Lock()
+        self._name, self._pause = name, pause
+        self._file = None
+
+    def acquire(self, blocking: bool = True) -> bool:
+        if not self._here.acquire(blocking):
+            return False
+        while True:
+            try:
+                f = config.lock_file(config.path().parent / self._name)
+            except OSError:  # no lock file to be had (a read-only config folder): this process's lock only
+                return True
+            if f is not None:
+                self._file = f
+                return True
+            if not blocking:
+                self._here.release()
+                return False
+            time.sleep(self._pause)
+
+    def release(self) -> None:
+        f, self._file = self._file, None
+        config.unlock_close(f)
+        self._here.release()
+
+    def locked(self) -> bool:
+        return self._here.locked()
+
+    def __enter__(self) -> bool:
+        return self.acquire()
+
+    def __exit__(self, *exc) -> None:
+        self.release()
+
+
+MIXING = Mixing()
 FILE_MARK = "BOOTH-SHOW"  # the ID3 TXXX tag a one-file show keeps its show id in
 # Names Windows keeps for devices, with or without an extension.
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}

@@ -7,6 +7,7 @@ $XDG_CONFIG_HOME/radiobooth/config.json (normally ~/.config/radiobooth/config.js
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -73,10 +74,32 @@ def save(settings: dict) -> Path:
     return p
 
 
+@contextlib.contextmanager
+def changing(wait_s: float = 30):
+    """One change to the settings at a time, in this process and across processes (`booth people` or
+    `booth setup` run beside the Radio Booth that's running): a lock, and a lock file next to the config.
+    TimeoutError (an OSError) when another process holds it for `wait_s` seconds."""
+    with _changing:
+        f, deadline = None, time.monotonic() + wait_s
+        try:
+            while (f := lock_file(path().parent / "config.lock")) is None:
+                if time.monotonic() > deadline:
+                    raise TimeoutError("Radio Booth's settings are busy being changed elsewhere. Try again.")
+                time.sleep(0.02)
+        except TimeoutError:
+            raise
+        except OSError:  # no lock file to be had (a read-only folder): saving fails there anyway
+            f = None
+        try:
+            yield
+        finally:
+            unlock_close(f)
+
+
 def update(changes: dict) -> dict:
     """Change some settings and keep the rest. One change at a time, so two parts of Booth saving at once
     (the page and setup, say) never lose each other's settings."""
-    with _changing:
+    with changing():
         settings = load() | changes
         save(settings)
         return settings
@@ -85,7 +108,7 @@ def update(changes: dict) -> dict:
 def plex_client_id() -> str:
     """This install's id for plex.tv (X-Plex-Client-Identifier), made and saved the first time it's needed,
     so plex.tv sees one device, not a new one each call."""
-    with _changing:
+    with changing():
         settings = load()
         if not settings.get("plex_client_id"):
             settings["plex_client_id"] = f"radiobooth-{uuid.uuid4()}"
@@ -96,7 +119,7 @@ def plex_client_id() -> str:
 def folder_key() -> bytes:
     """This install's secret for folder track ids, made and saved the first time it's needed. Ids are keyed
     hashes of file paths, so the service can't check a guessed path against them."""
-    with _changing:
+    with changing():
         settings = load()
         if not re.fullmatch(r"[0-9a-f]{64}", str(settings.get("folder_key") or "")):
             settings["folder_key"] = secrets.token_hex(32)
@@ -140,8 +163,57 @@ def new_person_id() -> str:
 
 def change_people(change) -> list[dict]:
     """Save `change(people)`'s list of people, with the same one-at-a-time care as `update`."""
-    with _changing:
+    with changing():
         settings = load()
         settings["people"] = change(people(settings))  # people of another server are dropped
         save(settings)
         return settings["people"]
+
+
+def lock_file(path: Path):
+    """`path` opened and locked, or None when another process (or file) holds its lock."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    f = open(path, "a+")  # noqa: SIM115 - held while locked
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return None
+    return f
+
+
+def unlock_close(f) -> None:
+    """Let go of a file `lock_file` locked (None: nothing to do)."""
+    if f is None:
+        return
+    with contextlib.suppress(OSError):
+        if sys.platform == "win32":  # Windows may keep a lock a while after the file closes: unlock first
+            import msvcrt
+
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+        f.close()
+
+
+def is_locked(path: Path) -> bool:
+    """Whether another process holds `path`'s lock (`booth run` or the app holds run.lock while it runs).
+    Looking takes the lock for a moment; those that start then try more than once. A lock file that can't
+    be made (a folder that can't be written) means nothing runs from there."""
+    for i in range(3):  # another looker may hold it for a moment too: only a lock that stays counts
+        try:
+            f = lock_file(path)
+        except OSError:
+            return False
+        if f is not None:
+            unlock_close(f)
+            return False
+        if i < 2:
+            time.sleep(0.1)
+    return True

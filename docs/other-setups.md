@@ -103,7 +103,7 @@ being on another computer, since the two don't see the same folders, which is wh
 
 Settings and the pairing live in the `booth-config` volume. You can also set everything by environment
 instead of running setup (`PLEX_URL`, `PLEX_TOKEN`, `BOOTH_BREAKS_LIBRARY`, `BOOTH_BREAKS_DIR`, see the
-[README](../README.md#by-hand)), but you still need `booth pair` once, with `-it`, for the pairing code.
+[README](../README.md#settings-by-hand)), but you still need `booth pair` once, with `-it`, for the pairing code.
 
 **Music in a folder instead of Plex?** Give the container your music folder and a folder for your shows,
 and name them to setup. Shows arrive there as playlists that name your songs relative to the playlist, so keep

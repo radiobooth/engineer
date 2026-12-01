@@ -963,3 +963,32 @@ def test_a_pairing_that_cant_be_saved_says_the_code_is_used(home, monkeypatch, c
     monkeypatch.setattr(config, "changing", busy)
     assert cli.main(["pair", "ABCD-2345", "--server", "https://booth.example"]) == 1
     assert "get a new one" in capsys.readouterr().err
+
+
+def test_booth_run_waits_at_start_for_a_folder_not_there_yet(home, monkeypatch, capsys):
+    music, _ = folder_booth(home)
+    config.update({"music_folder": str(home / "not mounted yet")})
+    waited = []
+
+    def there(settings, log):
+        waited.append(settings["music_folder"])
+        return config.update({"music_folder": str(music)})
+
+    monkeypatch.setattr(cli, "folders_there", there)
+    monkeypatch.setattr(engine, "desks", lambda *a, **k: ([], []))
+    monkeypatch.setattr("radiobooth.link.run_all", lambda *a, **k: None)
+    assert cli.main(["run"]) == 0 and waited == [str(home / "not mounted yet")]
+    config.update({"music_folder": str(home / "not mounted yet")})
+    assert cli.main(["run", "--once"]) == cli.NEEDS_SETUP  # a single check-in doesn't wait
+    assert "isn't a folder here" in capsys.readouterr().err
+
+
+def test_pairing_in_setup_forgets_the_old_accounts_name(home, monkeypatch):
+    monkeypatch.setattr(setup_flow.Link, "redeem", lambda self, code, name: "be_jen")
+    out = setup_flow.pair_step(
+        {"device_token": "be_own", "account_name": "Thomas"},
+        "https://booth.example",
+        "nash",
+        ask=lambda q: "n" if "Keep" in q else "JENN-0001",
+    )
+    assert out["device_token"] == "be_jen" and out["account_name"] is None

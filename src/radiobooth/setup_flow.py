@@ -68,7 +68,8 @@ def guided(
     if config.is_locked(config.path().parent / "run.lock"):
         # `booth run` or the app runs here already (a container's, say): it takes these up, and reads the
         # music itself (one at a time: not here as well).
-        say("Radio Booth is already running here, and picks up these settings by itself in a few seconds.")
+        say("Radio Booth is already running here, and picks up these settings by itself in a few seconds")
+        say("(a Radio Booth from before 0.5.12 needs restarting for them).")
         if onboard.in_container():
             say(
                 "If it runs in another container, that one needs any new folder mounted too: start it again"
@@ -339,4 +340,5 @@ def pair_step(settings: dict, server: str, name: str, *, ask, offer_keep: bool =
                 continue
             raise SetupError(str(e)) from None
         say(f"Connected this computer to your Radio Booth account as {name!r}.")
-        return settings | {"server": server, "device_token": token, "name": name}
+        # The account's name is asked for again: the code may have been another account's.
+        return settings | {"server": server, "device_token": token, "name": name, "account_name": None}

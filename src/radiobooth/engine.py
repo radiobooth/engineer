@@ -397,7 +397,7 @@ def watched_sleep(
     built_from: dict,
     wait: Callable[[float], bool],
     load: Callable[[], dict] = config.load,
-    every: float = WATCH_S,
+    every: float | None = None,
 ) -> Callable[[float], None]:
     """A sleep for `run_desks` that raises SettingsChanged once the saved settings differ from `built_from`
     in what matters (and are complete: a setup half done elsewhere changes nothing yet). `wait(seconds)`
@@ -408,7 +408,7 @@ def watched_sleep(
     def sleep(seconds: float) -> None:
         end = time.monotonic() + seconds
         while (left := end - time.monotonic()) > 0:
-            if wait(min(left, every)):
+            if wait(min(left, every or WATCH_S)):
                 return
             try:
                 now = load()
@@ -638,8 +638,13 @@ class Engine:
             if absent:
                 self.log(f"The folder {absent} isn't there (is the drive or share connected?).")
                 self.state = NEEDS_FOLDER
-                if stop.wait(self._retry_s):
-                    break
+                # Said again now and then; looked for (or for setup naming another) every few seconds.
+                waited, before = 0.0, wiring(settings)
+                while waited < self._retry_s and not stop.wait(WATCH_S):
+                    waited += WATCH_S
+                    now = self._load_or(settings)
+                    if wiring(now) != before or Path(absent).expanduser().is_dir():
+                        break
                 continue
             if self.state in (NOT_SET_UP, NEEDS_FOLDER):  # set up (or plugged in) meanwhile: read it now
                 self.scan_music(again=True)

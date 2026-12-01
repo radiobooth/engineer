@@ -128,12 +128,14 @@ def open_folder(path: Path, platform: str = sys.platform, popen=subprocess.Popen
 HINTS = {
     "page": {
         "reload": "Reload this page.",
+        "plex_users": "Reload this page.",
         "add_again": "Add them again in Settings with a new code from their phone.",
         "pair_again": "Pair it again in Settings.",
         "connect": "",
     },
     "terminal": {
         "reload": "Run `booth people` to see who's on it now.",
+        "plex_users": "Run `booth people plex` with their name to see your Plex users now.",
         "add_again": "Add them again with `booth people add` and a new code from their phone.",
         "pair_again": "Pair it again with `booth pair`.",
         "connect": " Run `booth pair` with a code from your phone.",
@@ -625,7 +627,9 @@ class App:
                     (u for u in plexshare.users(token, client_id) if str(u["id"]) == str(user_id)), None
                 )
                 if user is None:
-                    raise SetupError(f"That Plex user isn't one of yours any more. {self.hints['reload']}")
+                    raise SetupError(
+                        f"That Plex user isn't one of yours any more. {self.hints['plex_users']}"
+                    )
                 sees = plexshare.sees_library(token, client_id, machine, user["id"], library)
             except (PlexError, KeyError, TypeError) as e:
                 raise SetupError(f"Radio Booth couldn't check that Plex user ({e}).") from None

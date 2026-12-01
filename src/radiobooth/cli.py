@@ -399,15 +399,15 @@ def run(args: argparse.Namespace) -> int:
     if not settings.get("device_token"):
         print("booth run: not paired yet. Run `booth pair` first.", file=sys.stderr)
         return NEEDS_PAIRING
-    if engine.folder_mode(settings):
-        _, missing, folders = engine.needs(settings)
-        if missing:
-            print(f"booth run: missing {', '.join(missing)}. Set Radio Booth up first.", file=sys.stderr)
-            return NEEDS_SETUP
-        if absent := next((f for f in folders if not Path(f).expanduser().is_dir()), None):
-            print(f"booth run: {absent} isn't a folder here (is the drive connected?).", file=sys.stderr)
-            return NEEDS_SETUP
-    elif delivery_settings("run", None, None) is None:
+    _, missing, folders = engine.needs(settings)
+    if missing:
+        print(f"booth run: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+        return NEEDS_SETUP
+    # A folder that isn't there yet (a share mounted a moment after a NAS starts its containers) is waited
+    # for below, as it is while Booth runs; only a single check-in gives up at once.
+    absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
+    if absent and args.once:
+        print(f"booth run: {absent} isn't a folder here (is the drive or share connected?).", file=sys.stderr)
         return NEEDS_SETUP
 
     def log(msg: str) -> None:
@@ -425,6 +425,8 @@ def run(args: argparse.Namespace) -> int:
     gone: set[tuple[str, str]] = set()  # (person, token) whose Radio Booth account forgot this computer
     # Reads the music folder in the background, as the app does: when Booth starts and when the folder
     # changes, so a first read of a big folder doesn't hold up check-ins (the show waits for it instead).
+    if absent:
+        settings = folders_there(settings, log)
     scanner = engine.Engine()
     if not args.once:
         scanner.scan_music()
@@ -478,9 +480,6 @@ def run(args: argparse.Namespace) -> int:
     return 0
 
 
-RETRY_S = 60  # how often `booth run` looks again for a folder that isn't there
-
-
 def folders_there(settings: dict, log, wait=None) -> dict:
     """The saved settings once they're complete and the folders they name are there (a drive or share
     connected), checked as when `booth run` starts; meanwhile it says so once and looks again now and then
@@ -503,7 +502,7 @@ def folders_there(settings: dict, log, wait=None) -> dict:
         if what != said:
             log(what)
             said = what
-        wait(RETRY_S)
+        wait(engine.WATCH_S)
 
 
 def load_or(settings: dict) -> dict:

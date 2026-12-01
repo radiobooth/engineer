@@ -1,4 +1,7 @@
 FROM python:3.13-slim
+LABEL org.opencontainers.image.source="https://github.com/radiobooth/engineer" \
+      org.opencontainers.image.description="Radio Booth's home app, the booth command" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
 COPY --from=ghcr.io/astral-sh/uv:0.11.33 /uv /usr/local/bin/uv
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md LICENSE ./

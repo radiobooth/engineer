@@ -25,13 +25,14 @@ There's no double-click app for Linux yet; Radio Booth installs as a command. Yo
 [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
 
 ```sh
-uv tool install git+https://github.com/radiobooth/engineer@v0.1.2
+uv tool install radiobooth
 booth setup
 ```
 
 `booth setup` is the same guided setup as the apps: it prints a Plex sign-in link to open in any browser,
-asks a few questions, and pairs with your Radio Booth account. To update Radio Booth later, run the
-`uv tool install` line again with the newer version and `--force`.
+asks a few questions, and pairs with your Radio Booth account. To update Radio Booth later, run
+`uv tool upgrade radiobooth`, then restart it (`systemctl --user restart radiobooth` if it starts
+automatically).
 
 If you say yes to starting automatically, Radio Booth installs a systemd user service called `radiobooth`.
 Check it with `systemctl --user status radiobooth` and read its log with `journalctl --user -u radiobooth`.
@@ -56,12 +57,7 @@ NFS, not a desktop file-manager mount, which goes away when you sign out). Then 
 ## Docker, for example on a NAS
 
 Running Radio Booth in a container on the NAS that runs Plex keeps it on all the time, with no other computer
-involved. There isn't a published image yet, so build it from this repository (a NAS that can build images
-from a Git address can do the same):
-
-```sh
-docker build -t booth-engineer https://github.com/radiobooth/engineer.git#v0.1.2
-```
+involved. The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM machines alike.
 
 1. **Make the `Radio Booth` library in Plex first**, as in
    [the Plex side](getting-started.md#with-plex). Note the folder path Plex shows, for
@@ -73,7 +69,7 @@ docker build -t booth-engineer https://github.com/radiobooth/engineer.git#v0.1.2
    docker run -it --rm \
      -v booth-config:/config \
      -v "/volume1/audio/Radio Booth:/breaks" \
-     booth-engineer setup
+     ghcr.io/radiobooth/engineer setup
    ```
 
    Open the Plex sign-in link it prints in a browser on any device. When it asks where the folder is from
@@ -86,10 +82,19 @@ docker build -t booth-engineer https://github.com/radiobooth/engineer.git#v0.1.2
      -e TZ=America/Chicago \
      -v booth-config:/config \
      -v "/volume1/audio/Radio Booth:/breaks" \
-     booth-engineer
+     ghcr.io/radiobooth/engineer
    ```
 
    Put your own time zone in `TZ`, so the days Radio Booth notes (when songs joined your library) are yours.
+
+To update Radio Booth later, get the new image and start the container again from it:
+
+```sh
+docker pull ghcr.io/radiobooth/engineer
+docker rm -f booth
+```
+
+then run the step 3 command again. Your settings and pairing stay in the `booth-config` volume.
 
 Docker's normal network and host networking both work. Either way, Radio Booth in a container treats Plex as
 being on another computer, since the two don't see the same folders, which is why it asks for `/breaks`.
@@ -107,11 +112,12 @@ Radio Booth as a command, for example on a Mac you reach over SSH, install it wi
 [uv](https://docs.astral.sh/uv/getting-started/installation/), in Terminal:
 
 ```sh
-uv tool install git+https://github.com/radiobooth/engineer@v0.2.0
+uv tool install radiobooth
 booth setup
 ```
 
-Setup is the same as the app's, and saying yes to starting automatically works the same way.
+Setup is the same as the app's, and saying yes to starting automatically works the same way. To update it
+later, run `uv tool upgrade radiobooth`.
 
 ## What isn't supported yet
 
@@ -123,8 +129,7 @@ Setup is the same as the app's, and saying yes to starting automatically works t
 - **Making the `Radio Booth` library from another computer.** Setup only makes it automatically when Plex
   runs on the same computer. Otherwise you make it in Plex, as above.
 - **Music servers other than Plex.** Not yet.
-- **A download for Linux, and a published Docker image.** For now these install from this
-  repository, as above.
+- **A double-click app for Linux.** Install the `booth` command with uv instead, as above.
 
 Stuck? Ask in the [Radio Booth Discord](https://discord.gg/aN2bNKB74y), or get in touch with the person who
 invited you, and say which of these setups you're trying.

@@ -326,3 +326,18 @@ def test_a_relabelled_plex_archive_is_scanned_again(plex_show, monkeypatch):
     assert archive.relabel(settings, print) == 1
     assert ("GET", "/library/sections/7/refresh", None) in plex.calls
     assert archive.labelled(old)
+
+
+def test_an_archived_show_that_cant_be_read_is_tried_again_next_start(tmp_path, monkeypatch):
+    shows = tmp_path / "Booth shows"
+    (shows / archive.ARCHIVE).mkdir(parents=True)
+    tone(shows / archive.ARCHIVE / "Night drive.mp3", "libmp3lame", 3, 220, 0.3)
+
+    def dropped(path):
+        raise OSError("the share dropped")
+
+    monkeypatch.setattr(archive, "_show_in", dropped)
+    settings = {"music_source": "folder", "music_folder": str(tmp_path), "shows_folder": str(shows)}
+    said = []
+    assert archive.relabel(settings, said.append) == 0
+    assert "the share dropped" in said[0] and "archive_labels" not in config.load()

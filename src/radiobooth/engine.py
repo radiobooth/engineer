@@ -355,7 +355,10 @@ def desks(
     from radiobooth import archive
 
     # Shows archived by an earlier version, tagged for the one shelf all archived shows share now (once).
-    archive.relabel_soon(settings, log)
+    try:
+        archive.relabel_soon(settings, log)
+    except Exception as e:  # noqa: BLE001 - never what stops check-ins
+        log(f"Couldn't look at the archived shows ({e}).")
     people = [p for p in config.people(settings) if p["id"] not in skip]
     server = settings["server"]
     delivers_to = "playlist" if folder_mode(settings) else "plex"

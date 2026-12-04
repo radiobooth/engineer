@@ -124,18 +124,38 @@ def _finished(path: Path, show_id: str, folder: Path | None = None) -> None:
     """An archive finished after it stopped: its file (made by an earlier version, maybe) tagged as an
     archived show if it isn't yet. Never what keeps the archive from finishing (a file Plex is scanning can't
     be replaced on Windows): Radio Booth tries again when it next starts. The caller holds MIXING."""
-    copy = path.with_name(f".{path.name}{RELABEL}")
+    copy = path.with_name(f".{path.name}.partial")  # never the name a relabel running meanwhile uses
     try:
         if labelled(path):
             return
+        day = aired(show_id, folder) or _day_of(path)
         shutil.copyfile(path, copy)
-        label(copy, aired(show_id, folder), path.name)
+        label(copy, day, path.name)
         copy.replace(path)
     except Exception:  # noqa: BLE001
         with contextlib.suppress(OSError, ValueError):
             config.update({"archive_labels": ""})
     finally:
         copy.unlink(missing_ok=True)
+
+
+def _day_of(path: Path) -> str:
+    """The day a file was last written (for an archived show, the day it was archived), as this computer's
+    clock has it: the nearest day Radio Booth knows for a show its play history no longer has."""
+    return datetime.fromtimestamp(path.stat().st_mtime).date().isoformat()
+
+
+def _show_in(path: Path) -> str | None:
+    """The show id a file in the archive is marked with; None for a file that isn't a show (no ID3 tag, or
+    no mark). Raises when it can't be read (a share dropping), so it's tried again rather than passed over."""
+    from mutagen.id3 import ID3, ID3NoHeaderError
+
+    try:
+        tags = ID3(str(path))
+    except ID3NoHeaderError:
+        return None
+    marks = tags.getall(f"TXXX:{playlist_target.FILE_MARK}")
+    return str(marks[0].text[0]) if marks and marks[0].text else None
 
 
 def labelled(path: Path) -> bool:
@@ -404,28 +424,29 @@ def _relabel(settings: dict, log: Callable[[str], None]) -> int:
     done = failed = 0
     for path in files:
         try:
-            show_id = playlist_target.file_show(path)
+            show_id = _show_in(path)
             if show_id is None or labelled(path):
                 continue  # not a show, or tagged already
             before = path.stat()
-            # The day it was delivered here; else (its history gone) the day it was archived, the nearest
-            # day Radio Booth knows.
-            day = (
-                _local_day(delivered.get(show_id))
-                or datetime.fromtimestamp(before.st_mtime).date().isoformat()
-            )
+            # The day it was delivered here; else (its history gone) the day it was archived.
+            day = _local_day(delivered.get(show_id)) or _day_of(path)
             copy = path.with_name(f".{path.name}{RELABEL}")
             try:
                 shutil.copyfile(path, copy)
                 label(copy, day, path.name)
                 with playlist_target.MIXING:
-                    now = path.stat()  # removed or archived again meanwhile: left as it is now
+                    try:
+                        now = path.stat()
+                    except FileNotFoundError:
+                        continue  # removed meanwhile
                     if (now.st_size, now.st_mtime_ns) != (before.st_size, before.st_mtime_ns):
-                        continue
+                        continue  # archived again meanwhile (tagged then): left as it is now
                     copy.replace(path)
             finally:
                 copy.unlink(missing_ok=True)
             done += 1
+        except FileNotFoundError:
+            continue  # removed meanwhile
         except Exception as e:  # noqa: BLE001 - this one stays as it was, and is tried again next start
             failed += 1
             log(f"Couldn't tag the archived show {path.name!r} for the Radio Booth shelf ({e}).")
@@ -446,11 +467,18 @@ def _relabel(settings: dict, log: Callable[[str], None]) -> int:
     return done
 
 
+_started: set[str] = set()  # archive folders a relabel has been started for in this process
+
+
 def relabel_soon(settings: dict, log: Callable[[str], None]) -> None:
-    """`relabel` in the background, when it may have something to do."""
+    """`relabel` in the background, when it may have something to do: once for each archive folder while
+    Radio Booth runs (a file that couldn't be tagged is tried again when it next starts, not at every
+    reconnect)."""
     archive, _ = _archive_of(settings)
-    if archive is not None and settings.get("archive_labels") != str(archive) and not _relabelling.locked():
-        threading.Thread(target=relabel, args=(settings, log), name="booth-relabel", daemon=True).start()
+    if archive is None or settings.get("archive_labels") == str(archive) or str(archive) in _started:
+        return
+    _started.add(str(archive))
+    threading.Thread(target=relabel, args=(settings, log), name="booth-relabel", daemon=True).start()
 
 
 def where(settings: dict) -> Callable[..., playlist_target.OneFile] | None:

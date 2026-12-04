@@ -101,3 +101,12 @@ def test_a_folder_show_is_archived_beside_the_shows_and_its_copies_stay(tmp_path
     assert not (shows / "Night drive.m3u8").exists() and not breaks.exists()
     assert copy.folder.is_dir() and (music / "one.flac").exists()
     assert playlist.shows(shows) == [] and config.load()["archived_shows"] == ["show_abc"]
+
+
+def test_an_archive_stopped_after_its_playlist_went_is_finished(plex_show):
+    plex, dest, copies = plex_show
+    made = target.one_file(plex, dest, dest / archive.ARCHIVE, SHOW, TITLE)  # its file made, then...
+    plex.playlists.pop("5555")  # ...its playlist deleted, and its breaks not
+    done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert done.path == made.path and not (dest / FOLDER).exists()
+    assert config.load()["archived_shows"] == [SHOW]

@@ -150,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
                     default=argparse.SUPPRESS,
                     help="another person's show",
                 )
-                if act == "remove":
+                if act in ("remove", "archive"):
                     a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
         if name == "people":
             acts = p.add_subparsers(dest="action", metavar="ACTION")

@@ -112,7 +112,10 @@ def test_shows_are_archived_from_the_command(home, monkeypatch, capsys):
     monkeypatch.setattr(
         web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": SHOWS}
     )
-    assert cli.main(["shows", "archive", "show_abcdef123456"]) == 0
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert cli.main(["shows", "archive", "1"]) == 1 and "--yes" in capsys.readouterr().err
+    assert cli.main(["shows", "archive", "1", "--yes"]) == 1  # a number may be another show's by now
+    assert cli.main(["shows", "archive", "show_abcdef123456", "--yes"]) == 0
     made = shows.resolve() / archive.ARCHIVE / "Wipers On, Long Way Home.mp3"
     assert made.exists() and f"Archived as {made}" in capsys.readouterr().out
     assert playlist.shows(shows) == [] and (music / "a" / "1.flac").exists()

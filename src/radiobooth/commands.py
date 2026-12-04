@@ -242,11 +242,11 @@ def shows(args: argparse.Namespace) -> int:
         who, whose = person_for(args.person)
         if action == "list":
             return list_shows(app, who, whose)
-        show = pick_show(app, who, args.show, sure=action == "remove" and args.yes)
+        show = pick_show(app, who, args.show, sure=action in ("remove", "archive") and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
         if action == "archive":
-            return archive_show(app, show)
+            return archive_show(app, show, args.yes)
         return copy_show(app, show, "file" if action == "file" else "folder")
     except SetupError as e:
         return fail("shows", str(e))
@@ -299,7 +299,27 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
     return 0
 
 
-def archive_show(app, show: dict) -> int:
+def archive_show(app, show: dict, sure: bool = True, ask: Callable[[str], str] = input) -> int:
+    where = "your shows folder" if engine.folder_mode(config.load()) else "your Radio Booth library in Plex"
+    name = show.get("playlist") or show.get("title") or show["show_id"]
+    if not sure:
+        if not sys.stdin.isatty():
+            return fail(
+                "shows",
+                "to archive a show without being asked, add --yes and name it by its id from booth shows.",
+            )
+        question = (
+            f"Archive {name!r}? It becomes one MP3, with a chapter for each song and break, in the Archive"
+            f" folder of {where}. Its playlist and DJ breaks are then removed. Your music stays where it is."
+            " [y/N] "
+        )
+        try:
+            if ask(question).strip().lower() not in ("y", "yes"):
+                say("Nothing archived.")
+                return 0
+        except (EOFError, KeyboardInterrupt):
+            say("\nNothing archived.")
+            return 1
     run = app.copy_job(show["show_id"], "archive", str(show.get("title") or "")[:200])
     tty = sys.stdout.isatty()
 

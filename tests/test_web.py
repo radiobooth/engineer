@@ -954,6 +954,8 @@ def test_plex_shows_can_be_archived_on_the_page(booth, monkeypatch, tmp_path):
     monkeypatch.setattr(web, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(archive, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(web, "default_shows_folder", lambda: tmp_path / "Booth shows")
+    # archive.where finds Copies through engine.copies_folder, which asks websetup: never the real home's
+    monkeypatch.setattr("radiobooth.websetup.default_shows_folder", lambda: tmp_path / "Booth shows")
     config.update(
         {
             "plex_url": "http://nas:32400",

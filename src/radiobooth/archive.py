@@ -46,7 +46,9 @@ def listed(settings: dict, key: str) -> set[str]:
 
 
 def _archived(show_id: str) -> None:
-    with contextlib.suppress(OSError), config.changing():  # only so the page can say so
+    # Only so the page can say so: the show is archived already, so a damaged config (ValueError) mustn't
+    # report it as failed.
+    with contextlib.suppress(OSError, ValueError), config.changing():
         settings = config.load()
         ids = [i for i in (settings.get("archived_shows") or []) if isinstance(i, str) and i != show_id]
         settings["archived_shows"] = (ids + [show_id])[-KEPT:]
@@ -70,32 +72,36 @@ def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playli
     cue = made.with_suffix(".cue")
     if cue.is_file():
         with contextlib.suppress(OSError):
-            shutil.copyfile(cue, out.with_suffix(".cue"))
+            # The cue sheet names its MP3: the archived one, whose name can differ (another show's file
+            # already called that in the archive).
+            text = cue.read_bytes().replace(
+                f'FILE "{made.name}" MP3'.encode(), f'FILE "{out.name}" MP3'.encode()
+            )
+            out.with_suffix(".cue").write_bytes(text)
+    return playlist_target.OneFile(out, _seconds(out), 0)
+
+
+def _seconds(path: Path) -> float:
     from mutagen import MutagenError
     from mutagen.mp3 import MP3
 
     try:
-        seconds = float(MP3(str(out)).info.length)
+        return float(MP3(str(path)).info.length)
     except (OSError, MutagenError, ValueError):  # only for what the page says
-        seconds = 0.0
-    return playlist_target.OneFile(out, seconds, 0)
+        return 0.0
 
 
 def _whole(made: Path, items: int) -> bool:
-    """Whether a one file made earlier has every item of the show in it, a chapter each: one made while
-    Plex didn't send a song is without it."""
+    """Whether a one file made earlier has every item of the show in it, a chapter each, none of them cut
+    short: one made while Plex didn't send a song, or a file couldn't be read, is without it."""
     from mutagen import MutagenError
     from mutagen.id3 import ID3
 
     try:
-        return len(ID3(str(made)).getall("CHAP")) == items
+        tags = ID3(str(made))
     except (OSError, MutagenError, ValueError):
         return False
-
-
-def _drop(made: playlist_target.OneFile) -> None:
-    made.path.unlink(missing_ok=True)
-    made.path.with_suffix(".cue").unlink(missing_ok=True)
+    return len(tags.getall("CHAP")) == items and not tags.getall(f"TXXX:{playlist_target.MISSING_MARK}")
 
 
 def archive_plex(
@@ -112,21 +118,35 @@ def archive_plex(
     if folder is None or not folder.is_dir():
         raise ArchiveError("That show's breaks aren't in Radio Booth's breaks folder any more.")
     found = plex_target.find_show(client, dest_root, show.show_id, show.title, folder)
-    if found.playlist_key is None:
-        raise ArchiveError("That show's playlist isn't in Plex any more, so there's nothing to archive.")
     archive = dest_root / ARCHIVE
+    if found.playlist_key is None:
+        done = playlist_target.made_file(archive, show.show_id)
+        if done is None or playlist_target.marked_missing(done):
+            raise ArchiveError("That show's playlist isn't in Plex any more, so there's nothing to archive.")
+        # An archive that stopped after its file was made and its playlist deleted (its breaks couldn't be
+        # deleted, say): finish it.
+        plex_target.remove_found(client, dest_root, library, found)
+        _archived(show.show_id)
+        return playlist_target.OneFile(done, _seconds(done), 0)
     earlier = playlist_target.made_file(copies, show.show_id)
     if earlier is not None and not _whole(earlier, len(found.items)):
         earlier = None  # made while a song was missing: mixed again, whole
     made = _place(earlier, archive, found.title, show.show_id)
     if made is None:
-        made = plex_target.mix(client, found, archive, progress)
-    if made.missing:  # a song Plex didn't send this time: never archive the show without it
-        _drop(made)
-        raise ArchiveError(
-            f"{made.missing} of its songs and breaks couldn't be fetched from Plex or read, so it stays a"
-            " playlist. Try again."
-        )
+        # Mixed beside Copies, not in the archive: the songs it fetches would sit in the folder Plex watches
+        # meanwhile, for any scan (another show delivered) to pick up. Only the finished file moves in.
+        work = copies.parent / ".archiving"
+        shutil.rmtree(work, ignore_errors=True)  # left by an archive Booth was closed during
+        try:
+            mixed = plex_target.mix(client, found, work, progress)
+            if mixed.missing:  # a song Plex didn't send this time: never archive the show without it
+                raise ArchiveError(
+                    f"{mixed.missing} of its songs and breaks couldn't be fetched from Plex or read, so it"
+                    " stays a playlist. Try again."
+                )
+            made = _place(mixed.path, archive, found.title, show.show_id)
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     plex_target.remove_found(client, dest_root, library, found)  # its refresh picks up the archived file
     _archived(show.show_id)
     return made
@@ -140,8 +160,13 @@ def archive_folder(
     does without them. The caller holds MIXING."""
     root = shows_root.resolve()
     archive = root / ARCHIVE
-    title = next((s.title for s in playlist_target.shows(root) if s.show_id == show.show_id), show.title)
+    here = next((s for s in playlist_target.shows(root) if s.show_id == show.show_id), None)
+    title = here.title if here else show.title
     made_here = playlist_target.made_file(root / playlist_target.COPIES, show.show_id)
+    if made_here is not None and (
+        here is None or not _whole(made_here, len(playlist_target._entries(here.playlist)))
+    ):
+        made_here = None  # made while a file couldn't be read, or its show is gone: mixed again (or refused)
     made = _place(made_here, archive, title, show.show_id)
     if made is None:
         try:

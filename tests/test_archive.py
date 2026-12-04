@@ -62,7 +62,8 @@ def test_a_one_file_made_already_is_archived_without_mixing_again(plex_show):
     made = target.one_file(plex, dest, copies, SHOW, TITLE)
     plex.files.clear()  # a song fetched again would fail now
     done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
-    assert done.path.read_bytes() == made.path.read_bytes() and done.seconds > 0
+    assert MP3(str(done.path)).info.length == MP3(str(made.path)).info.length and done.seconds > 0
+    assert _chapters(done.path) == _chapters(made.path)
     assert made.path.exists()  # the listener's own copy stays
     assert plex.deleted == ["5555"]
 
@@ -193,3 +194,150 @@ def test_a_phone_looks_in_the_archive_only_for_an_archived_show(tmp_path, monkey
     with pytest.raises(playlist.PlaylistError):
         st.one_file("show_abc", "", tmp_path / "phone")
     assert seen == ["Copies", archive.ARCHIVE]
+
+
+def _chapters(path):
+    from mutagen.id3 import ID3
+
+    chapters = sorted(ID3(str(path)).getall("CHAP"), key=lambda c: c.start_time)
+    return [(str(c.sub_frames["TIT2"]), c.start_time) for c in chapters]
+
+
+def test_an_archived_show_is_an_album_of_its_own_on_the_radio_booth_shelf(plex_show):
+    from mutagen.id3 import ID3
+
+    plex, dest, copies = plex_show
+    made = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    tags = ID3(str(made.path))
+    assert tags.version[:2] == (2, 4)  # keeps the whole day, where 2.3 keeps only the year
+    assert str(tags["TPE2"]) == "Radio Booth"  # album artist: every archived show together
+    assert str(tags["TALB"]) == TITLE and str(tags["TIT2"]) == TITLE
+    assert str(tags["TPE1"]) != "Radio Booth"  # the DJ stays the track's artist
+    assert str(tags["TCON"]) == "Radio Booth Archive" and str(tags["TCMP"]) == "0"
+    # No history of it here: the day its breaks folder is named for.
+    assert str(tags["TDRC"]) == "2026-11-03" and str(tags["TDOR"]) == "2026-11-03"
+    assert playlist.file_show(made.path) == SHOW and not playlist.marked_missing(made.path)
+    assert len(tags.getall("CHAP")) == 4 and tags.getall("CTOC")
+    assert archive._whole(made.path, [c for c, _ in _chapters(made.path)])
+    assert list((dest / archive.ARCHIVE).glob(".*")) == []  # no partial left in the library
+
+
+def test_the_day_a_show_was_delivered_here_comes_from_the_play_history():
+    from datetime import UTC, datetime
+
+    from radiobooth import history
+
+    first, other = datetime(2026, 12, 4, 3, 0, tzinfo=UTC), datetime(2026, 12, 9, 12, tzinfo=UTC)
+    history.record(["t1"], first, show=SHOW, title=TITLE)
+    history.record(["t1"], datetime(2026, 12, 20, tzinfo=UTC), show="show_later")
+    history.record(["t2"], other, person="p1", show="show_other")
+    assert history.delivered()[SHOW] == "2026-12-04T03:00:00Z"
+    # This computer's own day (the evening of the 3rd in Minnesota is already the 4th in UTC).
+    assert archive.aired(SHOW) == first.astimezone().date().isoformat()
+    assert archive.aired("show_other") == other.astimezone().date().isoformat()  # another person's history
+    assert archive.aired("show_nowhere") is None
+    assert archive.aired("show_nowhere", config.path().parent / FOLDER) == "2026-11-03"
+
+
+def test_two_archived_shows_called_the_same_are_two_albums(plex_show):
+    from mutagen.id3 import ID3
+
+    plex, dest, copies = plex_show
+    (dest / archive.ARCHIVE).mkdir()
+    earlier = tone(dest / archive.ARCHIVE / f"{TITLE}.mp3", "libmp3lame", 3, 220, 0.3)
+    from radiobooth import render
+
+    render._tag(earlier, title=TITLE, artist="Quade", show_id="show_earlier", cover=None, chapters=[])
+    made = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert made.path.name == f"{TITLE} (2).mp3"
+    assert str(ID3(str(made.path))["TALB"]) == f"{TITLE} (2)"
+    assert str(ID3(str(made.path))["TIT2"]) == TITLE
+
+
+def test_an_archive_finished_later_isnt_stopped_by_its_tags(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    target.one_file(plex, dest, dest / archive.ARCHIVE, SHOW, TITLE)  # made by 0.5.13, then...
+    plex.playlists.pop("5555")  # ...its playlist deleted, and its breaks not
+
+    def busy(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(archive, "label", busy)
+    archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert not (dest / FOLDER).exists() and config.load()["archive_labels"] == ""  # tagged at the next start
+    assert list((dest / archive.ARCHIVE).glob(".*")) == []
+
+
+def test_shows_archived_before_are_tagged_again_once(tmp_path):
+    from datetime import date
+
+    from mutagen.id3 import ID3
+
+    from radiobooth import render
+
+    shows = tmp_path / "Booth shows"
+    archived = shows / archive.ARCHIVE
+    archived.mkdir(parents=True)
+    old = tone(archived / "Night drive.mp3", "libmp3lame", 3, 220, 0.3)
+    # As 0.5.13 tagged it: a track of a "Radio Booth shows" album under its DJ.
+    render._tag(
+        old,
+        title="Night drive",
+        artist="Quade",
+        show_id="show_abc",
+        cover=b"\x89PNG cover",
+        chapters=[("One", 0, 3000)],
+    )
+    other = tone(archived / "Mine.mp3", "libmp3lame", 3, 330, 0.3)  # not a show: left alone
+    before = other.read_bytes()
+    archived_day = date.fromtimestamp(old.stat().st_mtime).isoformat()
+    settings = {"music_source": "folder", "music_folder": str(tmp_path), "shows_folder": str(shows)}
+    said = []
+    assert archive.relabel(settings, said.append) == 1
+    tags = ID3(str(old))
+    assert str(tags["TPE2"]) == "Radio Booth" and str(tags["TALB"]) == "Night drive"
+    assert str(tags["TPE1"]) == "Quade" and str(tags["TCON"]) == "Radio Booth Archive"
+    # No play history of it here: the day it was archived, the nearest day Radio Booth knows.
+    assert str(tags["TDRC"]) == archived_day
+    assert playlist.file_show(old) == "show_abc" and _chapters(old) == [("One", 0)]
+    assert tags.getall("APIC")[0].data == b"\x89PNG cover"
+    assert other.read_bytes() == before and said and "Tagged 1 archived show" in said[0]
+    assert config.load()["archive_labels"] == str(archived)
+    assert archive.relabel(config.load() | settings, said.append) == 0  # once for this archive
+    archive.relabel_soon(config.load() | settings, said.append)
+    assert not archive._relabelling.locked()  # nothing started
+    assert sorted(p.name for p in archived.iterdir()) == ["Mine.mp3", "Night drive.mp3"]
+
+
+def test_a_relabelled_plex_archive_is_scanned_again(plex_show, monkeypatch):
+    from radiobooth import render
+
+    plex, dest, _copies = plex_show
+    (dest / archive.ARCHIVE).mkdir()
+    old = tone(dest / archive.ARCHIVE / f"{TITLE}.mp3", "libmp3lame", 3, 220, 0.3)
+    render._tag(old, title=TITLE, artist="Quade", show_id=SHOW, cover=None, chapters=[])
+    settings = {
+        "plex_url": "http://plex",
+        "plex_token": "t",
+        "breaks_dir": str(dest),
+        "breaks_library": "Radio Booth",
+    }
+    monkeypatch.setattr(archive, "PlexClient", lambda url, token: plex)
+    assert archive.relabel(settings, print) == 1
+    assert ("GET", "/library/sections/7/refresh", None) in plex.calls
+    assert archive.labelled(old)
+
+
+def test_an_archived_show_that_cant_be_read_is_tried_again_next_start(tmp_path, monkeypatch):
+    shows = tmp_path / "Booth shows"
+    (shows / archive.ARCHIVE).mkdir(parents=True)
+    tone(shows / archive.ARCHIVE / "Night drive.mp3", "libmp3lame", 3, 220, 0.3)
+
+    def dropped(path):
+        raise OSError("the share dropped")
+
+    monkeypatch.setattr(archive, "_show_in", dropped)
+    settings = {"music_source": "folder", "music_folder": str(tmp_path), "shows_folder": str(shows)}
+    said = []
+    assert archive.relabel(settings, said.append) == 0
+    assert "the share dropped" in said[0] and "archive_labels" not in config.load()

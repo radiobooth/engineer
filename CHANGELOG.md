@@ -4,6 +4,13 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.14
+
+- **Archived shows are all in one place.** In Plex, every archived show is now under the artist **Radio
+  Booth**, each one an album of its own named for the show, dated the day it arrived, newest first, with its
+  DJ as the artist and the genre "Radio Booth Archive". Shows you archived before are moved there the first
+  time Radio Booth starts after updating.
+
 ## 0.5.13
 
 - **Archive a show instead of deleting it.** **Archive** under a show on Radio Booth's page takes it out of

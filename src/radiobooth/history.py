@@ -121,6 +121,31 @@ def _save(tracks: dict, person: str | None) -> Path:
     return p
 
 
+def delivered() -> dict[str, str]:
+    """show id -> when it was first delivered to this computer (UTC, as `stamp` writes it), from everyone's
+    history here. A show isn't in it when no history has it (deleted, or each of its tracks since in more
+    shows than are kept per track)."""
+    found: dict[str, str] = {}
+    for p in sorted(config.path().parent.glob("history*.json")):
+        if p.stem == "history":
+            person = None
+        elif p.stem.startswith("history-"):
+            person = p.stem.removeprefix("history-")
+        else:
+            continue
+        for entry in load(person).values():
+            for s in entry["shows"]:
+                if isinstance(show := s.get("show"), str) and (
+                    show not in found or _utc(s["at"]) < _utc(found[show])
+                ):
+                    found[show] = s["at"]
+    return found
+
+
+def _utc(at: str) -> datetime:
+    return datetime.fromisoformat(at.upper().replace("Z", "+00:00"))
+
+
 def record_package(package: dict, when: datetime | None = None, person: str | None = None) -> Path:
     """Note the tracks of a show package that was just delivered."""
     tracks = [i.get("track_id") for i in package.get("items", []) if i.get("type") == "track"]

@@ -104,6 +104,29 @@ def test_shows_are_listed_copied_made_into_one_file_and_removed(home, monkeypatc
     assert "Removed 'Wipers On, Long Way Home' from your shows folder." in capsys.readouterr().out
 
 
+def test_shows_are_archived_from_the_command(home, monkeypatch, capsys):
+    from test_render import tone
+
+    from radiobooth import archive
+    from radiobooth.targets import playlist
+
+    music, shows = folder_booth(home)
+    tone(music / "a" / "1.flac", "flac", 3, 440, 0.3)  # audio every file of it, so it's archived whole
+    for n, f in enumerate(sorted((shows / "breaks").rglob("*.mp3"))):
+        tone(f, "libmp3lame", 2, 220 + 110 * n, 0.3, rate=24000)
+    monkeypatch.setattr(
+        web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": SHOWS}
+    )
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert cli.main(["shows", "archive", "1"]) == 1 and "--yes" in capsys.readouterr().err
+    assert cli.main(["shows", "archive", "1", "--yes"]) == 1  # a number may be another show's by now
+    assert cli.main(["shows", "archive", "show_abcdef123456", "--yes"]) == 0
+    made = shows.resolve() / archive.ARCHIVE / "Wipers On, Long Way Home.mp3"
+    assert made.exists() and f"Archived as {made}" in capsys.readouterr().out
+    assert playlist.shows(shows) == [] and (music / "a" / "1.flac").exists()
+    assert cli.main(["shows"]) == 0 and "Archived as one file" in capsys.readouterr().out
+
+
 def test_removing_a_show_asks_first(home, monkeypatch):
     from radiobooth.targets import playlist
 

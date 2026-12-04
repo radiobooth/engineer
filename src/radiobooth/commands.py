@@ -175,7 +175,9 @@ def describe(show: dict, folder: bool) -> str:
     text = (here and FOLDER_STATUS.get(status)) or SHOW_STATUS.get(status) or str(status)
     if show.get("waiting_for_earlier"):
         text = "Up next, after your earlier show"
-    if not show.get("for_computer") and status == "delivered" and show.get("on_disk") is False:
+    if not show.get("for_computer") and status == "delivered" and show.get("archived"):
+        text = "Archived as one file, in the Archive folder"
+    elif not show.get("for_computer") and status == "delivered" and show.get("on_disk") is False:
         text = "Removed from your shows folder" if here else "Removed from Plex"
     elif status == "delivered" and show.get("playlist"):
         text += f": {show['playlist']}"
@@ -240,9 +242,11 @@ def shows(args: argparse.Namespace) -> int:
         who, whose = person_for(args.person)
         if action == "list":
             return list_shows(app, who, whose)
-        show = pick_show(app, who, args.show, sure=action == "remove" and args.yes)
+        show = pick_show(app, who, args.show, sure=action in ("remove", "archive") and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
+        if action == "archive":
+            return archive_show(app, show, args.yes)
         return copy_show(app, show, "file" if action == "file" else "folder")
     except SetupError as e:
         return fail("shows", str(e))
@@ -264,8 +268,8 @@ def list_shows(app, who: str | None, whose: str) -> int:
         say(f"   {minutes}{ago(s.get('created_at'))} · {s.get('show_id')}")
     if any(can_act(s) for s in listed):
         say(
-            "\nTake one with you, or remove it when you're done: booth shows copy N, booth shows file N,"
-            " booth shows remove N"
+            "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
+            " file N, booth shows archive N, booth shows remove N"
         )
     return 0
 
@@ -295,6 +299,73 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
     return 0
 
 
+def archive_show(app, show: dict, sure: bool = True, ask: Callable[[str], str] = input) -> int:
+    where = "your shows folder" if engine.folder_mode(config.load()) else "your Radio Booth library in Plex"
+    name = show.get("playlist") or show.get("title") or show["show_id"]
+    if not sure:
+        if not sys.stdin.isatty():
+            return fail(
+                "shows",
+                "to archive a show without being asked, add --yes and name it by its id from booth shows.",
+            )
+        question = (
+            f"Archive {name!r}? It becomes one MP3, with a chapter for each song and break, in the Archive"
+            f" folder of {where}. Its playlist and DJ breaks are then removed. Your music stays where it is."
+            " [y/N] "
+        )
+        try:
+            if ask(question).strip().lower() not in ("y", "yes"):
+                say("Nothing archived.")
+                return 0
+        except (EOFError, KeyboardInterrupt):
+            say("\nNothing archived.")
+            return 1
+    run = app.copy_job(show["show_id"], "archive", str(show.get("title") or "")[:200])
+    tty = sys.stdout.isatty()
+
+    def progress(done: int, total: int) -> None:
+        if tty and total:
+            print(f"\rArchiving the show: {100 * done // total}%", end="", flush=True)
+
+    from radiobooth import archive
+    from radiobooth.sources.plex import PlexError
+    from radiobooth.targets import playlist as playlist_target
+
+    if not playlist_target.MIXING.acquire(blocking=False):
+        return fail(
+            "shows",
+            "Radio Booth is copying, archiving or making a show into a file right now. Try again when that's"
+            " done.",
+        )
+    say("Archiving the show: making it into one file, then taking it out of your playlists...")
+    try:
+        made = run(progress)
+    except KeyboardInterrupt:
+        said = "stopped. Run `booth shows` to see whether it's still a playlist."
+    except (playlist_target.PlaylistError, PlexError, archive.ArchiveError) as e:
+        said = str(e)
+    except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback
+        said = f"couldn't archive that show ({getattr(e, 'strerror', None) or e})."
+    else:
+        said = ""
+    finally:
+        playlist_target.MIXING.release()
+        if tty:
+            print()
+    if said:
+        return fail("shows", said)
+    missing = (
+        f" {made.missing} {'file was' if made.missing == 1 else 'files were'}n't there to use."
+        if made.missing
+        else ""
+    )
+    say(
+        f"Archived as {made.path} ({round(made.seconds / 60)} min). Its playlist and breaks are"
+        f" gone.{missing}"
+    )
+    return 0
+
+
 def copy_show(app, show: dict, kind: str) -> int:
     run = app.copy_job(show["show_id"], kind, str(show.get("title") or "")[:200])
     tty = sys.stdout.isatty()
@@ -314,7 +385,8 @@ def copy_show(app, show: dict, kind: str) -> int:
     if not playlist_target.MIXING.acquire(blocking=False):
         return fail(
             "shows",
-            "Radio Booth is copying a show or making one into a file right now. Try again when that's done.",
+            "Radio Booth is copying, archiving or making a show into one file right now. Try again when"
+            " that's done.",
         )
     say("Making the show into one file..." if kind == "file" else "Copying the show...")
     try:

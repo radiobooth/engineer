@@ -154,6 +154,7 @@ within a few seconds; there's nothing to restart.
 | What Radio Booth found in your music's tags | `booth scan` |
 | **Your shows** | `booth shows` lists the latest, numbered |
 | **Copy to a folder**, **Make one file**, **Remove** | `booth shows copy 1`, `booth shows file 1`, `booth shows remove 1` |
+| **Archive** | `booth shows archive 1` |
 | **Add another person** | `booth people add` (asks for the code from their phone) |
 | Their shows | `booth shows --for Sam` |
 | Their Plex user | `booth people plex Sam` lists your Plex users; `booth people plex Sam 2` picks one |

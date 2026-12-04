@@ -691,7 +691,7 @@ function showOff() {
 function renderShows(list, listed = true) {
   const ul = $("shows");
   show(ul, list.length > 0);
-  $("shows-text").textContent = !listed ? "" : list.length ? "The latest ones. Take one with you, or remove it when you're done."
+  $("shows-text").textContent = !listed ? "" : list.length ? "The latest ones. Take one with you, or archive or remove it when you're done."
     : "No shows yet. Ask for one on your phone.";
   ul.replaceChildren(...list.map((s) => {
     const li = document.createElement("li");
@@ -704,7 +704,10 @@ function renderShows(list, listed = true) {
     const here = inFolder() && !s.for_computer;
     let text = (here && FOLDER_STATUS[s.status]) || SHOW_STATUS[s.status] || s.status;
     if (s.waiting_for_earlier) text = "Up next, after your earlier show";
-    if (!s.for_computer && s.status === "delivered" && s.on_disk === false) {
+    if (!s.for_computer && s.status === "delivered" && s.archived) {
+      text = "Archived as one file, in the Archive folder";
+    }
+    else if (!s.for_computer && s.status === "delivered" && s.on_disk === false) {
       text = here ? "Removed from your shows folder" : "Removed from Plex";
     }
     else
@@ -716,7 +719,7 @@ function renderShows(list, listed = true) {
     m.className = "muted";
     m.textContent = s.minutes + " min · " + ago(Date.parse(s.created_at) / 1000);
     li.append(t, st, m);
-    if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), removeButton(s)));
+    if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
     return li;
   }));
   placeCopy();
@@ -757,6 +760,7 @@ function copyButton(s, kind = "folder") {
 }
 
 // A show being copied to a folder or made into one file, or the last one.
+let archiveSeen = null;  // the finished archive the list was last reloaded for
 function renderCopy(c) {
   const p = copyStatus;
   copyShow = c ? c.show_id : null;
@@ -765,7 +769,18 @@ function renderCopy(c) {
   if (!c) return;
   const missing = (what) => c.missing ? " " + c.missing + (c.missing === 1 ? " file wasn't" : " files weren't") +
     " there to " + what + "." : "";
-  if (c.kind === "file") {
+  if (c.kind === "archive") {
+    if (!c.finished) {
+      p.textContent = "Archiving the show" + (c.total ? ": " + Math.round(100 * c.done / c.total) + "%..." : "...");
+    } else if (c.error) {
+      p.textContent = "The show wasn't archived: " + c.error;
+    } else {
+      p.textContent = "Archived as " + c.file + " (" + c.minutes + " min). Its playlist and DJ breaks are gone." +
+        missing("use");
+    }
+    // Once it's done, the list says so and drops its buttons (the show's playlist and breaks are gone).
+    if (c.finished && !c.error && c.file !== archiveSeen) { archiveSeen = c.file; loadShows(); }
+  } else if (c.kind === "file") {
     if (!c.finished) {
       p.textContent = "Making the show into one file" + (c.total ? ": " + Math.round(100 * c.done / c.total) + "%..." : "...");
     } else if (c.error) {
@@ -782,6 +797,26 @@ function renderCopy(c) {
     p.textContent = "Copied to " + c.folder + ". The files are numbered, so they play in order on a phone, a" +
       " USB stick or a car's drive." + missing("copy");
   }
+}
+
+// Archive: one MP3 in the Archive folder (in Plex, still in the Radio Booth library), out of the playlists.
+function archiveButton(s) {
+  const b = el("button", {type: "button", className: "quiet remove", textContent: "Archive",
+    title: "Makes the show into one MP3 in the Archive folder and takes it out of your playlists"});
+  b.onclick = async () => {
+    const where = inFolder() ? "your shows folder" : "your Radio Booth library in Plex";
+    if (!confirm("Archive “" + (s.playlist || s.title) + "”? It becomes one MP3, with a chapter for each song and" +
+      " break, in the Archive folder of " + where + ". Its playlist and DJ breaks are then removed. Your music" +
+      " stays where it is.")) return;
+    b.disabled = true;
+    try {
+      await post("copy_show", {show_id: s.show_id, kind: "archive", title: s.title || ""});
+      error("shows-error", "");
+      refresh();
+    } catch (x) { error("shows-error", x.message); }
+    b.disabled = false;
+  };
+  return b;
 }
 
 function removeButton(s) {

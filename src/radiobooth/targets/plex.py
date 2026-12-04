@@ -404,10 +404,16 @@ def copy_out(client, dest_root: Path, copies: Path, show_id: str, hint: str = ""
 def one_file(client, dest_root: Path, copies: Path, show_id: str, hint: str = "", progress=None):
     """Mix a Plex show into `copies/<title>.mp3`. Its songs are fetched from Plex into a folder beside it
     first (the mix reads each one twice), and deleted after."""
+    show, _items = _playlist_show(client, dest_root, show_id, hint)
+    return mix(client, show, copies, progress)
+
+
+def mix(client, show: PlexShow, copies: Path, progress=None):
+    """Mix a show `find_show` found (with its playlist) into `copies/<title>.mp3`: see one_file."""
     from radiobooth import render
     from radiobooth.targets import playlist
 
-    show, items = _playlist_show(client, dest_root, show_id, hint)
+    show_id, items = show.show_id, songs(show)
     fetch = [s for s in items if s.local is None]
     total = len(fetch) + 2 * len(items)
     copies.mkdir(parents=True, exist_ok=True)

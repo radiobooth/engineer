@@ -157,6 +157,14 @@ Both go into `Copies/` in your shows folder (with Plex, the `Radio Booth shows` 
 or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows, and `booth shows remove`,
 `booth shows copy` and `booth shows file` do the same.
 
+### Archiving a show
+
+To keep your playlists short without losing a show, click **Archive** under it (or run
+`booth shows archive N`). The show becomes one MP3, made like **Make one file**, in an `Archive` folder, and
+then its playlist and breaks are removed. With Plex the `Archive` folder is in the breaks library's folder,
+so archived shows stay in that library, one file each under the DJ's name; with a music folder it's in your
+shows folder. It happens on your computer and your own music server, and only when you ask.
+
 ### Sharing with someone at home
 
 Someone with their own Radio Booth account can use your Radio Booth: under **Settings**, click **Add another

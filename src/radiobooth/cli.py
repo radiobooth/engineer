@@ -43,8 +43,8 @@ COMMANDS["status"] = (
     "Say how Radio Booth is set up here: your music, where shows go, your account, who else it serves."
 )
 COMMANDS["shows"] = (
-    "List your latest shows; copy one to a folder, make it into one MP3, or remove it (as on Radio Booth's"
-    " page)."
+    "List your latest shows; copy one to a folder, make it into one MP3, archive it or remove it (as on Radio"
+    " Booth's page)."
 )
 COMMANDS["people"] = (
     "Make shows for other people with their own Radio Booth account too, from the same music (Add another"
@@ -134,6 +134,10 @@ def build_parser() -> argparse.ArgumentParser:
             for act, text in (
                 ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
                 ("file", "mix a show into one MP3, with a chapter for each song and break"),
+                (
+                    "archive",
+                    "make a show into one MP3 in the Archive folder, then take it out of your playlists",
+                ),
                 ("remove", "delete a show's playlist and breaks (never your music)"),
             ):
                 a = acts.add_parser(act, help=text, description=text)
@@ -146,7 +150,7 @@ def build_parser() -> argparse.ArgumentParser:
                     default=argparse.SUPPRESS,
                     help="another person's show",
                 )
-                if act == "remove":
+                if act in ("remove", "archive"):
                     a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
         if name == "people":
             acts = p.add_subparsers(dest="action", metavar="ACTION")

@@ -4,6 +4,13 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.13
+
+- **Archive a show instead of deleting it.** **Archive** under a show on Radio Booth's page takes it out of
+  your playlists without losing it: it becomes one MP3, like **Make one file** makes, with a chapter for each
+  song and break, in an Archive folder. With Plex it stays in your Radio Booth library, under the DJ's name.
+  It happens on your computer and your own music server. In a terminal: `booth shows archive N`.
+
 ## 0.5.12
 
 - **Everything on Radio Booth's page now works from the `booth` command too**, for a NAS, a server or a

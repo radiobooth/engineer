@@ -79,6 +79,10 @@ class Mixing:
 
 MIXING = Mixing()
 FILE_MARK = "BOOTH-SHOW"  # the ID3 TXXX tag a one-file show keeps its show id in
+# The ID3 TXXX tag a one-file show keeps the number of its files that couldn't be read (or were cut short) in,
+# 0 for the whole show. One with more, or without it (made by an earlier version), is never archived as it.
+MISSING_MARK = "BOOTH-MISSING"
+ARCHIVE = "Archive"  # where archived shows go (see archive.py): Remove deletes a show's file there too
 # Names Windows keeps for devices, with or without an extension.
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
 
@@ -469,6 +473,24 @@ def render_into(
     return OneFile(made.path, made.seconds, len(made.skipped))
 
 
+def missing_marked(path: Path) -> int | None:
+    """How many of a one-file show's files couldn't be read or were cut short, as the render tagged it (0:
+    none). None when it has no such tag: made before Radio Booth tagged it, or it can't be read."""
+    from mutagen import MutagenError
+    from mutagen.id3 import ID3
+
+    try:
+        marks = ID3(str(path)).getall(f"TXXX:{MISSING_MARK}")
+        return int(str(marks[0].text[0])) if marks and marks[0].text else None
+    except (OSError, MutagenError, ValueError):
+        return None
+
+
+def marked_missing(path: Path) -> bool:
+    """Whether a one-file show was made without some of its files (or with one cut short)."""
+    return bool(missing_marked(path))
+
+
 def drop_copies(copies: Path, show_id: str) -> None:
     """Delete the show's copies in `Copies/` (found by the mark in their playlists) and its one file."""
     try:
@@ -483,9 +505,9 @@ def drop_copies(copies: Path, show_id: str) -> None:
             d.with_suffix(".cue").unlink(missing_ok=True)
 
 
-def remove(out_root: Path, show_id: str) -> bool:
-    """Delete a show's playlist, its breaks and any copy of it (never the user's music). False when there's
-    no such show."""
+def remove(out_root: Path, show_id: str, copies: bool = True) -> bool:
+    """Delete a show's playlist, its breaks and (`copies`) any copy of it, in Copies/ or Archive/ (never the
+    user's music). False when there's no such show."""
     root = out_root.resolve()
     gone = False
     for s in shows(root):
@@ -500,6 +522,7 @@ def remove(out_root: Path, show_id: str) -> bool:
                 break
         s.playlist.unlink(missing_ok=True)
         gone = True
-    if gone:
+    if gone and copies:
         drop_copies(root / COPIES, show_id)
+        drop_copies(root / ARCHIVE, show_id)  # left by an archive that failed after its file was made
     return gone

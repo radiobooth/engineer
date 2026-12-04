@@ -935,7 +935,7 @@ def test_plex_shows_can_be_copied_and_removed_on_the_page(booth, monkeypatch, tm
     assert status == 422 and "breaks aren't in Radio Booth's breaks folder" in data["error"]
 
 
-def test_plex_shows_can_be_kept_and_archived_on_the_page(booth, monkeypatch, tmp_path):
+def test_plex_shows_can_be_archived_on_the_page(booth, monkeypatch, tmp_path):
     from test_plex_shows import FOLDER, SHOW, TITLE, PlexWithPlaylists
     from test_render import tone
 
@@ -954,7 +954,6 @@ def test_plex_shows_can_be_kept_and_archived_on_the_page(booth, monkeypatch, tmp
     monkeypatch.setattr(web, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(archive, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(web, "default_shows_folder", lambda: tmp_path / "Booth shows")
-    monkeypatch.setattr(app.engine.archiver, "poke", lambda: None)
     config.update(
         {
             "plex_url": "http://nas:32400",
@@ -977,24 +976,8 @@ def test_plex_shows_can_be_kept_and_archived_on_the_page(booth, monkeypatch, tmp
     )
     cookie = {"Cookie": f"{web.COOKIE}={key}"}
 
-    def state():
-        return json.loads(call(port, "GET", "/api/state", headers=cookie)[2])
-
     def shows():
         return json.loads(call(port, "GET", "/api/shows", headers=cookie)[2])["shows"]
-
-    assert state()["archive"] == {"days": None}
-    assert act(port, key, "archive_days", {"days": 60})[0] == 200
-    assert state()["archive"] == {"days": 60} and config.load()["archive_days"] == 60
-    for wrong in (0, -1, 99999, "60", True):
-        assert act(port, key, "archive_days", {"days": wrong})[0] == 422
-    assert act(port, key, "archive_days", {"days": None})[0] == 200 and state()["archive"] == {"days": None}
-
-    assert act(port, key, "keep_show", {"show_id": SHOW, "on": True})[0] == 200
-    assert shows()[0]["kept"] is True
-    assert act(port, key, "keep_show", {"show_id": "../etc", "on": True})[0] == 422
-    assert act(port, key, "keep_show", {"show_id": SHOW, "on": False})[0] == 200
-    assert "kept" not in shows()[0]
 
     opened = []
     app.open_folder = opened.append

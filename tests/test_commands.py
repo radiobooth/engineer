@@ -104,7 +104,7 @@ def test_shows_are_listed_copied_made_into_one_file_and_removed(home, monkeypatc
     assert "Removed 'Wipers On, Long Way Home' from your shows folder." in capsys.readouterr().out
 
 
-def test_shows_are_kept_and_archived_from_the_command(home, monkeypatch, capsys):
+def test_shows_are_archived_from_the_command(home, monkeypatch, capsys):
     from radiobooth import archive
     from radiobooth.targets import playlist
 
@@ -112,17 +112,6 @@ def test_shows_are_kept_and_archived_from_the_command(home, monkeypatch, capsys)
     monkeypatch.setattr(
         web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": SHOWS}
     )
-    assert cli.main(["shows", "archive-after", "45"]) == 0
-    assert config.load()["archive_days"] == 45 and "older than 45 days" in capsys.readouterr().out
-    assert cli.main(["shows", "archive-after", "soon"]) == 1
-    assert cli.main(["shows", "archive-after", "99999"]) == 1
-    assert cli.main(["shows", "archive-after", "never"]) == 0 and config.load()["archive_days"] is None
-
-    assert cli.main(["shows", "keep", "1"]) == 0
-    assert config.load()["kept_shows"] == ["show_abcdef123456"]
-    assert cli.main(["shows"]) == 0 and "Wipers On, Long Way Home (kept)" in capsys.readouterr().out
-    assert cli.main(["shows", "keep", "1", "--off"]) == 0 and config.load()["kept_shows"] == []
-
     assert cli.main(["shows", "archive", "show_abcdef123456"]) == 0
     made = shows.resolve() / archive.ARCHIVE / "Wipers On, Long Way Home.mp3"
     assert made.exists() and f"Archived as {made}" in capsys.readouterr().out

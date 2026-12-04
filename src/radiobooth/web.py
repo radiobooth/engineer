@@ -256,7 +256,6 @@ class App:
             },
             "restarting": self.restarting,
             "copy": self.copy,
-            "archive": {"days": archive.days(settings)},
         }
 
     def music(self, settings: dict) -> dict:
@@ -348,21 +347,6 @@ class App:
                 else "That show's breaks aren't in Radio Booth's breaks folder any more."
             )
 
-    def archive_after(self, days) -> None:
-        """Archive shows by themselves once they're `days` old, or (None) never."""
-        if days is not None and (
-            not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= archive.LONGEST
-        ):
-            raise SetupError(f"Pick a number of days from 1 to {archive.LONGEST}, or never.")
-        config.update({"archive_days": days})
-        self.engine.archiver.poke()
-
-    def keep_show(self, show_id: str, on: bool = True) -> None:
-        """Keep a show as a playlist: archiving by itself leaves it alone (or, `on` False, no longer)."""
-        if not SHOW_ID.fullmatch(show_id):
-            raise SetupError("Radio Booth can't keep that show here.")
-        archive.keep(show_id, on)
-
     def copy_job(self, show_id: str, kind: str = "folder", title: str = "") -> Callable:
         """What copies a show whole into a folder of its own (songs and breaks as numbered files, ready to
         drag onto a phone, a USB stick or a car's drive) or, `kind` "file", mixes it into one MP3 with
@@ -379,7 +363,7 @@ class App:
             found = archive.where(settings)
             if found is None:
                 raise SetupError("Radio Booth can't archive that show here.")
-            return functools.partial(found[1], archive.Old(show_id, title, 0.0))
+            return functools.partial(found, archive.Old(show_id, title))
         target = plex_target if plex else playlist_target
         make = target.one_file if kind == "file" else target.copy_out
         if plex:
@@ -511,10 +495,7 @@ class App:
                         config.update({"account_name": name})
         shows = listed.get("shows")
         shows = [s for s in shows[:6] if isinstance(s, dict)] if isinstance(shows, list) else []
-        archived, kept = archive.listed(settings, "archived_shows"), archive.listed(settings, "kept_shows")
-        for s in shows:
-            if s.get("show_id") in kept:
-                s["kept"] = True
+        archived = archive.listed(settings, "archived_shows")
         if engine.folder_mode(settings):  # which shows are still in the shows folder, to remove
             folder = engine.folder_settings(settings)[0]["shows"]
             here = {s.show_id for s in playlist_target.shows(Path(folder).expanduser())} if folder else set()
@@ -747,10 +728,6 @@ class App:
             return {"said": said}
         elif action == "auto_update":
             config.update({"auto_update": bool(body.get("on"))})
-        elif action == "archive_days":
-            self.archive_after(body.get("days"))
-        elif action == "keep_show":
-            self.keep_show(str(body.get("show_id", "")), bool(body.get("on", True)))
         elif action == "check_update":
             self.updater.check_now()
         elif action == "install_update":

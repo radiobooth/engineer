@@ -102,7 +102,7 @@ body.off main > section:not(#off) { display: none; }
 body.off .light { color: var(--chalk); border-color: var(--chalk); }
 .people-share { display: grid; gap: 6px; font: 12px/1.3 var(--label); letter-spacing: .1em;
   text-transform: uppercase; color: var(--muted); }
-.people-share select, #archive-days { font: 16px/1.4 var(--text); padding: 10px 12px; border-radius: 9px;
+.people-share select { font: 16px/1.4 var(--text); padding: 10px 12px; border-radius: 9px;
   border: 1px solid var(--line); background: var(--studio); color: var(--chalk); width: 100%; min-width: 0;
   text-transform: none; letter-spacing: normal; }
 #who-row { margin-bottom: 4px; }
@@ -287,19 +287,6 @@ HTML = f"""<!doctype html>
       <div><b>Update by itself</b>
         <p class="muted">Installs new versions when no show is on its way.</p></div>
       <label class="switch"><input type="checkbox" id="auto-update"><span></span></label>
-    </div>
-    <div class="row" id="row-archive">
-      <div><b>Archive old shows</b>
-        <p class="muted" id="archive-text"></p></div>
-      <select id="archive-days" aria-label="Archive shows after">
-        <option value="">Never</option>
-        <option value="14">After 2 weeks</option>
-        <option value="30">After a month</option>
-        <option value="60">After 2 months</option>
-        <option value="90">After 3 months</option>
-        <option value="180">After 6 months</option>
-        <option value="365">After a year</option>
-      </select>
     </div>
     <div class="row" id="row-people">
       <div><b>People</b>
@@ -636,7 +623,6 @@ function render(s) {
   whatsNew(u.available ? u : null);
   show($("row-auto-update"), u.can_install);
   $("auto-update").checked = u.auto;
-  renderArchive(s);
   $("quit-text").textContent = s.autostart.on
     ? "Until you open Radio Booth again, or next time you sign in."
     : "Until you open Radio Booth again.";
@@ -671,7 +657,7 @@ async function refresh() {
 function unsaved() {
   // Would a reload lose something? Typing, a half-filled field, or a setup step left open.
   const at = document.activeElement;
-  if (at && at.matches("textarea, select, input:not([type=checkbox])") && at.id !== "who" && at.id !== "archive-days") return true;
+  if (at && at.matches("textarea, select, input:not([type=checkbox])") && at.id !== "who") return true;
   for (const f of edited) if (f.isConnected && f.value !== "") return true;
   return adding || changing || filesOpen;
 }
@@ -725,7 +711,7 @@ function renderShows(list, listed = true) {
       text = here ? "Removed from your shows folder" : "Removed from Plex";
     }
     else
-    if (s.status === "delivered" && s.playlist) text += ": " + s.playlist + (s.kept ? " (kept)" : "");
+    if (s.status === "delivered" && s.playlist) text += ": " + s.playlist ;
     if (s.status === "failed" && s.error) text += ". " + s.error;
     if (s.for_computer) text += " (made on " + s.for_computer + ")";  // another computer's show
     st.textContent = text;
@@ -733,7 +719,7 @@ function renderShows(list, listed = true) {
     m.className = "muted";
     m.textContent = s.minutes + " min · " + ago(Date.parse(s.created_at) / 1000);
     li.append(t, st, m);
-    if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), keepButton(s), removeButton(s)));
+    if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
     return li;
   }));
   placeCopy();
@@ -829,40 +815,6 @@ function archiveButton(s) {
   return b;
 }
 
-// Keep: archiving old shows by themselves leaves this one a playlist. Shown while archiving is on.
-function keepButton(s) {
-  const on = !!(last && last.archive && last.archive.days);
-  const b = el("button", {type: "button", className: "quiet remove" + (on ? "" : " hidden"),
-    textContent: s.kept ? "Kept ✓" : "Keep", ariaPressed: s.kept ? "true" : "false",
-    title: s.kept ? "Kept in your playlists. Click to archive it with the others when it's old enough"
-      : "Keep it in your playlists when old shows are archived"});
-  b.onclick = async () => {
-    b.disabled = true;
-    try {
-      await post("keep_show", {show_id: s.show_id, on: !s.kept});
-      error("shows-error", "");
-    } catch (x) { error("shows-error", x.message); }
-    loadShows();
-  };
-  return b;
-}
-
-function renderArchive(s) {
-  const d = s.archive && s.archive.days;
-  const pick = $("archive-days");
-  if (document.activeElement !== pick) pick.value = d ? String(d) : "";
-  if (d && pick.value !== String(d)) {  // a number of days set with booth shows archive-after
-    pick.append(el("option", {value: String(d), textContent: "After " + d + " days"}));
-    pick.value = String(d);
-  }
-  const where = s.music.kind === "folder" ? "your shows folder" : "your Radio Booth library in Plex";
-  $("archive-text").textContent = d
-    ? "Older shows become one MP3 each, with a chapter for each song and break, in the Archive folder of " + where +
-      ", and leave your playlists. Shows you keep stay."
-    : "Keep your playlists short without losing a show: older shows become one MP3 each, in the Archive folder of " +
-      where + ".";
-}
-
 function removeButton(s) {
   const b = el("button", {type: "button", className: "quiet remove", textContent: "Remove"});
   b.onclick = async () => {
@@ -955,7 +907,7 @@ function whoChanged() {
 function wire() {
   document.addEventListener("input", (ev) => {
     const f = ev.target;
-    if (f.matches("textarea, select, input:not([type=checkbox])") && f.id !== "who" && f.id !== "archive-days") edited.add(f);
+    if (f.matches("textarea, select, input:not([type=checkbox])") && f.id !== "who") edited.add(f);
   });
   $("updated-go").onclick = () => location.reload();
   $("who").onchange = whoChanged;
@@ -1065,9 +1017,6 @@ function wire() {
   $("autostart").onchange = (ev) => post("autostart", {on: ev.target.checked}).then(refresh)
     .catch((x) => { error("settings-error", x.message); refresh(); });
   $("auto-update").onchange = (ev) => post("auto_update", {on: ev.target.checked}).then(refresh);
-  $("archive-days").onchange = (ev) => post("archive_days", {days: ev.target.value ? Number(ev.target.value) : null})
-    .then(() => { error("settings-error", ""); refresh(); loadShows(); })
-    .catch((x) => { error("settings-error", x.message); refresh(); });
   $("pair-other").onclick = () => {
     repairing = true;
     if (last) render(last);

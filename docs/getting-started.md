@@ -110,10 +110,9 @@ chapters: open the `.cue` file next to the MP3 instead and they list every song 
 takes a few minutes to make. With Plex, both go into `Copies` in the `Radio Booth shows` folder in your home
 folder (or in `BOOTH_SHOWS_FOLDER`, when that's set), and Radio Booth fetches the songs from your Plex server first.
 
-To keep your playlists short without losing a show, pick **Archive old shows** under **Settings** on Radio
-Booth's page. Older shows then become one MP3 each, made like **Make one file**, in an `Archive` folder (with
-Plex, they stay in your Radio Booth library, under the DJ's name), and leave your playlists. Click **Keep**
-under a show to leave it a playlist, or **Archive** to archive it now.
+To keep your playlists short without losing a show, click **Archive** under it. The show becomes one MP3,
+made like **Make one file**, in an `Archive` folder (with Plex, it stays in your Radio Booth library, under the
+DJ's name), and leaves your playlists.
 
 If your account has a limit, your phone's Radio Booth page shows what's left above the form.
 

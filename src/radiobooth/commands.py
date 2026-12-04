@@ -181,8 +181,6 @@ def describe(show: dict, folder: bool) -> str:
         text = "Removed from your shows folder" if here else "Removed from Plex"
     elif status == "delivered" and show.get("playlist"):
         text += f": {show['playlist']}"
-        if show.get("kept"):
-            text += " (kept)"
     if status == "failed" and show.get("error"):
         text += f". {show['error']}"
     if show.get("for_computer"):
@@ -244,13 +242,9 @@ def shows(args: argparse.Namespace) -> int:
         who, whose = person_for(args.person)
         if action == "list":
             return list_shows(app, who, whose)
-        if action == "archive-after":
-            return archive_after(app, args.days)
         show = pick_show(app, who, args.show, sure=action == "remove" and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
-        if action == "keep":
-            return keep_show(app, show, not args.off)
         if action == "archive":
             return archive_show(app, show)
         return copy_show(app, show, "file" if action == "file" else "folder")
@@ -275,8 +269,7 @@ def list_shows(app, who: str | None, whose: str) -> int:
     if any(can_act(s) for s in listed):
         say(
             "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
-            " file N, booth shows archive N, booth shows remove N. To keep one as a playlist when old shows"
-            " are archived: booth shows keep N"
+            " file N, booth shows archive N, booth shows remove N"
         )
     return 0
 
@@ -303,33 +296,6 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
             return 1
     app.remove_show(show["show_id"], str(show.get("title") or "")[:200])
     say(f"Removed {name!r} from {where}.")
-    return 0
-
-
-def archive_after(app, days: str) -> int:
-    said = days.strip().lower()
-    if said in ("never", "off", "no", "0"):
-        app.archive_after(None)
-        say("Shows stay in your playlists until you archive or remove them.")
-        return 0
-    if not said.isdigit():
-        return fail("shows", f"{days!r} isn't a number of days, or never.")
-    app.archive_after(int(said))
-    where = "your shows folder" if engine.folder_mode(config.load()) else "your Radio Booth library in Plex"
-    say(
-        f"Shows older than {int(said)} days become one MP3 each, in the Archive folder of {where}, and leave"
-        " your playlists. Shows you keep (booth shows keep N) stay. Radio Booth does this while it runs."
-    )
-    return 0
-
-
-def keep_show(app, show: dict, on: bool) -> int:
-    name = show.get("playlist") or show.get("title") or show["show_id"]
-    app.keep_show(show["show_id"], on)
-    if on:
-        say(f"Keeping {name!r} in your playlists: Radio Booth won't archive it by itself.")
-    else:
-        say(f"{name!r} is archived with the others when it's old enough.")
     return 0
 
 

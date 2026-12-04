@@ -287,20 +287,11 @@ class PlexShow:
     items: list[dict] = field(default_factory=list)  # the playlist's items, as Plex lists them
 
 
-def find_show(
-    client,
-    dest_root: Path,
-    show_id: str,
-    hint: str = "",
-    folder: Path | None = None,
-    *,
-    note_it: bool = True,
-) -> PlexShow:
+def find_show(client, dest_root: Path, show_id: str, hint: str = "", folder: Path | None = None) -> PlexShow:
     """A delivered show: its breaks folder and its playlist (found from the note beside the breaks, or for
     older shows by looking through the audio playlists for one that plays them; `hint` is its title, to
     look at likely playlists first). The playlist is None when it's been deleted in Plex. `folder`: its
-    breaks folder, if it's been found already. `note_it`: write the note for an older show whose playlist
-    was found (off when `show_id` isn't its real id, only its folder's name)."""
+    breaks folder, if it's been found already."""
     folder = folder or show_folder(dest_root, show_id, hint)
     if folder is None:
         raise PlexError("That show's breaks aren't in Radio Booth's breaks folder any more.")
@@ -327,8 +318,7 @@ def find_show(
             if found and _holds(found, folder, breaks):
                 key, items = str(p["ratingKey"]), found
                 title = p.get("title") or hint
-                if note_it:
-                    _note(folder, show_id, key, title)
+                _note(folder, show_id, key, title)
                 note = {"title": title}
                 break
     title = note.get("title") or hint or folder.name

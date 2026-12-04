@@ -3,6 +3,7 @@
 import json
 
 import pytest
+from mutagen.mp3 import MP3
 from test_plex_shows import FOLDER, SHOW, TITLE, PlexWithPlaylists
 from test_render import tone
 
@@ -154,3 +155,41 @@ def test_removing_a_show_drops_a_file_a_failed_archive_left(tmp_path):
     (shows / "Night drive.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
     left = playlist.one_file(shows, "show_abc", into=shows / archive.ARCHIVE).path
     assert playlist.remove(shows, "show_abc") and not left.exists()
+
+
+def test_a_one_file_made_before_a_song_was_swapped_is_mixed_again(plex_show):
+    plex, dest, copies = plex_show
+    made = target.one_file(plex, dest, copies, SHOW, TITLE)
+    items = plex.playlists["5555"]
+    items[1], items[2] = items[2], items[1]  # the listener reordered the playlist in Plex since
+    done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert done.path.read_bytes() != made.path.read_bytes()
+    chapters = sorted(MP3(str(done.path)).tags.getall("CHAP"), key=lambda c: c.start_time)
+    assert [str(c.sub_frames["TIT2"]) for c in chapters] == [
+        "Break 1",
+        "The Band - Two",
+        "The Band - One",
+        "Break 2",
+    ]
+
+
+def test_a_phone_looks_in_the_archive_only_for_an_archived_show(tmp_path, monkeypatch):
+    from radiobooth import engine
+
+    seen = []
+    real = playlist.made_file
+    monkeypatch.setattr(
+        playlist, "made_file", lambda folder, show_id: seen.append(folder.name) or real(folder, show_id)
+    )
+    shows = tmp_path / "Booth shows"
+    shows.mkdir()
+    settings = {"music_source": "folder", "music_folder": str(tmp_path), "shows_folder": str(shows)}
+    st = engine.folder_station(settings, print, None, None, None, "")
+    with pytest.raises(playlist.PlaylistError):
+        st.one_file("show_abc", "", tmp_path / "phone")
+    assert seen == ["Copies"]
+    config.update({"archived_shows": ["show_abc"]})
+    seen.clear()
+    with pytest.raises(playlist.PlaylistError):
+        st.one_file("show_abc", "", tmp_path / "phone")
+    assert seen == ["Copies", archive.ARCHIVE]

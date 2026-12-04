@@ -222,7 +222,9 @@ def station(
         # An archived show's playlist is gone: its one file in the archive is the show (and whole, where one
         # made on the page may be without a song Plex didn't send).
         made = playlist_target.made_file(copies_folder(settings), show_id)
-        if made is None or playlist_target.marked_missing(made):
+        # Looked for only for an archived show: reading every file in a big archive (often on a NAS) for
+        # each show sent to a phone would be slow.
+        if (made is None or playlist_target.marked_missing(made)) and archived(show_id):
             made = playlist_target.made_file(dest.expanduser() / ARCHIVE, show_id) or made
         if made is not None:
             return playlist_target.phone_copy(made, into)
@@ -237,6 +239,16 @@ def station(
         busy=mark,
         mixing=playlist_target.MIXING,
     )
+
+
+def archived(show_id: str) -> bool:
+    """Whether the show was archived here (its one file in the Archive folder is the show)."""
+    from radiobooth.archive import listed
+
+    try:
+        return show_id in listed(config.load(), "archived_shows")
+    except (OSError, ValueError):  # the config being written, or damaged: look in the archive anyway
+        return True
 
 
 def copies_folder(settings: dict) -> Path:
@@ -313,7 +325,7 @@ def folder_station(
         # made on the page may be without a file that couldn't be read).
         root = shows.resolve()
         made = playlist_target.made_file(root / playlist_target.COPIES, show_id)
-        if made is None or playlist_target.marked_missing(made):
+        if (made is None or playlist_target.marked_missing(made)) and archived(show_id):  # see station
             made = playlist_target.made_file(root / ARCHIVE, show_id) or made
         if made is not None:
             return playlist_target.phone_copy(made, into)

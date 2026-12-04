@@ -103,10 +103,12 @@ def _seconds(path: Path) -> float:
         return 0.0
 
 
-def _whole(made: Path, items: int) -> bool:
-    """Whether a one file made earlier has every item of the show in it, a chapter each, none of them cut
-    short: one made while Plex didn't send a song, or a file couldn't be read, is without it. One without the
-    render's count of what it left out (made by an earlier version) can't say, so it's mixed again."""
+def _whole(made: Path, titles: list[str]) -> bool:
+    """Whether a one file made earlier is the show as it is now: every item in it, a chapter each, in order
+    and named as the show's items are (`titles`), none of them cut short. One made while Plex didn't send a
+    song, or a file couldn't be read, is without it; one made before a song in the playlist was swapped has
+    the old song. One without the render's count of what it left out (made by an earlier version) can't say,
+    so it's mixed again."""
     from mutagen import MutagenError
     from mutagen.id3 import ID3
 
@@ -116,7 +118,20 @@ def _whole(made: Path, items: int) -> bool:
         tags = ID3(str(made))
     except (OSError, MutagenError, ValueError):
         return False
-    return len(tags.getall("CHAP")) == items
+    chapters = sorted(tags.getall("CHAP"), key=lambda c: c.start_time)
+    named = [str(c.sub_frames["TIT2"]) if "TIT2" in c.sub_frames else None for c in chapters]
+    return named == list(titles)
+
+
+def _titles(playlist: Path) -> list[str]:
+    """A playlist file's items as a one file made from it names its chapters."""
+    from radiobooth import render
+
+    try:
+        # Only those there to mix, as one_file mixes them: a song gone from the music folder is left out.
+        return [it.title for it in render.from_playlist(playlist)[0] if it.path.is_file()]
+    except (OSError, ValueError):
+        return []
 
 
 def archive_plex(
@@ -143,8 +158,8 @@ def archive_plex(
         _remove(client, dest_root, library, found)
         return playlist_target.OneFile(done, _seconds(done), 0)
     earlier = playlist_target.made_file(copies, show.show_id)
-    if earlier is not None and not _whole(earlier, len(found.items)):
-        earlier = None  # made while a song was missing: mixed again, whole
+    if earlier is not None and not _whole(earlier, [s.label for s in plex_target.songs(found)]):
+        earlier = None  # made while a song was missing, or before the playlist changed: mixed again
     made = _place(earlier, archive, found.title, show.show_id)
     if made is None:
         # A DJ break is only ever in its show's breaks folder: one gone never comes back, so trying again
@@ -200,9 +215,7 @@ def archive_folder(
             )
     title = here.title if here else show.title
     made_here = playlist_target.made_file(root / playlist_target.COPIES, show.show_id)
-    if made_here is not None and (
-        here is None or not _whole(made_here, len(playlist_target._entries(here.playlist)))
-    ):
+    if made_here is not None and (here is None or not _whole(made_here, _titles(here.playlist))):
         made_here = None  # made while a file couldn't be read, or its show is gone: mixed again (or refused)
     made = _place(made_here, archive, title, show.show_id)
     if made is None:

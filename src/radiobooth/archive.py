@@ -3,8 +3,14 @@
 When the listener clicks Archive under a show on Radio Booth's page (or runs `booth shows archive`), the show
 is mixed into one MP3, as Make one file does (a chapter for each song and break), and kept in an Archive
 folder; then its playlist and breaks are removed, as Remove does. For Plex the Archive folder is inside the
-folder the breaks library watches, so the archived show stays in that library, one file under the DJ's name;
-for a music folder it's in the shows folder. Only ever when asked: nothing is archived by itself.
+folder the breaks library watches, so the archived show stays in that library; for a music folder it's in the
+shows folder. Only ever when asked: nothing is archived by itself.
+
+An archived show is tagged as an album of its own, all on one shelf: album artist "Radio Booth" (every
+archived show together, whoever its DJ), the show's title as the album, its DJ as the track's artist, the day
+it was delivered here as its date (so the newest shows come first) and genre "Radio Booth Archive". Shows
+archived before that were tagged as a track of a "Radio Booth shows" album under their DJ: `relabel` tags
+them again, once, when Radio Booth starts.
 
 Everything stays on this computer and the listener's own music server: nothing is uploaded. The caller holds
 MIXING, like a copy or a one-file mix, so a show is never archived while it's being copied, mixed, sent to a
@@ -14,9 +20,12 @@ phone or removed.
 from __future__ import annotations
 
 import contextlib
+import re
 import shutil
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime
 from pathlib import Path
 
 from radiobooth import config
@@ -26,6 +35,9 @@ from radiobooth.targets import plex as plex_target
 
 ARCHIVE = playlist_target.ARCHIVE  # the folder archived shows go into
 KEPT = 1000  # show ids kept in the config's list of archived shows, newest last
+SHELF = "Radio Booth"  # every archived show's album artist, so they're all in one place
+GENRE = "Radio Booth Archive"
+LABELLED = 1  # the config's `archive_labels` once every archived show has been tagged as above
 
 
 class ArchiveError(Exception):
@@ -55,9 +67,73 @@ def _archived(show_id: str) -> None:
         config.save(settings)
 
 
-def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playlist_target.OneFile | None:
-    """The show's one file made on Booth's page (Make one file), copied into the archive: no mixing again.
-    The copy stays where it is, the listener's to keep or delete."""
+def aired(show_id: str, folder: Path | None = None) -> str | None:
+    """The day (YYYY-MM-DD, this computer's own) the show was delivered here: from Radio Booth's play history,
+    else from the name of its breaks folder (`folder`, named for the day it was made). None when neither
+    says."""
+    from radiobooth import history
+
+    with contextlib.suppress(OSError, ValueError):
+        if at := history.delivered_at(show_id):
+            return history._utc(at).astimezone().date().isoformat()
+    if folder is not None and (day := re.match(r"(\d{4}-\d{2}-\d{2})-", folder.name)):
+        with contextlib.suppress(ValueError):
+            return datetime.strptime(day[1], "%Y-%m-%d").date().isoformat()
+    return None
+
+
+def label(path: Path, day: str | None) -> None:
+    """Tag a show's one file as an archived show (see above), keeping its chapters, cover and marks. Only on
+    a file not in place yet (a partial copy): a tag write cut short never damages an archived show."""
+    from mutagen.id3 import ID3, TALB, TCMP, TCON, TDOR, TDRC, TPE2, TRCK
+
+    tags = ID3(str(path))
+    title = str(tags["TIT2"]) if "TIT2" in tags else path.stem
+    tags.setall("TALB", [TALB(encoding=3, text=title)])
+    tags.setall("TPE2", [TPE2(encoding=3, text=SHELF)])
+    tags.setall("TCON", [TCON(encoding=3, text=GENRE)])
+    tags.setall("TCMP", [TCMP(encoding=3, text="0")])  # one DJ's show, never a various-artists album
+    tags.setall("TRCK", [TRCK(encoding=3, text="1/1")])
+    for old in ("TYER", "TDAT", "TIME", "TORY"):  # an earlier date, as ID3 2.3 keeps it
+        tags.delall(old)
+    if day:
+        # The whole day, which ID3 2.4 keeps (2.3 keeps only the year): Plex sorts albums by it.
+        tags.setall("TDRC", [TDRC(encoding=3, text=day)])
+        tags.setall("TDOR", [TDOR(encoding=3, text=day)])
+    tags.save(str(path), v2_version=4)
+
+
+def _relabelled(path: Path, show_id: str, folder: Path | None = None) -> None:
+    """Tag an archived show's file in place, if it isn't yet, by way of a copy that then takes its place."""
+    if labelled(path):
+        return
+    partial = path.with_name(f".{path.name}.partial")
+    try:
+        shutil.copyfile(path, partial)
+        label(partial, aired(show_id, folder))
+        partial.replace(path)
+    finally:
+        partial.unlink(missing_ok=True)
+
+
+def labelled(path: Path) -> bool:
+    """Whether an archived show's file is tagged as `label` tags it."""
+    from mutagen import MutagenError
+    from mutagen.id3 import ID3
+
+    try:
+        tags = ID3(str(path))
+    except (OSError, MutagenError, ValueError):
+        return False
+    return str(tags.get("TPE2", "")) == SHELF and str(tags.get("TCON", "")) == GENRE
+
+
+def _place(
+    made: Path | None, archive: Path, title: str, show_id: str, day: str | None
+) -> playlist_target.OneFile | None:
+    """The show's one file (made on Booth's page with Make one file, or mixed to archive it) copied into the
+    archive and tagged as an archived show. A one file made on the page stays where it is, the listener's to
+    keep or delete."""
     if made is None:
         return None
     archive.mkdir(parents=True, exist_ok=True)
@@ -65,6 +141,7 @@ def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playli
     partial = out.with_name(f".{out.name}.partial")
     try:
         shutil.copyfile(made, partial)
+        label(partial, day)
         partial.replace(out)
     except BaseException:  # never a half copy left in the archive (for Plex, in the breaks library)
         partial.unlink(missing_ok=True)
@@ -155,12 +232,14 @@ def archive_plex(
             raise ArchiveError("That show's playlist isn't in Plex any more, so there's nothing to archive.")
         # An archive that stopped after its file was made and its playlist deleted (its breaks couldn't be
         # deleted, say): finish it.
+        _relabelled(done, show.show_id, folder)  # made by an earlier version, maybe
         _remove(client, dest_root, library, found)
         return playlist_target.OneFile(done, _seconds(done), 0)
     earlier = playlist_target.made_file(copies, show.show_id)
     if earlier is not None and not _whole(earlier, [s.label for s in plex_target.songs(found)]):
         earlier = None  # made while a song was missing, or before the playlist changed: mixed again
-    made = _place(earlier, archive, found.title, show.show_id)
+    day = aired(show.show_id, folder)
+    made = _place(earlier, archive, found.title, show.show_id, day)
     if made is None:
         # A DJ break is only ever in its show's breaks folder: one gone never comes back, so trying again
         # wouldn't help (a song Plex didn't send, below, might).
@@ -181,7 +260,7 @@ def archive_plex(
                     f"{mixed.missing} of its songs and breaks couldn't be fetched from Plex or read, so it"
                     " stays a playlist. Try again."
                 )
-            made = _place(mixed.path, archive, found.title, show.show_id)
+            made = _place(mixed.path, archive, found.title, show.show_id, day)
         finally:
             shutil.rmtree(work, ignore_errors=True)
     _remove(client, dest_root, library, found)  # its refresh picks up the archived file
@@ -201,38 +280,116 @@ def archive_folder(
         if playlist_target.marked_missing(done):
             raise ArchiveError("That show isn't in your shows folder any more.")
         # An archive that stopped after its file was made and its playlist removed: finish it.
+        _relabelled(done, show.show_id)  # made by an earlier version, maybe
         _archived(show.show_id)
         return playlist_target.OneFile(done, _seconds(done), 0)
+    folder = None  # the show's breaks folder, named for the day it was made
     if here is not None:
         # A DJ break is only ever in its show: one gone is never left out, as a song gone from the music
         # folder is, since the show is deleted after.
         breaks = (root / playlist_target.BREAKS).resolve()
-        entries = playlist_target._entries(here.playlist)
-        if lost := sum(1 for _, p in entries if p.parent.parent.resolve() == breaks and not p.is_file()):
+        ours = [p for _, p in playlist_target._entries(here.playlist) if p.parent.parent.resolve() == breaks]
+        if lost := sum(1 for p in ours if not p.is_file()):
             raise ArchiveError(
                 f"{lost} of its DJ breaks {'isn' if lost == 1 else 'aren'}'t in your shows folder, so it"
                 " stays a playlist."
             )
+        folder = ours[0].parent if ours else None
     title = here.title if here else show.title
     made_here = playlist_target.made_file(root / playlist_target.COPIES, show.show_id)
     if made_here is not None and (here is None or not _whole(made_here, _titles(here.playlist))):
         made_here = None  # made while a file couldn't be read, or its show is gone: mixed again (or refused)
-    made = _place(made_here, archive, title, show.show_id)
+    day = aired(show.show_id, folder)
+    made = _place(made_here, archive, title, show.show_id, day)
     if made is None:
+        # Mixed beside the archive, then tagged and moved in, as a one file made on the page is.
+        work = root / ".archiving"
+        shutil.rmtree(work, ignore_errors=True)  # left by an archive Booth was closed during
         try:
-            made = playlist_target.one_file(root, show.show_id, progress, into=archive)
-        except playlist_target.PlaylistError as e:
-            raise ArchiveError(str(e)) from None
-        if skipped := playlist_target.missing_marked(made.path):
-            # A file that couldn't be read this time (a share dropping, say): never archived without it.
-            made.path.unlink(missing_ok=True)
-            made.path.with_suffix(".cue").unlink(missing_ok=True)
-            raise ArchiveError(
-                f"{skipped} of its songs and breaks couldn't be read, so it stays a playlist. Try again."
-            )
+            try:
+                mixed = playlist_target.one_file(root, show.show_id, progress, into=work)
+            except playlist_target.PlaylistError as e:
+                raise ArchiveError(str(e)) from None
+            if skipped := playlist_target.missing_marked(mixed.path):
+                # A file that couldn't be read this time (a share dropping, say): never archived without it.
+                raise ArchiveError(
+                    f"{skipped} of its songs and breaks couldn't be read, so it stays a playlist. Try again."
+                )
+            made = _place(mixed.path, archive, title, show.show_id, day)
+            made.missing = mixed.missing
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
     playlist_target.remove(root, show.show_id, copies=False)
     _archived(show.show_id)
     return made
+
+
+_relabelling = threading.Lock()  # one relabel at a time in this process
+
+
+def relabel(settings: dict, log: Callable[[str], None]) -> int:
+    """Tag the shows archived before archived shows were all put on one shelf (see above) as `label` tags
+    them, then have Plex read them again: once, after which the config notes it's done. Each file is tagged
+    as a copy that then takes its place, so one cut short never damages an archived show. How many were
+    tagged. Holds MIXING, so no show is archived meanwhile."""
+    if settings.get("archive_labels") == LABELLED or not _relabelling.acquire(blocking=False):
+        return 0
+    try:
+        return _relabel(settings, log)
+    finally:
+        _relabelling.release()
+
+
+def _relabel(settings: dict, log: Callable[[str], None]) -> int:
+    from radiobooth import engine
+
+    if engine.folder_mode(settings):
+        found, missing = engine.folder_settings(settings)
+        archive = None if missing else Path(found["shows"]).expanduser() / ARCHIVE
+        plex = None
+    else:
+        found, missing = engine.delivery_settings(settings)
+        archive = None if missing else Path(found["dest"]).expanduser() / ARCHIVE
+        plex = None if missing else (PlexClient(found["url"], found["token"]), found["library"])
+    if archive is None or not archive.is_dir():
+        return 0  # nothing archived here (yet): every show archived from now on is tagged as it's archived
+    done = failed = 0
+    with playlist_target.MIXING:
+        try:
+            files = sorted(p for p in archive.glob("*.mp3") if not p.name.startswith(".") and p.is_file())
+        except OSError:
+            return 0
+        for path in files:
+            show_id = playlist_target.file_show(path)
+            if show_id is None or labelled(path):
+                continue
+            try:
+                _relabelled(path, show_id)
+                done += 1
+            except Exception as e:  # noqa: BLE001 - this one stays as it was, and is tried again next start
+                failed += 1
+                log(f"Couldn't tag the archived show {path.name!r} for the Radio Booth shelf ({e}).")
+    if done:
+        log(
+            f"Tagged {done} archived {'show' if done == 1 else 'shows'} to sit together under Radio Booth,"
+            " newest first."
+        )
+    if done and plex is not None:
+        client, library = plex
+        try:  # so Plex reads the new tags
+            client.get(f"/library/sections/{plex_target.section_named(client, library)['key']}/refresh")
+        except PlexError as e:
+            log(f"Plex didn't scan the archived shows again ({e}): they move to the shelf at its next scan.")
+    if not failed:
+        with contextlib.suppress(OSError, ValueError):
+            config.update({"archive_labels": LABELLED})
+    return done
+
+
+def relabel_soon(settings: dict, log: Callable[[str], None]) -> None:
+    """`relabel` in the background, when it may have something to do."""
+    if settings.get("archive_labels") != LABELLED and not _relabelling.locked():
+        threading.Thread(target=relabel, args=(settings, log), name="booth-relabel", daemon=True).start()
 
 
 def where(settings: dict) -> Callable[..., playlist_target.OneFile] | None:

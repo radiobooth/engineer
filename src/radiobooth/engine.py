@@ -352,6 +352,10 @@ def desks(
     """What `run_desks` checks in for: this computer's own Booth account first, then each other person
     sharing it (and the list of those people, in the same order), less those in `skip` (already known to be
     forgotten by their Booth account)."""
+    from radiobooth import archive
+
+    # Shows archived by an earlier version, tagged for the one shelf all archived shows share now (once).
+    archive.relabel_soon(settings, log)
     people = [p for p in config.people(settings) if p["id"] not in skip]
     server = settings["server"]
     delivers_to = "playlist" if folder_mode(settings) else "plex"

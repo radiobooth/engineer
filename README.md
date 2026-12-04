@@ -162,8 +162,9 @@ or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows, a
 To keep your playlists short without losing a show, click **Archive** under it (or run
 `booth shows archive N`). The show becomes one MP3, made like **Make one file**, in an `Archive` folder, and
 then its playlist and breaks are removed. With Plex the `Archive` folder is in the breaks library's folder,
-so archived shows stay in that library, one file each under the DJ's name; with a music folder it's in your
-shows folder. It happens on your computer and your own music server, and only when you ask.
+so archived shows stay in that library, all together under the artist **Radio Booth**: each show is an album
+of its own, named for the show and dated the day it arrived, newest first, with its DJ as the artist of its one
+track and the genre "Radio Booth Archive". With a music folder the `Archive` folder is in your shows folder. It happens on your computer and your own music server, and only when you ask.
 
 ### Sharing with someone at home
 

@@ -121,17 +121,25 @@ def _save(tracks: dict, person: str | None) -> Path:
     return p
 
 
-def delivered_at(show_id: str) -> str | None:
-    """When a show was delivered to this computer (UTC, as `stamp` writes it), from anyone's history here:
-    None when no history has it (deleted, or its tracks since in more shows than are kept per track)."""
-    found = []
+def delivered() -> dict[str, str]:
+    """show id -> when it was first delivered to this computer (UTC, as `stamp` writes it), from everyone's
+    history here. A show isn't in it when no history has it (deleted, or each of its tracks since in more
+    shows than are kept per track)."""
+    found: dict[str, str] = {}
     for p in sorted(config.path().parent.glob("history*.json")):
-        person = p.stem.removeprefix("history-") if p.stem != "history" else None
-        if person is not None and not p.stem.startswith("history-"):
+        if p.stem == "history":
+            person = None
+        elif p.stem.startswith("history-"):
+            person = p.stem.removeprefix("history-")
+        else:
             continue
         for entry in load(person).values():
-            found += [s["at"] for s in entry["shows"] if s.get("show") == show_id]
-    return min(found, key=_utc) if found else None
+            for s in entry["shows"]:
+                if isinstance(show := s.get("show"), str) and (
+                    show not in found or _utc(s["at"]) < _utc(found[show])
+                ):
+                    found[show] = s["at"]
+    return found
 
 
 def _utc(at: str) -> datetime:

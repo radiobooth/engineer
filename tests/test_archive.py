@@ -231,7 +231,7 @@ def test_the_day_a_show_was_delivered_here_comes_from_the_play_history():
     history.record(["t1"], first, show=SHOW, title=TITLE)
     history.record(["t1"], datetime(2026, 12, 20, tzinfo=UTC), show="show_later")
     history.record(["t2"], other, person="p1", show="show_other")
-    assert history.delivered_at(SHOW) == "2026-12-04T03:00:00Z"
+    assert history.delivered()[SHOW] == "2026-12-04T03:00:00Z"
     # This computer's own day (the evening of the 3rd in Minnesota is already the 4th in UTC).
     assert archive.aired(SHOW) == first.astimezone().date().isoformat()
     assert archive.aired("show_other") == other.astimezone().date().isoformat()  # another person's history
@@ -250,7 +250,7 @@ def test_two_archived_shows_called_the_same_are_two_albums(plex_show):
     render._tag(earlier, title=TITLE, artist="Quade", show_id="show_earlier", cover=None, chapters=[])
     made = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
     assert made.path.name == f"{TITLE} (2).mp3"
-    assert str(ID3(str(made.path))["TALB"]) == f"{TITLE} (2026-11-03)"
+    assert str(ID3(str(made.path))["TALB"]) == f"{TITLE} (2)"
     assert str(ID3(str(made.path))["TIT2"]) == TITLE
 
 
@@ -264,11 +264,13 @@ def test_an_archive_finished_later_isnt_stopped_by_its_tags(plex_show, monkeypat
 
     monkeypatch.setattr(archive, "label", busy)
     archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
-    assert not (dest / FOLDER).exists() and config.load()["archive_labels"] == 0  # tagged at the next start
+    assert not (dest / FOLDER).exists() and config.load()["archive_labels"] == ""  # tagged at the next start
     assert list((dest / archive.ARCHIVE).glob(".*")) == []
 
 
 def test_shows_archived_before_are_tagged_again_once(tmp_path):
+    from datetime import date
+
     from mutagen.id3 import ID3
 
     from radiobooth import render
@@ -288,17 +290,22 @@ def test_shows_archived_before_are_tagged_again_once(tmp_path):
     )
     other = tone(archived / "Mine.mp3", "libmp3lame", 3, 330, 0.3)  # not a show: left alone
     before = other.read_bytes()
+    archived_day = date.fromtimestamp(old.stat().st_mtime).isoformat()
     settings = {"music_source": "folder", "music_folder": str(tmp_path), "shows_folder": str(shows)}
     said = []
     assert archive.relabel(settings, said.append) == 1
     tags = ID3(str(old))
     assert str(tags["TPE2"]) == "Radio Booth" and str(tags["TALB"]) == "Night drive"
     assert str(tags["TPE1"]) == "Quade" and str(tags["TCON"]) == "Radio Booth Archive"
+    # No play history of it here: the day it was archived, the nearest day Radio Booth knows.
+    assert str(tags["TDRC"]) == archived_day
     assert playlist.file_show(old) == "show_abc" and _chapters(old) == [("One", 0)]
     assert tags.getall("APIC")[0].data == b"\x89PNG cover"
     assert other.read_bytes() == before and said and "Tagged 1 archived show" in said[0]
-    assert config.load()["archive_labels"] == archive.LABELLED
-    assert archive.relabel(config.load() | settings, said.append) == 0  # once
+    assert config.load()["archive_labels"] == str(archived)
+    assert archive.relabel(config.load() | settings, said.append) == 0  # once for this archive
+    archive.relabel_soon(config.load() | settings, said.append)
+    assert not archive._relabelling.locked()  # nothing started
     assert sorted(p.name for p in archived.iterdir()) == ["Mine.mp3", "Night drive.mp3"]
 
 

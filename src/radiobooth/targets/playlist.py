@@ -483,9 +483,9 @@ def drop_copies(copies: Path, show_id: str) -> None:
             d.with_suffix(".cue").unlink(missing_ok=True)
 
 
-def remove(out_root: Path, show_id: str) -> bool:
-    """Delete a show's playlist, its breaks and any copy of it (never the user's music). False when there's
-    no such show."""
+def remove(out_root: Path, show_id: str, copies: bool = True) -> bool:
+    """Delete a show's playlist, its breaks and (`copies`) any copy of it (never the user's music). False when
+    there's no such show."""
     root = out_root.resolve()
     gone = False
     for s in shows(root):
@@ -500,6 +500,6 @@ def remove(out_root: Path, show_id: str) -> bool:
                 break
         s.playlist.unlink(missing_ok=True)
         gone = True
-    if gone:
+    if gone and copies:
         drop_copies(root / COPIES, show_id)
     return gone

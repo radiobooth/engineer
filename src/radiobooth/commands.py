@@ -175,10 +175,14 @@ def describe(show: dict, folder: bool) -> str:
     text = (here and FOLDER_STATUS.get(status)) or SHOW_STATUS.get(status) or str(status)
     if show.get("waiting_for_earlier"):
         text = "Up next, after your earlier show"
-    if not show.get("for_computer") and status == "delivered" and show.get("on_disk") is False:
+    if not show.get("for_computer") and status == "delivered" and show.get("archived"):
+        text = "Archived as one file, in the Archive folder"
+    elif not show.get("for_computer") and status == "delivered" and show.get("on_disk") is False:
         text = "Removed from your shows folder" if here else "Removed from Plex"
     elif status == "delivered" and show.get("playlist"):
         text += f": {show['playlist']}"
+        if show.get("kept"):
+            text += " (kept)"
     if status == "failed" and show.get("error"):
         text += f". {show['error']}"
     if show.get("for_computer"):
@@ -240,9 +244,15 @@ def shows(args: argparse.Namespace) -> int:
         who, whose = person_for(args.person)
         if action == "list":
             return list_shows(app, who, whose)
+        if action == "archive-after":
+            return archive_after(app, args.days)
         show = pick_show(app, who, args.show, sure=action == "remove" and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
+        if action == "keep":
+            return keep_show(app, show, not args.off)
+        if action == "archive":
+            return archive_show(app, show)
         return copy_show(app, show, "file" if action == "file" else "folder")
     except SetupError as e:
         return fail("shows", str(e))
@@ -264,8 +274,9 @@ def list_shows(app, who: str | None, whose: str) -> int:
         say(f"   {minutes}{ago(s.get('created_at'))} · {s.get('show_id')}")
     if any(can_act(s) for s in listed):
         say(
-            "\nTake one with you, or remove it when you're done: booth shows copy N, booth shows file N,"
-            " booth shows remove N"
+            "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
+            " file N, booth shows archive N, booth shows remove N. To keep one as a playlist when old shows"
+            " are archived: booth shows keep N"
         )
     return 0
 
@@ -292,6 +303,72 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
             return 1
     app.remove_show(show["show_id"], str(show.get("title") or "")[:200])
     say(f"Removed {name!r} from {where}.")
+    return 0
+
+
+def archive_after(app, days: str) -> int:
+    said = days.strip().lower()
+    if said in ("never", "off", "no", "0"):
+        app.archive_after(None)
+        say("Shows stay in your playlists until you archive or remove them.")
+        return 0
+    if not said.isdigit():
+        return fail("shows", f"{days!r} isn't a number of days, or never.")
+    app.archive_after(int(said))
+    where = "your shows folder" if engine.folder_mode(config.load()) else "your Radio Booth library in Plex"
+    say(
+        f"Shows older than {int(said)} days become one MP3 each, in the Archive folder of {where}, and leave"
+        " your playlists. Shows you keep (booth shows keep N) stay. Radio Booth does this while it runs."
+    )
+    return 0
+
+
+def keep_show(app, show: dict, on: bool) -> int:
+    name = show.get("playlist") or show.get("title") or show["show_id"]
+    app.keep_show(show["show_id"], on)
+    if on:
+        say(f"Keeping {name!r} in your playlists: Radio Booth won't archive it by itself.")
+    else:
+        say(f"{name!r} is archived with the others when it's old enough.")
+    return 0
+
+
+def archive_show(app, show: dict) -> int:
+    run = app.copy_job(show["show_id"], "archive", str(show.get("title") or "")[:200])
+    tty = sys.stdout.isatty()
+
+    def progress(done: int, total: int) -> None:
+        if tty and total:
+            print(f"\rArchiving the show: {100 * done // total}%", end="", flush=True)
+
+    from radiobooth import archive
+    from radiobooth.sources.plex import PlexError
+    from radiobooth.targets import playlist as playlist_target
+
+    if not playlist_target.MIXING.acquire(blocking=False):
+        return fail(
+            "shows",
+            "Radio Booth is copying, archiving or making a show into a file right now. Try again when that's"
+            " done.",
+        )
+    say("Archiving the show: making it into one file, then taking it out of your playlists...")
+    try:
+        made = run(progress)
+    except KeyboardInterrupt:
+        said = "stopped; the show is still a playlist."
+    except (playlist_target.PlaylistError, PlexError, archive.ArchiveError) as e:
+        said = str(e)
+    except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback
+        said = f"couldn't archive that show ({getattr(e, 'strerror', None) or e})."
+    else:
+        said = ""
+    finally:
+        playlist_target.MIXING.release()
+        if tty:
+            print()
+    if said:
+        return fail("shows", said)
+    say(f"Archived as {made.path} ({round(made.seconds / 60)} min). Its playlist and breaks are gone.")
     return 0
 
 

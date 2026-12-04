@@ -17,7 +17,7 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
-from radiobooth import config, history, plexshare
+from radiobooth import archive, config, history, plexshare
 from radiobooth.link import Link, LinkError, Station
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
@@ -472,6 +472,7 @@ class Engine:
         self._reading: str | None = None  # the folder scan_music is reading in the background
         self._read_again = False  # the folder changed during that read: read the new one after it
         self.report: dict | None = None  # the music folder's last tag report, for Booth's page
+        self.archiver = archive.Archiver(self.log, self._mark)  # old shows, once archiving is on
 
     # What the page reads
 
@@ -514,6 +515,7 @@ class Engine:
                 target=self._loop, args=(self._stop, previous), name="booth-engine", daemon=True
             )
             self._thread.start()
+        self.archiver.start()
 
     def stop(self, wait: float | None = 5) -> None:
         """Stop; waits up to `wait` seconds (None: as long as it takes) for a show in hand to be finished."""
@@ -609,6 +611,7 @@ class Engine:
 
     def _delivered(self, title: str) -> None:
         self.last_show = {"at": time.time(), "playlist": title}
+        self.archiver.poke()
         if self.state == NEEDS_PLEX:  # signed in again since
             self.state = ON_AIR
 

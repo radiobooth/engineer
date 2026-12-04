@@ -43,8 +43,8 @@ COMMANDS["status"] = (
     "Say how Radio Booth is set up here: your music, where shows go, your account, who else it serves."
 )
 COMMANDS["shows"] = (
-    "List your latest shows; copy one to a folder, make it into one MP3, or remove it (as on Radio Booth's"
-    " page)."
+    "List your latest shows; copy one to a folder, make it into one MP3, archive it or remove it, and archive"
+    " old shows by themselves (as on Radio Booth's page)."
 )
 COMMANDS["people"] = (
     "Make shows for other people with their own Radio Booth account too, from the same music (Add another"
@@ -134,6 +134,11 @@ def build_parser() -> argparse.ArgumentParser:
             for act, text in (
                 ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
                 ("file", "mix a show into one MP3, with a chapter for each song and break"),
+                (
+                    "archive",
+                    "make a show into one MP3 in the Archive folder, then take it out of your playlists",
+                ),
+                ("keep", "keep a show in your playlists when old shows are archived"),
                 ("remove", "delete a show's playlist and breaks (never your music)"),
             ):
                 a = acts.add_parser(act, help=text, description=text)
@@ -148,6 +153,13 @@ def build_parser() -> argparse.ArgumentParser:
                 )
                 if act == "remove":
                     a.add_argument("-y", "--yes", action="store_true", help="don't ask first")
+                if act == "keep":
+                    a.add_argument(
+                        "--off", action="store_true", help="stop keeping it: archive it when it's old"
+                    )
+            text = "archive shows by themselves once they're this old (as on Radio Booth's page)"
+            a = acts.add_parser("archive-after", help=text, description=text)
+            a.add_argument("days", help="a number of days, or never")
         if name == "people":
             acts = p.add_subparsers(dest="action", metavar="ACTION")
             acts.add_parser("list", help="who Radio Booth here makes shows for (the default)")
@@ -391,7 +403,7 @@ def pair(args: argparse.Namespace) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    from radiobooth import config, engine
+    from radiobooth import archive, config, engine
     from radiobooth.link import Link, LinkError, wait_sending
     from radiobooth.link import run_all as run_desks
 
@@ -428,8 +440,10 @@ def run(args: argparse.Namespace) -> int:
     if absent:
         settings = folders_there(settings, log)
     scanner = engine.Engine()
+    archiver = archive.Archiver(log)  # old shows, once archiving is on (a setting on Radio Booth's page)
     if not args.once:
         scanner.scan_music()
+        archiver.start()
 
     try:
         while True:
@@ -442,6 +456,7 @@ def run(args: argparse.Namespace) -> int:
                 music=args.library,
                 on_scan=scanner._scanned,
                 reading=scanner.reading,
+                on_delivered=archiver.poke,
             )
             log(f"Connected to {settings['server']} as {settings.get('name', 'this machine')!r}.")
             if people:

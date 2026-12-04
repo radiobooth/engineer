@@ -287,11 +287,20 @@ class PlexShow:
     items: list[dict] = field(default_factory=list)  # the playlist's items, as Plex lists them
 
 
-def find_show(client, dest_root: Path, show_id: str, hint: str = "", folder: Path | None = None) -> PlexShow:
+def find_show(
+    client,
+    dest_root: Path,
+    show_id: str,
+    hint: str = "",
+    folder: Path | None = None,
+    *,
+    note_it: bool = True,
+) -> PlexShow:
     """A delivered show: its breaks folder and its playlist (found from the note beside the breaks, or for
     older shows by looking through the audio playlists for one that plays them; `hint` is its title, to
     look at likely playlists first). The playlist is None when it's been deleted in Plex. `folder`: its
-    breaks folder, if it's been found already."""
+    breaks folder, if it's been found already. `note_it`: write the note for an older show whose playlist
+    was found (off when `show_id` isn't its real id, only its folder's name)."""
     folder = folder or show_folder(dest_root, show_id, hint)
     if folder is None:
         raise PlexError("That show's breaks aren't in Radio Booth's breaks folder any more.")
@@ -318,7 +327,8 @@ def find_show(client, dest_root: Path, show_id: str, hint: str = "", folder: Pat
             if found and _holds(found, folder, breaks):
                 key, items = str(p["ratingKey"]), found
                 title = p.get("title") or hint
-                _note(folder, show_id, key, title)
+                if note_it:
+                    _note(folder, show_id, key, title)
                 note = {"title": title}
                 break
     title = note.get("title") or hint or folder.name
@@ -404,10 +414,16 @@ def copy_out(client, dest_root: Path, copies: Path, show_id: str, hint: str = ""
 def one_file(client, dest_root: Path, copies: Path, show_id: str, hint: str = "", progress=None):
     """Mix a Plex show into `copies/<title>.mp3`. Its songs are fetched from Plex into a folder beside it
     first (the mix reads each one twice), and deleted after."""
+    show, _items = _playlist_show(client, dest_root, show_id, hint)
+    return mix(client, show, copies, progress)
+
+
+def mix(client, show: PlexShow, copies: Path, progress=None):
+    """Mix a show `find_show` found (with its playlist) into `copies/<title>.mp3`: see one_file."""
     from radiobooth import render
     from radiobooth.targets import playlist
 
-    show, items = _playlist_show(client, dest_root, show_id, hint)
+    show_id, items = show.show_id, songs(show)
     fetch = [s for s in items if s.local is None]
     total = len(fetch) + 2 * len(items)
     copies.mkdir(parents=True, exist_ok=True)

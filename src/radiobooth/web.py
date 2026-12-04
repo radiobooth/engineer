@@ -33,7 +33,19 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from radiobooth import __version__, autostart, config, engine, history, onboard, page, plexshare, qr, update
+from radiobooth import (
+    __version__,
+    archive,
+    autostart,
+    config,
+    engine,
+    history,
+    onboard,
+    page,
+    plexshare,
+    qr,
+    update,
+)
 from radiobooth.link import Link, LinkError
 from radiobooth.link import sending as link_sending
 from radiobooth.onboard import SetupError
@@ -244,6 +256,7 @@ class App:
             },
             "restarting": self.restarting,
             "copy": self.copy,
+            "archive": {"days": archive.days(settings)},
         }
 
     def music(self, settings: dict) -> dict:
@@ -335,6 +348,21 @@ class App:
                 else "That show's breaks aren't in Radio Booth's breaks folder any more."
             )
 
+    def archive_after(self, days) -> None:
+        """Archive shows by themselves once they're `days` old, or (None) never."""
+        if days is not None and (
+            not isinstance(days, int) or isinstance(days, bool) or not 1 <= days <= archive.LONGEST
+        ):
+            raise SetupError(f"Pick a number of days from 1 to {archive.LONGEST}, or never.")
+        config.update({"archive_days": days})
+        self.engine.archiver.poke()
+
+    def keep_show(self, show_id: str, on: bool = True) -> None:
+        """Keep a show as a playlist: archiving by itself leaves it alone (or, `on` False, no longer)."""
+        if not SHOW_ID.fullmatch(show_id):
+            raise SetupError("Radio Booth can't keep that show here.")
+        archive.keep(show_id, on)
+
     def copy_job(self, show_id: str, kind: str = "folder", title: str = "") -> Callable:
         """What copies a show whole into a folder of its own (songs and breaks as numbered files, ready to
         drag onto a phone, a USB stick or a car's drive) or, `kind` "file", mixes it into one MP3 with
@@ -344,9 +372,14 @@ class App:
         if (
             (not engine.folder_mode(settings) and plex is None)
             or not SHOW_ID.fullmatch(show_id)
-            or kind not in ("folder", "file")
+            or kind not in ("folder", "file", "archive")
         ):
             raise SetupError("Radio Booth can't copy that show here.")
+        if kind == "archive":  # into the Archive folder beside the breaks (or in the shows folder)
+            found = archive.where(settings)
+            if found is None:
+                raise SetupError("Radio Booth can't archive that show here.")
+            return functools.partial(found[1], archive.Old(show_id, title, 0.0))
         target = plex_target if plex else playlist_target
         make = target.one_file if kind == "file" else target.copy_out
         if plex:
@@ -400,14 +433,22 @@ class App:
 
         try:
             made = run(progress)
+            if kind == "archive":  # nothing to open: it's in Plex, or beside the shows
+                return {
+                    "file": str(made.path),
+                    "minutes": round(made.seconds / 60),
+                    "missing": made.missing,
+                }, None
             if kind == "file":
                 folder, done = made.path.parent, {"file": str(made.path), "minutes": round(made.seconds / 60)}
             else:
                 folder, done = made.folder, {}
-        except (playlist_target.PlaylistError, PlexError) as e:
+        except (playlist_target.PlaylistError, PlexError, archive.ArchiveError) as e:
             return {"error": str(e)}, None
         except Exception as e:  # noqa: BLE001  # a show that can't be copied must never stop the app
-            what = "make that show into one file" if kind == "file" else "copy that show"
+            what = {"file": "make that show into one file", "archive": "archive that show"}.get(
+                kind, "copy that show"
+            )
             return {"error": f"Couldn't {what} ({getattr(e, 'strerror', None) or e})."}, None
         return done | {"folder": str(folder), "missing": made.missing}, folder
 
@@ -470,10 +511,17 @@ class App:
                         config.update({"account_name": name})
         shows = listed.get("shows")
         shows = [s for s in shows[:6] if isinstance(s, dict)] if isinstance(shows, list) else []
+        archived, kept = archive.listed(settings, "archived_shows"), archive.listed(settings, "kept_shows")
+        for s in shows:
+            if s.get("show_id") in kept:
+                s["kept"] = True
         if engine.folder_mode(settings):  # which shows are still in the shows folder, to remove
             folder = engine.folder_settings(settings)[0]["shows"]
             here = {s.show_id for s in playlist_target.shows(Path(folder).expanduser())} if folder else set()
-            shows = [s | {"on_disk": s.get("show_id") in here} for s in shows]
+            for s in shows:
+                s["on_disk"] = s.get("show_id") in here
+                if not s["on_disk"] and s.get("show_id") in archived:
+                    s["archived"] = True
         elif (
             plex := self._plex_shows(settings)
         ) is not None:  # which shows' breaks are still here, to copy or remove
@@ -486,6 +534,8 @@ class App:
             for s in shows:
                 if s.get("show_id") in here:
                     s["on_disk"] = True
+                elif s.get("show_id") in archived:
+                    s["on_disk"], s["archived"] = False, True
                 elif s.get("show_id") in self._removed | set(settings.get("plex_removed") or []):
                     # (the saved list too: `booth shows remove` in another window adds to it)
                     s["on_disk"] = False
@@ -697,6 +747,10 @@ class App:
             return {"said": said}
         elif action == "auto_update":
             config.update({"auto_update": bool(body.get("on"))})
+        elif action == "archive_days":
+            self.archive_after(body.get("days"))
+        elif action == "keep_show":
+            self.keep_show(str(body.get("show_id", "")), bool(body.get("on", True)))
         elif action == "check_update":
             self.updater.check_now()
         elif action == "install_update":

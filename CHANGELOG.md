@@ -4,6 +4,16 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.13
+
+- **Archive old shows instead of deleting them.** Pick **Archive old shows** in the settings on Radio Booth's
+  page, and shows older than that (2 weeks to a year) leave your playlists but aren't lost: each becomes one
+  MP3, like **Make one file** makes, with a chapter for each song and break, in an Archive folder. With Plex
+  they stay in your Radio Booth library, under the DJ's name. **Keep** under a show leaves it a playlist, and
+  **Archive** archives one right away. It's off until you pick it, and it all happens on your computer and
+  your own music server. In a terminal: `booth shows archive-after 60`, `booth shows keep N`,
+  `booth shows archive N`.
+
 ## 0.5.12
 
 - **Everything on Radio Booth's page now works from the `booth` command too**, for a NAS, a server or a

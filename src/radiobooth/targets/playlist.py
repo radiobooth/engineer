@@ -79,9 +79,10 @@ class Mixing:
 
 MIXING = Mixing()
 FILE_MARK = "BOOTH-SHOW"  # the ID3 TXXX tag a one-file show keeps its show id in
-# The ID3 TXXX tag on a one-file show made without some of its files (or with one cut short): never the whole
-# show, so never archived as it.
+# The ID3 TXXX tag a one-file show keeps the number of its files that couldn't be read (or were cut short) in,
+# 0 for the whole show. One with more, or without it (made by an earlier version), is never archived as it.
 MISSING_MARK = "BOOTH-MISSING"
+ARCHIVE = "Archive"  # where archived shows go (see archive.py): Remove deletes a show's file there too
 # Names Windows keeps for devices, with or without an extension.
 _RESERVED = {"con", "prn", "aux", "nul", *(f"{d}{i}" for d in ("com", "lpt") for i in range(1, 10))}
 
@@ -469,32 +470,25 @@ def render_into(
     render.write_cue(
         made.path, title=tags["title"], artist=tags["artist"], show_id=show_id, chapters=made.chapters
     )
-    if made.skipped:  # a file cut short keeps its chapter: say so, so it's never taken for the whole show
-        _mark_missing(made.path, len(made.skipped))
     return OneFile(made.path, made.seconds, len(made.skipped))
 
 
-def _mark_missing(path: Path, count: int) -> None:
-    from mutagen import MutagenError
-    from mutagen.id3 import ID3, TXXX
-
-    try:
-        tags = ID3(str(path))
-        tags.add(TXXX(encoding=3, desc=MISSING_MARK, text=str(count)))
-        tags.save(str(path), v2_version=3)
-    except (OSError, MutagenError, ValueError):
-        pass
-
-
-def marked_missing(path: Path) -> bool:
-    """Whether a one-file show was made without some of its files (or with one cut short)."""
+def missing_marked(path: Path) -> int | None:
+    """How many of a one-file show's files couldn't be read or were cut short, as the render tagged it (0:
+    none). None when it has no such tag: made before Radio Booth tagged it, or it can't be read."""
     from mutagen import MutagenError
     from mutagen.id3 import ID3
 
     try:
-        return bool(ID3(str(path)).getall(f"TXXX:{MISSING_MARK}"))
+        marks = ID3(str(path)).getall(f"TXXX:{MISSING_MARK}")
+        return int(str(marks[0].text[0])) if marks and marks[0].text else None
     except (OSError, MutagenError, ValueError):
-        return False
+        return None
+
+
+def marked_missing(path: Path) -> bool:
+    """Whether a one-file show was made without some of its files (or with one cut short)."""
+    return bool(missing_marked(path))
 
 
 def drop_copies(copies: Path, show_id: str) -> None:
@@ -512,8 +506,8 @@ def drop_copies(copies: Path, show_id: str) -> None:
 
 
 def remove(out_root: Path, show_id: str, copies: bool = True) -> bool:
-    """Delete a show's playlist, its breaks and (`copies`) any copy of it (never the user's music). False when
-    there's no such show."""
+    """Delete a show's playlist, its breaks and (`copies`) any copy of it, in Copies/ or Archive/ (never the
+    user's music). False when there's no such show."""
     root = out_root.resolve()
     gone = False
     for s in shows(root):
@@ -530,4 +524,5 @@ def remove(out_root: Path, show_id: str, copies: bool = True) -> bool:
         gone = True
     if gone and copies:
         drop_copies(root / COPIES, show_id)
+        drop_copies(root / ARCHIVE, show_id)  # left by an archive that failed after its file was made
     return gone

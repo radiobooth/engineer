@@ -105,10 +105,15 @@ def test_shows_are_listed_copied_made_into_one_file_and_removed(home, monkeypatc
 
 
 def test_shows_are_archived_from_the_command(home, monkeypatch, capsys):
+    from test_render import tone
+
     from radiobooth import archive
     from radiobooth.targets import playlist
 
     music, shows = folder_booth(home)
+    tone(music / "a" / "1.flac", "flac", 3, 440, 0.3)  # audio every file of it, so it's archived whole
+    for n, f in enumerate(sorted((shows / "breaks").rglob("*.mp3"))):
+        tone(f, "libmp3lame", 2, 220 + 110 * n, 0.3, rate=24000)
     monkeypatch.setattr(
         web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": SHOWS}
     )

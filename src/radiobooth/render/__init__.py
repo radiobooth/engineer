@@ -21,6 +21,7 @@ from mutagen import MutagenError
 from mutagen.id3 import APIC, CHAP, CTOC, ID3, TALB, TIT2, TPE1, TXXX, CTOCFlags
 
 from radiobooth.targets.playlist import FILE_MARK as MARK
+from radiobooth.targets.playlist import MISSING_MARK
 
 RATE = 44100
 LAYOUT = "stereo"
@@ -347,7 +348,15 @@ def render(
             flush()
             container.mux(stream.encode(None))
         chapters = _chapters(kept, lengths, how)
-        _tag(partial, title=title, artist=artist, show_id=show_id, cover=cover, chapters=chapters)
+        _tag(
+            partial,
+            title=title,
+            artist=artist,
+            show_id=show_id,
+            cover=cover,
+            chapters=chapters,
+            missing=len(skipped),
+        )
         os.replace(partial, out)
     except OSError:
         raise
@@ -387,12 +396,17 @@ def write_cue(
     return cue
 
 
-def _tag(path: Path, *, title: str, artist: str, show_id: str, cover: bytes | None, chapters) -> None:
+def _tag(
+    path: Path, *, title: str, artist: str, show_id: str, cover: bytes | None, chapters, missing: int = 0
+) -> None:
     tags = ID3()
     tags.add(TIT2(encoding=3, text=title))
     tags.add(TPE1(encoding=3, text=artist))
     tags.add(TALB(encoding=3, text="Radio Booth shows"))
     tags.add(TXXX(encoding=3, desc=MARK, text=show_id))
+    # How many items couldn't be read or were cut short, 0 for the whole show: tagged before the file is in
+    # place, so a file without it is one made before Radio Booth said (never taken for the whole show).
+    tags.add(TXXX(encoding=3, desc=MISSING_MARK, text=str(missing)))
     if cover:
         mime = "image/png" if cover.startswith(b"\x89PNG") else "image/jpeg"
         tags.add(APIC(encoding=3, mime=mime, type=3, desc="Cover", data=cover))

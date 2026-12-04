@@ -110,3 +110,47 @@ def test_an_archive_stopped_after_its_playlist_went_is_finished(plex_show):
     done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
     assert done.path == made.path and not (dest / FOLDER).exists()
     assert config.load()["archived_shows"] == [SHOW]
+
+
+def test_a_one_file_from_before_the_missing_count_is_mixed_again(plex_show):
+    from mutagen.id3 import ID3
+
+    plex, dest, copies = plex_show
+    made = target.one_file(plex, dest, copies, SHOW, TITLE)
+    tags = ID3(str(made.path))
+    tags.delall(f"TXXX:{playlist.MISSING_MARK}")  # as an earlier version made it: it can't say it's whole
+    tags.save(str(made.path), v2_version=3)
+    plex.files.clear()  # so mixing again fails: the earlier file was never taken for the whole show
+    with pytest.raises(playlist.PlaylistError, match="songs could be read"):
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert plex.deleted == [] and (dest / FOLDER).is_dir()
+
+
+def test_a_folder_show_missing_a_break_stays_a_playlist(tmp_path):
+    shows = tmp_path / "Booth shows"
+    breaks = shows / "breaks" / "Night drive"
+    breaks.mkdir(parents=True)
+    music = tmp_path / "Music"
+    music.mkdir()
+    tone(music / "one.flac", "flac", 5, 440, 0.3)
+    tone(breaks / "01.mp3", "libmp3lame", 3, 220, 0.3, rate=24000)
+    lines = ["#EXTM3U", "#PLAYLIST:Night drive", "#BOOTH-SHOW:show_abc", "breaks/Night drive/01.mp3"]
+    lines += ["../Music/one.flac", "breaks/Night drive/02.mp3"]  # 02 gone
+    (shows / "Night drive.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with pytest.raises(archive.ArchiveError, match="1 of its DJ breaks"):
+        archive.archive_folder(shows, archive.Old("show_abc", ""))
+    assert (shows / "Night drive.m3u8").exists() and (breaks / "01.mp3").exists()
+    assert not (shows / archive.ARCHIVE).exists()
+
+
+def test_removing_a_show_drops_a_file_a_failed_archive_left(tmp_path):
+    shows = tmp_path / "Booth shows"
+    breaks = shows / "breaks" / "Night drive"
+    breaks.mkdir(parents=True)
+    tone(breaks / "01.mp3", "libmp3lame", 3, 220, 0.3, rate=24000)
+    tone(tmp_path / "one.flac", "flac", 5, 440, 0.3)
+    lines = ["#EXTM3U", "#PLAYLIST:Night drive", "#BOOTH-SHOW:show_abc", "breaks/Night drive/01.mp3"]
+    lines.append("../one.flac")
+    (shows / "Night drive.m3u8").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    left = playlist.one_file(shows, "show_abc", into=shows / archive.ARCHIVE).path
+    assert playlist.remove(shows, "show_abc") and not left.exists()

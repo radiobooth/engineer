@@ -385,7 +385,8 @@ def copy_show(app, show: dict, kind: str) -> int:
     if not playlist_target.MIXING.acquire(blocking=False):
         return fail(
             "shows",
-            "Radio Booth is copying a show or making one into a file right now. Try again when that's done.",
+            "Radio Booth is copying, archiving or making a show into one file right now. Try again when"
+            " that's done.",
         )
     say("Making the show into one file..." if kind == "file" else "Copying the show...")
     try:

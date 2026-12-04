@@ -118,7 +118,8 @@ def test_render_mixes_a_show_with_chapters(tmp_path):
     ]
     assert [round(f.start_time / 1000, 1) for f in chapters] == [0.0, 8.0, 12.5, 15.5]
     assert chapters[-1].end_time == round(result.seconds * 1000)
-    assert mp3.tags.getall("TXXX")[0].text == ["show_abc"]
+    assert mp3.tags.getall("TXXX:BOOTH-SHOW")[0].text == ["show_abc"]
+    assert mp3.tags.getall("TXXX:BOOTH-MISSING")[0].text == ["1"]  # the bad file, tagged before it's placed
     assert str(mp3.tags["TIT2"]) == "Test show"
 
 

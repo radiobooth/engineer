@@ -309,15 +309,15 @@ class App:
             copying = self.copy
             if copying and not copying.get("finished") and copying.get("show_id") == show_id:
                 raise SetupError(
-                    "Radio Booth is copying that show or making it into one file. Wait for that to finish, "
-                    "then remove it."
+                    "Radio Booth is copying, archiving or making that show into one file. Wait for that to"
+                    " finish, then remove it."
                 )
             # And holding MIXING, so a file for a phone can't be made or sent from it meanwhile.
             if not playlist_target.MIXING.acquire(blocking=False):
                 what = (
                     "sending that show to a phone"
                     if link_sending(show_id)
-                    else "busy with a show (copying it, or making it into one file, maybe for a phone)"
+                    else "busy with a show (copying, archiving or making it into one file, maybe for a phone)"
                 )
                 raise SetupError(f"Radio Booth is {what}. Wait for that to finish, then remove it.")
             try:
@@ -327,6 +327,9 @@ class App:
                 elif not found.folder.exists():  # removed meanwhile, from another tab
                     gone = False
                 else:
+                    # A file an archive made before it failed would stay in the breaks library: gone before
+                    # the refresh that drops the breaks.
+                    playlist_target.drop_copies(dest / archive.ARCHIVE, show_id)
                     plex_target.remove_found(client, dest, library, found)
                     gone = True
                     playlist_target.drop_copies(copies, show_id)
@@ -358,7 +361,8 @@ class App:
             or not SHOW_ID.fullmatch(show_id)
             or kind not in ("folder", "file", "archive")
         ):
-            raise SetupError("Radio Booth can't copy that show here.")
+            what = "archive" if kind == "archive" else "copy"
+            raise SetupError(f"Radio Booth can't {what} that show here.")
         if kind == "archive":  # into the Archive folder beside the breaks (or in the shows folder)
             found = archive.where(settings)
             if found is None:
@@ -383,13 +387,13 @@ class App:
         with self._copy_lock:
             if self.copy and not self.copy.get("finished"):
                 raise SetupError(
-                    "Radio Booth is copying a show or making one into a file already. Wait for that one to"
-                    " finish."
+                    "Radio Booth is copying, archiving or making a show into one file already. Wait for that"
+                    " one to finish."
                 )
             if not playlist_target.MIXING.acquire(blocking=False):
                 raise SetupError(
-                    "Radio Booth is busy with a show (copying it, or making it into one file, maybe for a"
-                    " phone). Try again when that's done."
+                    "Radio Booth is busy with a show (copying, archiving or making it into one file, maybe"
+                    " for a phone). Try again when that's done."
                 )
             try:
                 self.copy = {"show_id": show_id, "kind": kind, "done": 0, "total": 0, "finished": False}

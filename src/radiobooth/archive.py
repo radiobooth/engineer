@@ -24,7 +24,7 @@ from radiobooth.sources.plex import PlexClient
 from radiobooth.targets import playlist as playlist_target
 from radiobooth.targets import plex as plex_target
 
-ARCHIVE = "Archive"  # the folder archived shows go into
+ARCHIVE = playlist_target.ARCHIVE  # the folder archived shows go into
 KEPT = 1000  # show ids kept in the config's list of archived shows, newest last
 
 
@@ -93,15 +93,18 @@ def _seconds(path: Path) -> float:
 
 def _whole(made: Path, items: int) -> bool:
     """Whether a one file made earlier has every item of the show in it, a chapter each, none of them cut
-    short: one made while Plex didn't send a song, or a file couldn't be read, is without it."""
+    short: one made while Plex didn't send a song, or a file couldn't be read, is without it. One without the
+    render's count of what it left out (made by an earlier version) can't say, so it's mixed again."""
     from mutagen import MutagenError
     from mutagen.id3 import ID3
 
+    if playlist_target.missing_marked(made) != 0:
+        return False
     try:
         tags = ID3(str(made))
     except (OSError, MutagenError, ValueError):
         return False
-    return len(tags.getall("CHAP")) == items and not tags.getall(f"TXXX:{playlist_target.MISSING_MARK}")
+    return len(tags.getall("CHAP")) == items
 
 
 def archive_plex(
@@ -161,6 +164,22 @@ def archive_folder(
     root = shows_root.resolve()
     archive = root / ARCHIVE
     here = next((s for s in playlist_target.shows(root) if s.show_id == show.show_id), None)
+    if here is None and (done := playlist_target.made_file(archive, show.show_id)) is not None:
+        if playlist_target.marked_missing(done):
+            raise ArchiveError("That show isn't in your shows folder any more.")
+        # An archive that stopped after its file was made and its playlist removed: finish it.
+        _archived(show.show_id)
+        return playlist_target.OneFile(done, _seconds(done), 0)
+    if here is not None:
+        # A DJ break is only ever in its show: one gone is never left out, as a song gone from the music
+        # folder is, since the show is deleted after.
+        breaks = (root / playlist_target.BREAKS).resolve()
+        entries = playlist_target._entries(here.playlist)
+        if lost := sum(1 for _, p in entries if p.parent.parent.resolve() == breaks and not p.is_file()):
+            raise ArchiveError(
+                f"{lost} of its DJ breaks {'isn' if lost == 1 else 'aren'}'t in your shows folder, so it"
+                " stays a playlist."
+            )
     title = here.title if here else show.title
     made_here = playlist_target.made_file(root / playlist_target.COPIES, show.show_id)
     if made_here is not None and (
@@ -173,6 +192,13 @@ def archive_folder(
             made = playlist_target.one_file(root, show.show_id, progress, into=archive)
         except playlist_target.PlaylistError as e:
             raise ArchiveError(str(e)) from None
+        if skipped := playlist_target.missing_marked(made.path):
+            # A file that couldn't be read this time (a share dropping, say): never archived without it.
+            made.path.unlink(missing_ok=True)
+            made.path.with_suffix(".cue").unlink(missing_ok=True)
+            raise ArchiveError(
+                f"{skipped} of its songs and breaks couldn't be read, so it stays a playlist. Try again."
+            )
     playlist_target.remove(root, show.show_id, copies=False)
     _archived(show.show_id)
     return made

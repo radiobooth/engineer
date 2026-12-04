@@ -321,7 +321,7 @@ def archive_show(app, show: dict) -> int:
     try:
         made = run(progress)
     except KeyboardInterrupt:
-        said = "stopped; the show is still a playlist."
+        said = "stopped. Run `booth shows` to see whether it's still a playlist."
     except (playlist_target.PlaylistError, PlexError, archive.ArchiveError) as e:
         said = str(e)
     except Exception as e:  # noqa: BLE001 - say what, as the page does, rather than a traceback
@@ -334,7 +334,15 @@ def archive_show(app, show: dict) -> int:
             print()
     if said:
         return fail("shows", said)
-    say(f"Archived as {made.path} ({round(made.seconds / 60)} min). Its playlist and breaks are gone.")
+    missing = (
+        f" {made.missing} {'file was' if made.missing == 1 else 'files were'}n't there to use."
+        if made.missing
+        else ""
+    )
+    say(
+        f"Archived as {made.path} ({round(made.seconds / 60)} min). Its playlist and breaks are"
+        f" gone.{missing}"
+    )
     return 0
 
 

@@ -711,7 +711,7 @@ function renderShows(list, listed = true) {
       text = here ? "Removed from your shows folder" : "Removed from Plex";
     }
     else
-    if (s.status === "delivered" && s.playlist) text += ": " + s.playlist ;
+    if (s.status === "delivered" && s.playlist) text += ": " + s.playlist;
     if (s.status === "failed" && s.error) text += ". " + s.error;
     if (s.for_computer) text += " (made on " + s.for_computer + ")";  // another computer's show
     st.textContent = text;
@@ -760,6 +760,7 @@ function copyButton(s, kind = "folder") {
 }
 
 // A show being copied to a folder or made into one file, or the last one.
+let archiveSeen = null;  // the finished archive the list was last reloaded for
 function renderCopy(c) {
   const p = copyStatus;
   copyShow = c ? c.show_id : null;
@@ -774,8 +775,11 @@ function renderCopy(c) {
     } else if (c.error) {
       p.textContent = "The show wasn't archived: " + c.error;
     } else {
-      p.textContent = "Archived as " + c.file + " (" + c.minutes + " min). Its playlist and DJ breaks are gone.";
+      p.textContent = "Archived as " + c.file + " (" + c.minutes + " min). Its playlist and DJ breaks are gone." +
+        missing("use");
     }
+    // Once it's done, the list says so and drops its buttons (the show's playlist and breaks are gone).
+    if (c.finished && !c.error && c.file !== archiveSeen) { archiveSeen = c.file; loadShows(); }
   } else if (c.kind === "file") {
     if (!c.finished) {
       p.textContent = "Making the show into one file" + (c.total ? ": " + Math.round(100 * c.done / c.total) + "%..." : "...");

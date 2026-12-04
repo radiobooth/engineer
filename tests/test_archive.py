@@ -66,6 +66,15 @@ def test_a_one_file_made_already_is_archived_without_mixing_again(plex_show):
     assert plex.deleted == ["5555"]
 
 
+def test_a_one_file_made_without_a_song_is_never_archived_as_the_show(plex_show):
+    plex, dest, copies = plex_show
+    plex.playlists["5555"].append(plex._song(3, "Three", 2, missing=True))  # not on the server
+    assert target.one_file(plex, dest, copies, SHOW, TITLE).missing == 1
+    with pytest.raises(archive.ArchiveError, match="1 of its songs"):
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert plex.deleted == [] and (dest / FOLDER).is_dir()
+
+
 def test_a_show_whose_playlist_is_gone_is_left_alone(plex_show):
     plex, dest, copies = plex_show
     plex.playlists.pop("5555")

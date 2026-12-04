@@ -61,8 +61,12 @@ def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playli
     archive.mkdir(parents=True, exist_ok=True)
     out = playlist_target.one_file_path(archive, title, show_id)
     partial = out.with_name(f".{out.name}.partial")
-    shutil.copyfile(made, partial)
-    partial.replace(out)
+    try:
+        shutil.copyfile(made, partial)
+        partial.replace(out)
+    except BaseException:  # never a half copy left in the archive (for Plex, in the breaks library)
+        partial.unlink(missing_ok=True)
+        raise
     cue = made.with_suffix(".cue")
     if cue.is_file():
         with contextlib.suppress(OSError):
@@ -75,6 +79,18 @@ def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playli
     except (OSError, MutagenError, ValueError):  # only for what the page says
         seconds = 0.0
     return playlist_target.OneFile(out, seconds, 0)
+
+
+def _whole(made: Path, items: int) -> bool:
+    """Whether a one file made earlier has every item of the show in it, a chapter each: one made while
+    Plex didn't send a song is without it."""
+    from mutagen import MutagenError
+    from mutagen.id3 import ID3
+
+    try:
+        return len(ID3(str(made)).getall("CHAP")) == items
+    except (OSError, MutagenError, ValueError):
+        return False
 
 
 def _drop(made: playlist_target.OneFile) -> None:
@@ -99,13 +115,17 @@ def archive_plex(
     if found.playlist_key is None:
         raise ArchiveError("That show's playlist isn't in Plex any more, so there's nothing to archive.")
     archive = dest_root / ARCHIVE
-    made = _place(playlist_target.made_file(copies, show.show_id), archive, found.title, show.show_id)
+    earlier = playlist_target.made_file(copies, show.show_id)
+    if earlier is not None and not _whole(earlier, len(found.items)):
+        earlier = None  # made while a song was missing: mixed again, whole
+    made = _place(earlier, archive, found.title, show.show_id)
     if made is None:
         made = plex_target.mix(client, found, archive, progress)
     if made.missing:  # a song Plex didn't send this time: never archive the show without it
         _drop(made)
         raise ArchiveError(
-            f"{made.missing} of its songs couldn't be fetched from Plex, so it stays a playlist. Try again."
+            f"{made.missing} of its songs and breaks couldn't be fetched from Plex or read, so it stays a"
+            " playlist. Try again."
         )
     plex_target.remove_found(client, dest_root, library, found)  # its refresh picks up the archived file
     _archived(show.show_id)

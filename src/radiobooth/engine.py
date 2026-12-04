@@ -217,7 +217,12 @@ def station(
     def one_file(show_id: str, title: str, into: Path) -> Path:
         """The show as one MP3 in `into`, for the listener's phone: the one made on Booth's page (Make one
         file), or mixed now as that does. The caller holds MIXING."""
-        made = playlist_target.made_file(copies_folder(settings), show_id)
+        from radiobooth.archive import ARCHIVE
+
+        # An archived show's playlist is gone: its one file in the archive is the show.
+        made = playlist_target.made_file(copies_folder(settings), show_id) or playlist_target.made_file(
+            dest.expanduser() / ARCHIVE, show_id
+        )
         if made is not None:
             return playlist_target.phone_copy(made, into)
         return signed_in(lambda: plex_target.one_file(plex, dest.expanduser(), into, show_id, title)).path
@@ -301,7 +306,13 @@ def folder_station(
     def one_file(show_id: str, title: str, into: Path) -> Path:
         """The show as one MP3 in `into`, for the listener's phone: the one made on Booth's page, or mixed
         now. The caller holds MIXING."""
-        made = playlist_target.made_file(shows.resolve() / playlist_target.COPIES, show_id)
+        from radiobooth.archive import ARCHIVE
+
+        # An archived show's playlist is gone: its one file in the archive is the show.
+        root = shows.resolve()
+        made = playlist_target.made_file(root / playlist_target.COPIES, show_id) or playlist_target.made_file(
+            root / ARCHIVE, show_id
+        )
         if made is not None:
             return playlist_target.phone_copy(made, into)
         return playlist_target.one_file(shows, show_id, into=into).path

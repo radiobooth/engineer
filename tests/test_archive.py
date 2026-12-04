@@ -222,27 +222,50 @@ def test_an_archived_show_is_an_album_of_its_own_on_the_radio_booth_shelf(plex_s
     assert list((dest / archive.ARCHIVE).glob(".*")) == []  # no partial left in the library
 
 
-def test_the_day_a_show_was_delivered_here_comes_from_the_play_history(monkeypatch):
+def test_the_day_a_show_was_delivered_here_comes_from_the_play_history():
     from datetime import UTC, datetime
 
     from radiobooth import history
 
-    monkeypatch.setenv("TZ", "America/Chicago")
-    import time
+    first, other = datetime(2026, 12, 4, 3, 0, tzinfo=UTC), datetime(2026, 12, 9, 12, tzinfo=UTC)
+    history.record(["t1"], first, show=SHOW, title=TITLE)
+    history.record(["t1"], datetime(2026, 12, 20, tzinfo=UTC), show="show_later")
+    history.record(["t2"], other, person="p1", show="show_other")
+    assert history.delivered_at(SHOW) == "2026-12-04T03:00:00Z"
+    # This computer's own day (the evening of the 3rd in Minnesota is already the 4th in UTC).
+    assert archive.aired(SHOW) == first.astimezone().date().isoformat()
+    assert archive.aired("show_other") == other.astimezone().date().isoformat()  # another person's history
+    assert archive.aired("show_nowhere") is None
+    assert archive.aired("show_nowhere", config.path().parent / FOLDER) == "2026-11-03"
 
-    time.tzset()
-    try:
-        # Delivered on the evening of the 3rd in Minnesota: already the 4th in UTC.
-        history.record(["t1"], datetime(2026, 12, 4, 3, 0, tzinfo=UTC), show=SHOW, title=TITLE)
-        history.record(["t2"], datetime(2026, 12, 9, tzinfo=UTC), person="p1", show="show_other")
-        assert history.delivered_at(SHOW) == "2026-12-04T03:00:00Z"
-        assert archive.aired(SHOW) == "2026-12-03"
-        assert archive.aired("show_other") == "2026-12-08"  # another person's history counts too
-        assert archive.aired("show_nowhere") is None
-        assert archive.aired("show_nowhere", config.path().parent / FOLDER) == "2026-11-03"
-    finally:
-        monkeypatch.delenv("TZ")
-        time.tzset()
+
+def test_two_archived_shows_called_the_same_are_two_albums(plex_show):
+    from mutagen.id3 import ID3
+
+    plex, dest, copies = plex_show
+    (dest / archive.ARCHIVE).mkdir()
+    earlier = tone(dest / archive.ARCHIVE / f"{TITLE}.mp3", "libmp3lame", 3, 220, 0.3)
+    from radiobooth import render
+
+    render._tag(earlier, title=TITLE, artist="Quade", show_id="show_earlier", cover=None, chapters=[])
+    made = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert made.path.name == f"{TITLE} (2).mp3"
+    assert str(ID3(str(made.path))["TALB"]) == f"{TITLE} (2026-11-03)"
+    assert str(ID3(str(made.path))["TIT2"]) == TITLE
+
+
+def test_an_archive_finished_later_isnt_stopped_by_its_tags(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    target.one_file(plex, dest, dest / archive.ARCHIVE, SHOW, TITLE)  # made by 0.5.13, then...
+    plex.playlists.pop("5555")  # ...its playlist deleted, and its breaks not
+
+    def busy(*_):
+        raise PermissionError("in use")
+
+    monkeypatch.setattr(archive, "label", busy)
+    archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert not (dest / FOLDER).exists() and config.load()["archive_labels"] == 0  # tagged at the next start
+    assert list((dest / archive.ARCHIVE).glob(".*")) == []
 
 
 def test_shows_archived_before_are_tagged_again_once(tmp_path):

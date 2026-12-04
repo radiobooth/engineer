@@ -10,7 +10,9 @@ one with your music or another one on your home network that reaches it (a NAS, 
 the rest:
 
 - [Linux](#linux)
-- [Docker, for example on a NAS](#docker-for-example-on-a-nas)
+- [Docker, for example on a NAS](#docker-for-example-on-a-nas), including
+  [Synology](#on-a-synology-nas-with-container-manager) and
+  [moving from another computer](#moving-radio-booth-from-another-computer)
 - [Radio Booth as a command on a Mac](#booth-as-a-command-on-a-mac)
 - [Without a browser: everything the page does, as commands](#without-a-browser)
 - [What isn't supported yet](#what-isnt-supported-yet)
@@ -121,6 +123,65 @@ Then start it for good as in step 3, with those two `-v` options instead of the 
 **Everything else runs in the container that's already going**, with `docker exec`: for example
 `docker exec booth booth status`, or `docker exec -it booth booth people add` (`-it` when it asks you
 something). See [Without a browser](#without-a-browser).
+
+### On a Synology NAS, with Container Manager
+
+No terminal needed: Synology's **Container Manager** (Package Center) runs Radio Booth from a short settings
+file. It's for Synology models that offer Container Manager, Intel or ARM (the DS920+, for example).
+
+1. Install **Container Manager** from Package Center. It makes a shared folder named `docker`. In File
+   Station, make `docker/radiobooth`, and a `config` folder inside it.
+2. Make the `Radio Booth` library in Plex first, as in step 1 above, and note its folder (in the example
+   below, `/volume1/audio/radiobooth`).
+3. In Container Manager, open **Project**, then **Create**. Name it `radiobooth`, set its path to
+   `docker/radiobooth`, choose **Create docker-compose.yml**, and paste this, with your own folder and time
+   zone:
+
+   ```yaml
+   services:
+     booth:
+       image: ghcr.io/radiobooth/engineer:latest
+       container_name: booth
+       network_mode: host
+       restart: unless-stopped
+       environment:
+         TZ: America/Chicago
+         PLEX_URL: http://127.0.0.1:32400
+         BOOTH_BREAKS_DIR: /breaks
+       volumes:
+         - ./config:/config
+         - /volume1/audio/radiobooth:/breaks
+   ```
+
+   `PLEX_URL` reaches Plex on the NAS itself (host networking shares the NAS's network, so `127.0.0.1` is
+   the NAS). Names like `nas.local` usually don't work from inside a container, so use `127.0.0.1` or the
+   NAS's address. Leave web portal settings off and finish with **Start the project once it is created**.
+4. **Setting up for the first time** (skip this if you're moving from another computer, below): select the
+   `booth` container, open **Terminal**, click **Create** and choose `bash`, then run `booth setup` and
+   answer as in step 2 above (the breaks folder is `/breaks`). Every other command works there too.
+
+The container's **Log** tab shows what Radio Booth is doing. To update, Container Manager's **Image** page
+marks `ghcr.io/radiobooth/engineer` when a new version is out: update it there, and the container starts
+again on the new version with your settings kept in `docker/radiobooth/config`.
+
+### Moving Radio Booth from another computer
+
+Everything Radio Booth keeps is in one folder: `config.json` (your pairing, your Plex sign-in, the people
+sharing it), each person's show history (`history.json`, `history-….json`) and `library-seen.json` (when songs
+turned up in your library). Copy that folder and Radio Booth carries on on the new computer as the same
+computer: no pairing again, nobody to add again, and the DJ remembers what was in your shows.
+
+1. Quit Radio Booth on the old computer (on Windows or a Mac, **Quit** from its menu-bar or tray icon) while no
+   show is being made.
+2. Copy everything in its folder into the new one's config folder (`docker/radiobooth/config` above). The old
+   folder is `%USERPROFILE%\.config\radiobooth` on Windows and `~/.config/radiobooth` on a Mac or Linux.
+3. Rename the old folder (to `radiobooth-old`, say), so the old computer can never answer for you at the
+   same time, and turn off starting at sign-in there (on Windows, delete the Radio Booth shortcut in
+   `shell:startup`). Renaming it back undoes the move.
+4. Start Radio Booth on the new computer and make a short show to check it.
+
+Settings that only made sense on the old computer, such as where it found the breaks folder or Plex, are
+overridden by the environment settings above.
 
 <a id="an-intel-mac"></a>
 

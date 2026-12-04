@@ -20,7 +20,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from radiobooth import config
-from radiobooth.sources.plex import PlexClient
+from radiobooth.sources.plex import PlexClient, PlexError
 from radiobooth.targets import playlist as playlist_target
 from radiobooth.targets import plex as plex_target
 
@@ -81,6 +81,18 @@ def _place(made: Path | None, archive: Path, title: str, show_id: str) -> playli
     return playlist_target.OneFile(out, _seconds(out), 0)
 
 
+def _remove(client: PlexClient, dest_root: Path, library: str, found: plex_target.PlexShow) -> None:
+    """Delete an archived show's playlist and breaks, and note it archived. Once they're gone, the archive is
+    done: a refresh Plex refused after that (a token it no longer takes, say) leaves the file for its next
+    scan, never an archive said to have failed with nothing left to retry."""
+    try:
+        plex_target.remove_found(client, dest_root, library, found)
+    except PlexError:
+        if found.folder.exists():
+            raise
+    _archived(found.show_id)
+
+
 def _seconds(path: Path) -> float:
     from mutagen import MutagenError
     from mutagen.mp3 import MP3
@@ -128,14 +140,21 @@ def archive_plex(
             raise ArchiveError("That show's playlist isn't in Plex any more, so there's nothing to archive.")
         # An archive that stopped after its file was made and its playlist deleted (its breaks couldn't be
         # deleted, say): finish it.
-        plex_target.remove_found(client, dest_root, library, found)
-        _archived(show.show_id)
+        _remove(client, dest_root, library, found)
         return playlist_target.OneFile(done, _seconds(done), 0)
     earlier = playlist_target.made_file(copies, show.show_id)
     if earlier is not None and not _whole(earlier, len(found.items)):
         earlier = None  # made while a song was missing: mixed again, whole
     made = _place(earlier, archive, found.title, show.show_id)
     if made is None:
+        # A DJ break is only ever in its show's breaks folder: one gone never comes back, so trying again
+        # wouldn't help (a song Plex didn't send, below, might).
+        breaks = [s for s in plex_target.songs(found) if s.kind == "break"]
+        if lost := sum(1 for s in breaks if s.local is None or not s.local.is_file()):
+            raise ArchiveError(
+                f"{lost} of its DJ breaks {'isn' if lost == 1 else 'aren'}'t in Radio Booth's breaks folder,"
+                " so it stays a playlist."
+            )
         # Mixed beside Copies, not in the archive: the songs it fetches would sit in the folder Plex watches
         # meanwhile, for any scan (another show delivered) to pick up. Only the finished file moves in.
         work = copies.parent / ".archiving"
@@ -150,8 +169,7 @@ def archive_plex(
             made = _place(mixed.path, archive, found.title, show.show_id)
         finally:
             shutil.rmtree(work, ignore_errors=True)
-    plex_target.remove_found(client, dest_root, library, found)  # its refresh picks up the archived file
-    _archived(show.show_id)
+    _remove(client, dest_root, library, found)  # its refresh picks up the archived file
     return made
 
 

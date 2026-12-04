@@ -219,10 +219,11 @@ def station(
         file), or mixed now as that does. The caller holds MIXING."""
         from radiobooth.archive import ARCHIVE
 
-        # An archived show's playlist is gone: its one file in the archive is the show.
-        made = playlist_target.made_file(copies_folder(settings), show_id) or playlist_target.made_file(
-            dest.expanduser() / ARCHIVE, show_id
-        )
+        # An archived show's playlist is gone: its one file in the archive is the show (and whole, where one
+        # made on the page may be without a song Plex didn't send).
+        made = playlist_target.made_file(copies_folder(settings), show_id)
+        if made is None or playlist_target.marked_missing(made):
+            made = playlist_target.made_file(dest.expanduser() / ARCHIVE, show_id) or made
         if made is not None:
             return playlist_target.phone_copy(made, into)
         return signed_in(lambda: plex_target.one_file(plex, dest.expanduser(), into, show_id, title)).path
@@ -308,11 +309,12 @@ def folder_station(
         now. The caller holds MIXING."""
         from radiobooth.archive import ARCHIVE
 
-        # An archived show's playlist is gone: its one file in the archive is the show.
+        # An archived show's playlist is gone: its one file in the archive is the show (and whole, where one
+        # made on the page may be without a file that couldn't be read).
         root = shows.resolve()
-        made = playlist_target.made_file(root / playlist_target.COPIES, show_id) or playlist_target.made_file(
-            root / ARCHIVE, show_id
-        )
+        made = playlist_target.made_file(root / playlist_target.COPIES, show_id)
+        if made is None or playlist_target.marked_missing(made):
+            made = playlist_target.made_file(root / ARCHIVE, show_id) or made
         if made is not None:
             return playlist_target.phone_copy(made, into)
         return playlist_target.one_file(shows, show_id, into=into).path

@@ -474,6 +474,9 @@ def run(args: argparse.Namespace) -> int:
                 scanner.scan_music(again=True)
         if args.once:
             wait_sending()  # a file for a phone that check-in started finishes before Booth exits
+            from radiobooth import archive
+
+            archive.relabel_wait()  # and shows archived by an earlier version are tagged for the shelf
     except LinkError as e:
         removed = " This computer was removed from your Radio Booth: run `booth pair` again."
         hint = removed if e.status == 401 else ""

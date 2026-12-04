@@ -25,7 +25,7 @@ import shutil
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from radiobooth import config
@@ -282,7 +282,7 @@ def archive_plex(
     earlier = playlist_target.made_file(copies, show.show_id)
     if earlier is not None and not _whole(earlier, [s.label for s in plex_target.songs(found)]):
         earlier = None  # made while a song was missing, or before the playlist changed: mixed again
-    day = aired(show.show_id, folder)
+    day = aired(show.show_id, folder) or date.today().isoformat()
     made = _place(earlier, archive, found.title, show.show_id, day)
     if made is None:
         # A DJ break is only ever in its show's breaks folder: one gone never comes back, so trying again
@@ -343,7 +343,7 @@ def archive_folder(
     made_here = playlist_target.made_file(root / playlist_target.COPIES, show.show_id)
     if made_here is not None and (here is None or not _whole(made_here, _titles(here.playlist))):
         made_here = None  # made while a file couldn't be read, or its show is gone: mixed again (or refused)
-    day = aired(show.show_id, folder)
+    day = aired(show.show_id, folder) or date.today().isoformat()
     made = _place(made_here, archive, title, show.show_id, day)
     if made is None:
         # Mixed beside the archive, then tagged and moved in, as a one file made on the page is.
@@ -418,6 +418,10 @@ def _relabel(settings: dict, log: Callable[[str], None]) -> int:
     except OSError:
         return 0
     try:
+        begun = config.load().get("archive_labels")  # an archive finished meanwhile may ask to look again
+    except (OSError, ValueError):
+        begun = None
+    try:
         delivered = history.delivered()  # read once, not for each show
     except (OSError, ValueError):
         delivered = {}
@@ -459,15 +463,19 @@ def _relabel(settings: dict, log: Callable[[str], None]) -> int:
         client, library = plex
         try:  # so Plex reads the new tags
             client.get(f"/library/sections/{plex_target.section_named(client, library)['key']}/refresh")
-        except PlexError as e:
+        except Exception as e:  # noqa: BLE001 - a timeout too: only a nicety
             log(f"Plex didn't scan the archived shows again ({e}): they move to the shelf at its next scan.")
     if not failed:
-        with contextlib.suppress(OSError, ValueError):
-            config.update({"archive_labels": str(archive)})
+        with contextlib.suppress(OSError, ValueError), config.changing():
+            now = config.load()
+            if now.get("archive_labels") == begun:
+                now["archive_labels"] = str(archive)
+                config.save(now)
     return done
 
 
 _started: set[str] = set()  # archive folders a relabel has been started for in this process
+_threads: list[threading.Thread] = []
 
 
 def relabel_soon(settings: dict, log: Callable[[str], None]) -> None:
@@ -478,7 +486,15 @@ def relabel_soon(settings: dict, log: Callable[[str], None]) -> None:
     if archive is None or settings.get("archive_labels") == str(archive) or str(archive) in _started:
         return
     _started.add(str(archive))
-    threading.Thread(target=relabel, args=(settings, log), name="booth-relabel", daemon=True).start()
+    thread = threading.Thread(target=relabel, args=(settings, log), name="booth-relabel", daemon=True)
+    _threads.append(thread)
+    thread.start()
+
+
+def relabel_wait() -> None:
+    """Wait for a relabel started here to finish (before a single check-in, `booth run --once`, exits)."""
+    for thread in list(_threads):
+        thread.join()
 
 
 def where(settings: dict) -> Callable[..., playlist_target.OneFile] | None:

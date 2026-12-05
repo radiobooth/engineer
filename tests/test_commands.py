@@ -1053,3 +1053,26 @@ def test_pairing_in_setup_forgets_the_old_accounts_name(home, monkeypatch):
         ask=lambda q: "n" if "Keep" in q else "JENN-0001",
     )
     assert out["device_token"] == "be_jen" and out["account_name"] is None
+
+
+def test_booth_rename(home, monkeypatch, capsys):
+    config.save({})
+    assert cli.main(["rename", "nash"]) == 1
+    assert "booth pair" in capsys.readouterr().err
+    config.save({"device_token": "be_own", "server": "https://booth.example", "name": "Gardner"})
+    monkeypatch.setattr(web.Link, "rename", lambda self, name: name)
+    assert cli.main(["rename", "nash"]) == 0
+    assert capsys.readouterr().out == "This computer is called 'nash' on Radio Booth now.\n"
+    assert config.load()["name"] == "nash"
+    assert cli.main(["rename", " "]) == 1
+    assert "Type a name" in capsys.readouterr().err
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    config.update({"people": [jen]})
+    assert cli.main(["rename", "Den PC"]) == 0
+    assert (
+        "renames it 'Den PC (shared)' for the people sharing it too once it runs here"
+        in capsys.readouterr().out
+    )
+    monkeypatch.setattr(commands, "running", lambda: True)
+    assert cli.main(["rename", "nash"]) == 0
+    assert "for the people sharing it too.\n" in capsys.readouterr().out

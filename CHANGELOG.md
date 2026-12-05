@@ -4,6 +4,13 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.16
+
+- **Rename a computer.** When Radio Booth moves to a new computer, or you'd just like another name for it,
+  tap **Rename** next to it under Your computers on your phone, or **Rename** under Settings on Radio Booth's
+  page. Everything else stays as it was, including your shows and the people sharing it, who see the new
+  name too. In a terminal: `booth rename "Den PC"`.
+
 ## 0.5.15
 
 - **See all your shows, not just the latest six.** **Show all** under Your shows on Radio Booth's page lists

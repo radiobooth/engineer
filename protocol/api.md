@@ -21,6 +21,15 @@ expired.
 This is the only call made without a token. It creates nothing unless the code is right, so nobody can
 block pairing for others by sending made-up requests.
 
+### Renaming
+
+`POST /v0/rename` `{"name": "nash"}` (`booth rename`, or **Rename** on Booth's page) → `200 {"name": "nash"}`,
+the name as Booth DJ kept it (spaces tidied), or `400` for an empty name or one over 60 characters, or `409`
+when another of the listener's computers already has it. It renames only the pairing whose token it carries;
+Booth Engineer then renames each other person's pairing on this computer to `"nash (shared)"` the same way.
+The phone page can rename a computer too; Booth Engineer learns that from the check-in reply's `name` (below)
+and renames the other people's pairings to match, the same way.
+
 ### Sharing one Booth Engineer
 
 Someone with their own Radio Booth account can share your Booth Engineer (**Add another person** on Booth's
@@ -68,6 +77,10 @@ A `send_catalog` entry may also carry `waited_s`: how long, in seconds, the show
 on Booth DJ's clock: since its turn came, leaving out any time the computer was asleep, off or offline (Booth
 DJ gives up on it after an hour of that). Booth Engineer counts its own waits below from it, so they carry on
 when Booth restarts or the computer sleeps.
+
+The reply also carries `"name"`: this computer's name as the listener's phone page lists it. Booth
+Engineer keeps it for its own page (for its own account only; a person sharing it is under "NAME (shared)").
+Booth DJ before December 2026 doesn't send it.
 
 `next_checkin_s` is 60 when nothing is going on and 10 while a show is in progress. The Engineer keeps it between 5 and 3600 s, and treats a reply whose `shows` isn't a list of objects with a `show_id` as a failed check-in.
 

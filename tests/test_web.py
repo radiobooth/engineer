@@ -1033,7 +1033,9 @@ def test_a_new_pairing_with_someone_elses_code_asks_first(booth, monkeypatch):
 
     monkeypatch.setattr(web.Link, "redeem", redeem)
     monkeypatch.setattr(web.Link, "get", get)
+    monkeypatch.setattr(web.Link, "rename", lambda self, name: renamed.append((self.token, name)) or name)
     monkeypatch.setattr(app.engine, "start", lambda: None)
+    renamed = []
 
     # Jennifer's code in Booth's own pairing box: nothing changes until the page's question is answered.
     status, data = act(port, key, "pair", {"code": "JENN-0001"})
@@ -1041,6 +1043,7 @@ def test_a_new_pairing_with_someone_elses_code_asks_first(booth, monkeypatch):
     assert config.load()["device_token"] == "be_own" and config.people(config.load()) == []
     assert act(port, key, "pair_choice", {"choice": "maybe"})[0] == 422
     assert act(port, key, "pair_choice", {"choice": "add"}) == (200, {"added": "Jennifer"})
+    assert renamed == [("be_jen", "Den PC (shared)")]  # as Add another person would have paired it
     [jen] = config.people(config.load())
     assert jen["device_token"] == "be_jen" and config.load()["device_token"] == "be_own"
     status, data = act(port, key, "pair_choice", {"choice": "add"})  # answered once only
@@ -1104,3 +1107,195 @@ def test_the_page_links_the_licenses_it_serves(booth):
     status, headers, body = call(port, "GET", "/licenses", headers={"Cookie": f"{web.COOKIE}={key}"})
     assert status == 200 and headers["Content-Type"] == "text/plain; charset=utf-8"
     assert b"GNU GENERAL PUBLIC LICENSE" in body and b"Radio Booth" in body
+
+
+def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth, monkeypatch):
+    app, port, key, _ = booth
+    config.update(
+        {
+            "device_token": "be_own",
+            "server": "https://booth.example",
+            "name": "Gardner",
+            "people": [
+                {
+                    "id": "p_jen",
+                    "device_token": "be_jen",
+                    "name": "Jennifer",
+                    "server": "https://booth.example",
+                },
+            ],
+        }
+    )
+    renamed = []
+
+    def rename(self, name):
+        renamed.append((self.server, self.token, name))
+        if name == "linus":
+            raise LinkError("Radio Booth: You already have a computer called linus. Pick another name.", 409)
+        return " ".join(name.split())
+
+    monkeypatch.setattr(web.Link, "rename", rename)
+    for bad in ("", "   ", "a" * 61, "nul\x00", "\ud800"):
+        status, data = act(port, key, "rename", {"name": bad})
+        assert status == 422 and data["error"], bad
+    assert renamed == []
+    status, data = act(port, key, "rename", {"name": "linus"})
+    assert status == 422 and "already have a computer called linus" in data["error"]
+    assert config.load()["name"] == "Gardner"  # nothing changed here either
+
+    status, data = act(port, key, "rename", {"name": "👩‍💻 Den"})  # emoji with a joiner are fine
+    assert status == 200 and data["name"] == "👩‍💻 Den"
+    status, data = act(port, key, "rename", {"name": "  nash  "})
+    assert status == 200 and data == {"name": "nash", "shared": "nash (shared)"}
+    assert renamed[-1] == ("https://booth.example", "be_own", "nash")  # its own pairing only, here
+    saved = config.load()
+    assert saved["name"] == "nash" and saved["people_to_tell"] == ["p_jen"]  # the engine tells Jennifer
+    assert time.time() - saved["renamed_at"] < 5
+    state = json.loads(call(port, "GET", "/api/state", headers={"Cookie": f"{web.COOKIE}={key}"})[2])
+    assert state["account"]["name"] == "nash" and state["account"]["shared_name"] == "nash (shared)"
+    # A long name keeps " (shared)" within the 60 characters a name can have.
+    status, data = act(port, key, "rename", {"name": "x" * 60})
+    assert status == 200 and data["shared"] == "x" * 51 + " (shared)"
+    config.update({"people_to_tell": []})
+    status, data = act(port, key, "rename", {"name": "x" * 60})  # the same name again: nobody to tell
+    assert status == 200 and config.load()["people_to_tell"] == [] and data["shared"] is None
+
+    # A Booth DJ from before renaming says so plainly.
+    def old_dj(self, name):
+        raise LinkError("Radio Booth: Not Found", 404)
+
+    monkeypatch.setattr(web.Link, "rename", old_dj)
+    status, data = act(port, key, "rename", {"name": "nash"})
+    assert status == 422 and "can't rename computers yet" in data["error"]
+
+
+def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    settings = {
+        "device_token": "be_own",
+        "server": "https://booth.example",
+        "name": "Gardner",
+        "plex_url": "http://plex",
+        "plex_token": "t",
+        "breaks_library": "Radio Booth",
+        "breaks_dir": str(tmp_path),
+        "people": [
+            jen,
+            {**jen, "id": "p_sam", "device_token": "be_sam", "name": "Sam"},
+            {**jen, "id": "p_kim", "device_token": "be_kim", "name": "Kim"},
+        ],
+    }
+    config.save(settings)
+    renamed, log, down, refusing = [], [], {"be_sam"}, {"be_kim"}
+
+    class Told:
+        def __init__(self, server, token):
+            self.token = token
+
+        def rename(self, name):
+            renamed.append((self.token, name))
+            if self.token in down:
+                raise LinkError("Radio Booth: HTTP 429", 429)  # busy: tried again later
+            if self.token in refusing:
+                raise LinkError("Radio Booth: You already have a computer called nash (shared).", 409)
+            return name
+
+    def settle():  # telling the people sharing it runs on a thread of its own
+        for t in threading.enumerate():
+            if t.name == "booth-rename":
+                t.join(5)
+
+    monkeypatch.setattr(engine, "TELLING", engine.Telling())
+    found, _ = engine.desks(settings, log.append, Told)
+    own = found[0][1]
+    assert all(theirs.named is None for _, theirs in found[1:])  # theirs say "Gardner (shared)"
+    now = time.time()
+    own.named("Gardner", now)
+    # Saved as it was typed, kept tidied by Booth DJ when it paired: the same name, not a rename, and whoever
+    # was still to be told stays so.
+    config.update({"name": " Gardner ", "people_to_tell": ["p_ghost"]})
+    own.named("Gardner", now)
+    long = "x" * 59 + " " + "y" * 10  # cut at the space: Booth DJ keeps 59 x's and a space
+    config.update({"name": long})
+    own.named(long.strip()[:60], now)
+    settle()
+    assert log == [] and renamed == [] and config.load()["name"] == "x" * 59
+    assert config.load()["people_to_tell"] == ["p_ghost"]
+    config.update({"name": "Gardner", "people_to_tell": [], "renamed_at": "damaged"})  # as if it were 0
+    own.named("Gardner", now)
+    # Paired again (a new token) while a check-in on the old one was on its way: its name is no news.
+    config.update({"device_token": "be_new"})
+    own.named("Old PC", now)
+    assert config.load()["name"] == "Gardner"
+    config.update({"device_token": "be_own"})
+
+    own.named("nash", now)  # renamed on the phone
+    settle()
+    assert config.load()["name"] == "nash" and config.load()["people_to_tell"] == ["p_sam"]
+    assert renamed == [("be_jen", "nash (shared)"), ("be_sam", "nash (shared)"), ("be_kim", "nash (shared)")]
+    assert log == [
+        "This computer is called 'nash' on Radio Booth now.",
+        "Sam: couldn't rename this computer on their Radio Booth (HTTP 429); trying again later",
+        "Kim: couldn't rename this computer on their Radio Booth (they already have a computer called"
+        " 'nash (shared)')",
+    ]
+    own.named("nash", time.time())  # Sam's still down: tried again, said once
+    settle()
+    assert renamed[-1] == ("be_sam", "nash (shared)") and len(log) == 3
+    down.clear()
+    own.named("nash", time.time())
+    settle()
+    assert config.load()["people_to_tell"] == [] and len(renamed) == 5
+    own.named("nash", time.time())
+    settle()
+    assert len(renamed) == 5  # everyone told: nothing more to do
+
+    # Renamed here (booth rename) while a check-in was on its way: that check-in's older name changes nothing,
+    # and the next one tells the people sharing it.
+    sent = time.time()
+    config.update({"name": "Den PC", "renamed_at": time.time() + 0.01, "people_to_tell": ["p_jen"]})
+    own.named("nash", sent)
+    settle()
+    assert config.load()["name"] == "Den PC" and renamed[-1] == ("be_jen", "Den PC (shared)")
+    assert config.load()["people_to_tell"] == []
+    assert "renamed_at" in config.load()
+    own.named("Den PC", time.time())  # Booth DJ has the new name: no more guarding against older ones
+    assert "renamed_at" not in config.load()
+    config.update({"renamed_at": time.time() + 3600})  # a rename here while the clock was an hour fast
+    own.named("Den PC", time.time())
+    own.named("Studio", time.time())  # then renamed on the phone: not held back by that clock
+    settle()
+    assert config.load()["name"] == "Studio"
+
+
+def test_telling_survives_settings_trouble_and_run_once_waits_for_it(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    monkeypatch.setattr(engine, "TELLING", engine.Telling())
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    config.save({"name": "nash", "people_to_tell": ["p_jen"], "people": [jen]})
+    log, gate = [], threading.Event()
+
+    class Slow:
+        def rename(self, name):
+            gate.wait(5)
+            return name
+
+    def broken():
+        raise ValueError("damaged")
+
+    engine.TELLING.lock.acquire()
+    t = threading.Thread(
+        target=engine.tell_people, args=([jen], lambda token: Slow(), log.append, engine.TELLING)
+    )
+    t.start()
+    waited = threading.Thread(target=engine.telling_wait)
+    waited.start()
+    time.sleep(0.1)
+    assert waited.is_alive()  # `booth run --once` waits for the round
+    monkeypatch.setattr(config, "load", broken)
+    gate.set()
+    t.join(5)
+    waited.join(5)
+    assert not waited.is_alive() and engine.TELLING.lock.acquire(blocking=False)
+    assert log == ["Couldn't rename this computer for the people sharing it yet (damaged)."]

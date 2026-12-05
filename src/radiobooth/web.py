@@ -46,7 +46,7 @@ from radiobooth import (
     qr,
     update,
 )
-from radiobooth.link import Link, LinkError
+from radiobooth.link import Link, LinkError, shared_name
 from radiobooth.link import sending as link_sending
 from radiobooth.onboard import SetupError
 from radiobooth.sources.plex import PlexClient, PlexError
@@ -164,7 +164,7 @@ class App:
 
     def __init__(
         self,
-        name: str,
+        name: str | None,
         platform: str = sys.platform,
         *,
         terminal: bool = False,
@@ -236,6 +236,9 @@ class App:
             "account": {
                 "paired": bool(settings.get("device_token")),
                 "name": settings.get("name"),
+                "shared_name": shared_name(settings["name"])
+                if isinstance(settings.get("name"), str)
+                else None,
                 "account_name": settings.get("account_name"),
                 "people": [
                     {
@@ -557,7 +560,7 @@ class App:
             # computer's unfinished shows over (Radio Booth hands those to a computer paired again under the
             # same name), while the same person added again does get theirs back.
             computer = settings.get("name") or self.setup._name
-            token = Link(main.server).redeem(code, f"{computer} (shared)")
+            token = Link(main.server).redeem(code, shared_name(computer))
         except LinkError as e:
             if e.status == 404:
                 raise SetupError(
@@ -630,6 +633,10 @@ class App:
             raise SetupError("That took a while. Get a new code on the phone and try again.")
         name = pending["name"]
         if choice == "add":
+            # Traded under this computer's own name: "NAME (shared)" on their phone, as add_person pairs it.
+            with contextlib.suppress(LinkError):
+                computer = config.load().get("name") or self.setup._name
+                Link(pending["server"], pending["token"], timeout=30).rename(shared_name(computer))
             self._add(pending["token"], name, pending["server"])
             return {"added": name}
         # Their account becomes this computer's own: not also another person on it.
@@ -692,6 +699,32 @@ class App:
         self.engine.start()
         return {"said": said}
 
+    def rename(self, name: str) -> dict:
+        """Call this computer something else on Radio Booth (moved to new hardware, say): on its own account,
+        as the phone page lists it, then on each other person's, as "NAME (shared)" (as `add_person` pairs
+        them). {"name": the name kept, "shared": what the people sharing it will see, or None: nobody}."""
+        name = " ".join(name.split())
+        if not name:
+            raise SetupError("Type a name for this computer.")
+        if len(name) > 60 or not config.one_line(name):
+            raise SetupError("Keep the name to one line of up to 60 characters.")
+        settings = config.load()
+        try:
+            name = self._link(settings).rename(name)
+        except LinkError as e:
+            if e.status == 404:  # a Booth DJ from before renaming
+                raise SetupError("Radio Booth can't rename computers yet. Try again later.") from None
+            raise self._said(e) from None
+        # The people sharing it are told by the Radio Booth running here as it checks in (engine.renamed).
+        people = [p["id"] for p in config.people(settings)]
+        changes: dict = {"name": name, "renamed_at": time.time()}
+        if name != settings.get(
+            "name"
+        ):  # the same name again (as it was, maybe not on the phone) tells nobody
+            changes["people_to_tell"] = people
+        config.update(changes)
+        return {"name": name, "shared": shared_name(name) if changes.get("people_to_tell") else None}
+
     def remove_person(self, who: str) -> None:
         if not any(p["id"] == who for p in config.people(config.load())):
             raise SetupError("Radio Booth doesn't make shows for that person any more.")
@@ -727,6 +760,8 @@ class App:
             return self.add_person(str(body.get("code", "")))
         elif action == "person_plex":
             return self.person_plex(str(body.get("id", "")), body.get("user"))
+        elif action == "rename":
+            return self.rename(str(body.get("name") or ""))
         elif action == "remove_person":
             self.remove_person(str(body.get("id", "")))
         elif action == "pair":
@@ -916,7 +951,7 @@ def open_running(open_browser: Callable[[str], bool], wait_s: float = 15) -> boo
 
 
 def main(
-    name: str,
+    name: str | None,
     background: bool = False,
     wait: bool = False,
     open_browser: Callable[[str], bool] = webbrowser.open,

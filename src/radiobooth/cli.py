@@ -126,10 +126,19 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--for", dest="person", metavar="NAME", help="another person's shows (see booth people)"
             )
+            p.add_argument(
+                "--all",
+                dest="every",
+                action="store_true",
+                help="list every show (up to 500), not just the latest 6",
+            )
             acts = p.add_subparsers(dest="action", metavar="ACTION")
             a = acts.add_parser("list", help="list the latest shows (the default)")
             a.add_argument(
                 "--for", dest="person", metavar="NAME", default=argparse.SUPPRESS, help=argparse.SUPPRESS
+            )
+            a.add_argument(
+                "--all", dest="every", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS
             )
             for act, text in (
                 ("copy", "copy a show whole into a folder: its songs and breaks as numbered files, in order"),
@@ -141,7 +150,9 @@ def build_parser() -> argparse.ArgumentParser:
                 ("remove", "delete a show's playlist and breaks (never your music)"),
             ):
                 a = acts.add_parser(act, help=text, description=text)
-                a.add_argument("show", help="the show's number in booth shows, or its id")
+                a.add_argument(
+                    "show", help="the show's number in booth shows (or booth shows --all), or its id"
+                )
                 # SUPPRESS: left out here, it mustn't undo a --for given before the action
                 a.add_argument(
                     "--for",

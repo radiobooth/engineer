@@ -57,6 +57,8 @@ from radiobooth.websetup import WebSetup, default_music_folder, default_shows_fo
 HOST = "127.0.0.1"
 PORT = 48231  # the same address each time when it's free, so a page left open finds Booth again
 COOKIE = "booth_key"
+LATEST = 6  # shows in the Your shows list, until Show all
+EVERY_SHOW = 500  # Show all lists up to this many; "more" says when there are older ones still
 SHOW_ID = re.compile(r"show_[0-9a-z]{1,40}")  # Booth DJ's ids, checked before they go into a path
 PAIR_ASK_S = 600  # how long the page's question about another account's pairing code stays open
 NAME_S = 600  # how often the shows list also asks Radio Booth for the account's name (renamed on the phone)
@@ -336,7 +338,7 @@ class App:
                     self._removed.add(show_id)
                     with contextlib.suppress(OSError):  # so the page still says so after a restart
                         removed = [i for i in (config.load().get("plex_removed") or []) if i != show_id]
-                        config.update({"plex_removed": (removed + [show_id])[-50:]})
+                        config.update({"plex_removed": (removed + [show_id])[-archive.KEPT :]})
             except PlexError as e:
                 raise SetupError(f"Couldn't remove that show from Plex ({e}).") from None
             except OSError as e:
@@ -479,14 +481,16 @@ class App:
             return SetupError("Radio Booth is having trouble right now. Try again in a moment.")
         return SetupError(said)
 
-    def shows(self, who: str | None = None) -> dict:
+    def shows(self, who: str | None = None, every: bool = False) -> dict:
         """For the page's Your shows list: the latest shows, to copy or remove the ones here, for this
-        computer's own account or (`who`) another person sharing it. Shows are asked for on the phone."""
+        computer's own account or (`who`) another person sharing it. Shows are asked for on the phone.
+        `every`: all the shows the account keeps, not just the latest (Show all, `booth shows --all`).
+        "more": whether there are older shows than those listed (past the latest, or past EVERY_SHOW)."""
         paired = self._paired  # before the settings: a pairing saved after this makes the name stale
         settings = config.load()
         link = self._link(settings, who)
         try:
-            listed = link.get("/v0/shows")
+            listed = link.get(f"/v0/shows?limit={EVERY_SHOW + 1}" if every else "/v0/shows")
         except LinkError as e:
             raise self._said(e, who=who) from None
         if not who and time.monotonic() - self._named > NAME_S:  # whose Booth this is, for People
@@ -498,7 +502,13 @@ class App:
                     with contextlib.suppress(OSError):
                         config.update({"account_name": name})
         shows = listed.get("shows")
-        shows = [s for s in shows[:6] if isinstance(s, dict)] if isinstance(shows, list) else []
+        shows = [s for s in shows if isinstance(s, dict)] if isinstance(shows, list) else []
+        keep = EVERY_SHOW if every else LATEST
+        more, shows = len(shows) > keep, shows[:keep]
+        if (
+            every and "limit" not in listed and len(shows) >= 20
+        ):  # a Radio Booth that sends its latest 20 only
+            more = True
         archived = archive.listed(settings, "archived_shows")
         if engine.folder_mode(settings):  # which shows are still in the shows folder, to remove
             folder = engine.folder_settings(settings)[0]["shows"]
@@ -524,7 +534,7 @@ class App:
                 elif s.get("show_id") in self._removed | set(settings.get("plex_removed") or []):
                     # (the saved list too: `booth shows remove` in another window adds to it)
                     s["on_disk"] = False
-        return {"shows": shows}
+        return {"shows": shows, "more": more}
 
     def _account_name(self, link: Link) -> str | None:
         try:
@@ -824,7 +834,7 @@ def handler(app: App, key: str, origins: set[str]) -> type[BaseHTTPRequestHandle
             if path == "/api/shows":
                 asked = {k: v[0] for k, v in urllib.parse.parse_qs(query).items()}
                 try:
-                    return self._json(200, app.shows(person(asked.get("who"))))
+                    return self._json(200, app.shows(person(asked.get("who")), asked.get("all") == "1"))
                 except SetupError as e:
                     return self._json(422, {"error": str(e)})
                 except Exception as e:  # noqa: BLE001 - say what on the page

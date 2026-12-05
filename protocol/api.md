@@ -116,8 +116,10 @@ Engineer sends it again on the next check-in without delivering the show twice.
 ## Your shows on Booth's page
 
 `GET /v0/shows` → `{"shows": [...], "allowance": {...}}`: your shows, newest first, with their status
-(`queued`, `making`, `ready`, `delivered`, `failed`, `expired`). Booth's page lists the latest few under **Your
-shows**, so you can copy or remove the ones on this computer. It asks every 30 seconds while it's open and
+(`queued`, `making`, `ready`, `delivered`, `failed`, `expired`): the latest 20, or with `?limit=N` up to 1,000
+(the reply then says `"limit"`: the limit it used; a limit that isn't a whole number is a 400).
+Booth's page lists the latest few under **Your shows**, so you can copy or remove the ones on this computer;
+**Show all** (and `booth shows --all`) asks for `?limit=501`, to list 500 and know whether there are older ones. It asks every 30 seconds while it's open and
 Booth is paired and running (every 5 while a show of yours is on its way), and not while the page is hidden.
 Now and then it also reads `GET /v0/me` for the account's name, shown under **People**.
 

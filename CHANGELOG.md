@@ -4,6 +4,12 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.15
+
+- **See all your shows, not just the latest six.** **Show all** under Your shows on Radio Booth's page lists
+  up to 500 of your shows, so you can copy, archive or remove older ones too. In a terminal:
+  `booth shows --all`, and `booth shows archive N` (or copy, file, remove) takes the number from either list.
+
 ## 0.5.14
 
 - **Archived shows are all in one place.** In Plex, every archived show is now under the artist **Radio

@@ -154,7 +154,7 @@ Under each show on Radio Booth's page, with Plex or a folder:
   `.cue` sheet beside it for players that don't read MP3 chapters. It's made on your computer.
 
 Both go into `Copies/` in your shows folder (with Plex, the `Radio Booth shows` folder in your home folder,
-or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows, and `booth shows remove`,
+or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows (`booth shows --all` up to 500), and `booth shows remove`,
 `booth shows copy` and `booth shows file` do the same.
 
 ### Archiving a show

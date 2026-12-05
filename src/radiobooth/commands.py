@@ -6,6 +6,7 @@ changed settings by itself."""
 from __future__ import annotations
 
 import argparse
+import re
 import shlex
 import socket
 import sys
@@ -212,12 +213,13 @@ def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
     id."""
     got = app.shows(who)
     which = which.strip()
-    n = int(which) if which.isdigit() else 0
-    older = n > len(got["shows"]) or not n and all(s.get("show_id") != which for s in got["shows"])
+    number = re.fullmatch(r"[0-9]+", which) is not None  # not str.isdigit: that takes "²", which int() won't
+    n = int(which) if number else 0
+    older = n > len(got["shows"]) if number else all(s.get("show_id") != which for s in got["shows"])
     if older and got.get("more"):  # past the latest: look in all of them (only then, as that's slower)
         got = app.shows(who, every=True)
     listed = got["shows"]
-    if which.isdigit():
+    if number:
         if sure:  # nobody's asked which show it is: a newer show may have taken its number since
             raise SetupError(
                 "With --yes, name the show by its id (from booth shows), so a newer show can't take its"

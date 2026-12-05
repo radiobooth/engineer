@@ -127,7 +127,10 @@ def build_parser() -> argparse.ArgumentParser:
                 "--for", dest="person", metavar="NAME", help="another person's shows (see booth people)"
             )
             p.add_argument(
-                "--all", dest="every", action="store_true", help="list every show, not just the latest 6"
+                "--all",
+                dest="every",
+                action="store_true",
+                help="list every show (up to 500), not just the latest 6",
             )
             acts = p.add_subparsers(dest="action", metavar="ACTION")
             a = acts.add_parser("list", help="list the latest shows (the default)")

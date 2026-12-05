@@ -900,7 +900,7 @@ async function loadShows() {
     // Quicker while a show asked for in the last hour is on its way, unless another computer makes it.
     const soon = (s) => ["queued", "making", "ready"].includes(s.status) && !s.for_computer &&
       Date.now() - Date.parse(s.created_at) < 3600000;
-    if (data.shows.some(soon) && !showsAll) wait = 5000;  // Show all can be hundreds: not that often
+    if (data.shows.some(soon)) wait = 5000;
     error("shows-error", "");
   } catch (x) {
     if (ask !== showsAsk) return;

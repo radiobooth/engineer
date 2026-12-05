@@ -505,6 +505,10 @@ class App:
         shows = [s for s in shows if isinstance(s, dict)] if isinstance(shows, list) else []
         keep = EVERY_SHOW if every else LATEST
         more, shows = len(shows) > keep, shows[:keep]
+        if (
+            every and "limit" not in listed and len(shows) >= 20
+        ):  # a Radio Booth that sends its latest 20 only
+            more = True
         archived = archive.listed(settings, "archived_shows")
         if engine.folder_mode(settings):  # which shows are still in the shows folder, to remove
             folder = engine.folder_settings(settings)[0]["shows"]

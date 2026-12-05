@@ -642,6 +642,8 @@ def test_all_shows_are_listed_and_numbered_alike(home, monkeypatch, capsys):
     assert "isn't here to do that with" in capsys.readouterr().err
     assert cli.main(["shows", "copy", "10"]) == 1
     assert "`booth shows --all` lists 9" in capsys.readouterr().err
+    assert cli.main(["shows", "remove", "²", "--yes"]) == 1  # not a number: nor a settings problem
+    assert "isn't a show number or id" in capsys.readouterr().err
     monkeypatch.setattr(web, "EVERY_SHOW", 8)
     assert cli.main(["shows", "--all"]) == 0
     assert "These are the latest 8; older shows aren't listed." in capsys.readouterr().out

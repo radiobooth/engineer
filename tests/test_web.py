@@ -505,6 +505,18 @@ def test_the_page_lists_shows_and_asks_for_none(booth, monkeypatch):
     every = json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])
     assert len(every["shows"]) == 8 and every["more"] is True
     assert gets.pop()[2] == "/v0/shows?limit=9"
+    monkeypatch.setattr(web, "EVERY_SHOW", 500)
+    # A Radio Booth that doesn't know limit sends its latest 20: not all of them, as far as anyone can tell.
+    monkeypatch.setattr(
+        web.Link, "get", lambda self, path: {"shows": [{"show_id": f"show_{i}"} for i in range(20)]}
+    )
+    assert json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])["more"] is True
+    monkeypatch.setattr(
+        web.Link,
+        "get",
+        lambda self, path: {"shows": [{"show_id": f"show_{i}"} for i in range(20)], "limit": 9},
+    )
+    assert json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])["more"] is False
     assert config.load()["account_name"] == "Thomas"
     assert call(port, "GET", "/api/shows")[0] == 403  # the page key, as for everything else
 

@@ -560,5 +560,5 @@ def rename(args: argparse.Namespace) -> int:
         return fail("rename", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"This computer is called {done['name']!r} on Radio Booth now.")
     if done["shared"]:
-        say(f"The people sharing it see {done['shared']!r} once Radio Booth running here next checks in.")
+        say(f"Radio Booth running here renames it {done['shared']!r} for the people sharing it too.")
     return 0

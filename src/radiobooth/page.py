@@ -953,7 +953,7 @@ function wire() {
     try {
       const done = await post("rename", {name});
       $("settings-ok").textContent = "This computer is called “" + done.name + "” on Radio Booth now."
-        + (done.shared ? " The people sharing it see “" + done.shared + "” in a minute or so." : "");
+        + (done.shared ? " Radio Booth renames it “" + done.shared + "” for the people sharing it too." : "");
       show($("settings-ok"), true);
       setTimeout(() => show($("settings-ok"), false), 10000);
     } catch (x) { error("settings-error", x.message); }

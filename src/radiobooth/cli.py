@@ -496,6 +496,7 @@ def run(args: argparse.Namespace) -> int:
             from radiobooth import archive
 
             archive.relabel_wait()  # and shows archived by an earlier version are tagged for the shelf
+            engine.telling_wait()  # and the people sharing it are told its new name
     except LinkError as e:
         removed = " This computer was removed from your Radio Booth: run `booth pair` again."
         hint = removed if e.status == 401 else ""

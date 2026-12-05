@@ -353,8 +353,16 @@ class Telling:
 TELLING = Telling()  # one for the whole process, so a round outlives a restart of the check-ins
 
 
+def telling_wait(timeout: float = 60) -> None:
+    """Wait for a round of telling the people sharing this computer its new name (`booth run --once` would
+    otherwise exit in the middle of it)."""
+    if TELLING.lock.acquire(timeout=timeout):
+        TELLING.lock.release()
+
+
 def renamed(
     people: list[dict],
+    token: str,
     name: str,
     sent: float,
     link: Callable[[str], Link],
@@ -369,21 +377,30 @@ def renamed(
     name = name.strip()[:60]
     with config.changing():
         saved = config.load()
+        if saved.get("device_token") != token:  # paired again since: that pairing's name is no news
+            return
+        before = saved.get("name")
         # Not when renamed here (`booth rename`, the page) since that check-in was sent: its name is older.
-        changed = name != saved.get("name") and (saved.get("renamed_at") or 0) <= sent
+        changed = name != before and (saved.get("renamed_at") or 0) <= sent
+        # Only as Booth DJ tidied it when pairing (or a config from before names were kept): not a rename.
+        tidied = not isinstance(before, str) or before.strip()[:60] == name
         if changed:
-            saved = saved | {"name": name, "people_to_tell": [p["id"] for p in people]}
+            told = [] if tidied else [p["id"] for p in people]
+            saved = saved | {"name": name, "people_to_tell": told}
             config.save(saved)  # not in WIRING: check-ins carry on as they are
-        elif name == saved.get("name") and "renamed_at" in saved:  # Booth DJ has it now: no more guarding
+        elif name == before and "renamed_at" in saved:  # Booth DJ has it now: no more guarding
             saved = {k: v for k, v in saved.items() if k != "renamed_at"}  # (from a clock set back, too)
             config.save(saved)
-    if changed:
+    if changed and not tidied:
         log(f"This computer is called {name!r} on Radio Booth now.")
     left = set(saved.get("people_to_tell") or [])
     if any(p["id"] in left for p in people) and telling.lock.acquire(blocking=False):
-        threading.Thread(
-            target=tell_people, args=(people, link, log, telling), name="booth-rename", daemon=True
-        ).start()
+        try:
+            threading.Thread(
+                target=tell_people, args=(people, link, log, telling), name="booth-rename", daemon=True
+            ).start()
+        except RuntimeError:  # no thread to be had: the next check-in tries again
+            telling.lock.release()
 
 
 def tell_people(
@@ -403,8 +420,8 @@ def tell_people(
             done = True
             try:
                 link(p["device_token"]).rename(shared_name(name))
-            except LinkError as e:
-                done = not (e.network or e.status is None or e.status >= 500)
+            except LinkError as e:  # Booth DJ busy (408, 429, 5xx) or out of reach: tried again later
+                done = not (e.network or e.status is None or e.status >= 500 or e.status in (408, 429))
                 if e.status != 401 and (p["id"], name) not in telling.logged:  # 401: they forgot it
                     telling.logged.add((p["id"], name))
                     why = (
@@ -421,6 +438,8 @@ def tell_people(
                         return  # renamed again meanwhile: the next check-in tells them that
                     rest = [i for i in now.get("people_to_tell") or [] if i != p["id"]]
                     config.save(now | {"people_to_tell": rest})
+    except (OSError, ValueError, TimeoutError) as e:  # the settings couldn't be read or saved: next time
+        log(f"Couldn't rename this computer for the people sharing it yet ({e}).")
     finally:
         telling.lock.release()
 
@@ -453,7 +472,8 @@ def desks(
         return out
 
     own = station(settings, log, **station_args)
-    own.named = lambda name, sent: renamed(people, name, sent, link, log, TELLING)
+    token = settings["device_token"]
+    own.named = lambda name, sent: renamed(people, token, name, sent, link, log, TELLING)
     out = [(link(settings["device_token"]), own)]
     for p in people:
 

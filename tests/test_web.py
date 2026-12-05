@@ -1158,7 +1158,7 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
     assert status == 200 and data["shared"] == "x" * 51 + " (shared)"
     config.update({"people_to_tell": []})
     status, data = act(port, key, "rename", {"name": "x" * 60})  # the same name again: nobody to tell
-    assert status == 200 and config.load()["people_to_tell"] == []
+    assert status == 200 and config.load()["people_to_tell"] == [] and data["shared"] is None
 
     # A Booth DJ from before renaming says so plainly.
     def old_dj(self, name):

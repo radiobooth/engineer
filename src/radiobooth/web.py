@@ -723,7 +723,7 @@ class App:
         ):  # the same name again (as it was, maybe not on the phone) tells nobody
             changes["people_to_tell"] = people
         config.update(changes)
-        return {"name": name, "shared": shared_name(name) if people else None}
+        return {"name": name, "shared": shared_name(name) if changes.get("people_to_tell") else None}
 
     def remove_person(self, who: str) -> None:
         if not any(p["id"] == who for p in config.people(config.load())):

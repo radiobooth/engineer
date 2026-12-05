@@ -338,7 +338,7 @@ class App:
                     self._removed.add(show_id)
                     with contextlib.suppress(OSError):  # so the page still says so after a restart
                         removed = [i for i in (config.load().get("plex_removed") or []) if i != show_id]
-                        config.update({"plex_removed": (removed + [show_id])[-50:]})
+                        config.update({"plex_removed": (removed + [show_id])[-archive.KEPT :]})
             except PlexError as e:
                 raise SetupError(f"Couldn't remove that show from Plex ({e}).") from None
             except OSError as e:

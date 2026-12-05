@@ -211,30 +211,31 @@ def person_for(name: str | None) -> tuple[str | None, str]:
 def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
     """The show `which` names: its number in `booth shows` (or `booth shows --all`: the same numbers), or its
     id."""
-    got = app.shows(who)
+    from radiobooth.web import SHOW_ID
+
     which = which.strip()
     number = re.fullmatch(r"[0-9]+", which) is not None  # not str.isdigit: that takes "²", which int() won't
+    if number and sure:  # nobody's asked which show it is: a newer show may have taken its number since
+        raise SetupError(
+            "With --yes, name the show by its id (from booth shows), so a newer show can't take its number."
+        )
+    if not number and not SHOW_ID.fullmatch(which):
+        raise SetupError(f"{which!r} isn't a show number or id from `booth shows`.")
     n = int(which) if number else 0
-    older = n > len(got["shows"]) if number else all(s.get("show_id") != which for s in got["shows"])
-    if older and got.get("more"):  # past the latest: look in all of them (only then, as that's slower)
+    got = app.shows(who)
+    latest = got["shows"]
+    past = not 1 <= n <= len(latest) if number else all(s.get("show_id") != which for s in latest)
+    if past and got.get("more"):  # past the latest: look in all of them (only then, as that's slower)
         got = app.shows(who, every=True)
     listed = got["shows"]
     if number:
-        if sure:  # nobody's asked which show it is: a newer show may have taken its number since
-            raise SetupError(
-                "With --yes, name the show by its id (from booth shows), so a newer show can't take its"
-                " number."
-            )
         if not 1 <= n <= len(listed):
-            raise SetupError(f"There's no show number {n}: `booth shows --all` lists {len(listed)}.")
+            where = "`booth shows --all`" if len(listed) > len(latest) else "`booth shows`"
+            raise SetupError(f"There's no show number {n}: {where} lists {len(listed)}.")
         show = listed[n - 1]
     else:
         show = next((s for s in listed if s.get("show_id") == which), None)
         if show is None:
-            from radiobooth.web import SHOW_ID
-
-            if not SHOW_ID.fullmatch(which):
-                raise SetupError(f"{which!r} isn't a show number or id from `booth shows`.")
             # Older than the list goes: its breaks may still be here, so let the action look for them.
             return {"show_id": which, "title": "", "status": "delivered", "on_disk": True}
     if not can_act(show):

@@ -7,7 +7,7 @@ lines indented): that's what Radio Booth's page shows under "What's new".
 ## 0.5.15
 
 - **See all your shows, not just the latest six.** **Show all** under Your shows on Radio Booth's page lists
-  every show you've kept, so you can copy, archive or remove older ones too. In a terminal:
+  up to 500 of your shows, so you can copy, archive or remove older ones too. In a terminal:
   `booth shows --all`, and `booth shows archive N` (or copy, file, remove) takes the number from either list.
 
 ## 0.5.14

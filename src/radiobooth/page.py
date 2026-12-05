@@ -924,7 +924,12 @@ function wire() {
   });
   $("updated-go").onclick = () => location.reload();
   $("who").onchange = whoChanged;
-  $("shows-all").onclick = () => { showsAll = !showsAll; showsAsk += 1; loadShows(); };
+  $("shows-all").onclick = () => {
+    showsAll = !showsAll;
+    $("shows-all").textContent = showsAll ? "Show only the latest" : "Show all";  // now, even if asking fails
+    showsAsk += 1;
+    loadShows();
+  };
   $("add-person").onclick = () => {
     adding = !adding;
     error("settings-error", "");

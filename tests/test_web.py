@@ -499,7 +499,12 @@ def test_the_page_lists_shows_and_asks_for_none(booth, monkeypatch):
     # Show all: every show the account keeps.
     every = json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])
     assert len(every["shows"]) == 9 and every["more"] is False
-    assert gets.pop()[2] == f"/v0/shows?limit={web.EVERY_SHOW}"
+    assert gets.pop()[2] == f"/v0/shows?limit={web.EVERY_SHOW + 1}"
+    # Past the most it lists, it says so rather than call that all of them.
+    monkeypatch.setattr(web, "EVERY_SHOW", 8)
+    every = json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])
+    assert len(every["shows"]) == 8 and every["more"] is True
+    assert gets.pop()[2] == "/v0/shows?limit=9"
     assert config.load()["account_name"] == "Thomas"
     assert call(port, "GET", "/api/shows")[0] == 403  # the page key, as for everything else
 

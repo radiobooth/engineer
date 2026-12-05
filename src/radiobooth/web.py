@@ -58,7 +58,7 @@ HOST = "127.0.0.1"
 PORT = 48231  # the same address each time when it's free, so a page left open finds Booth again
 COOKIE = "booth_key"
 LATEST = 6  # shows in the Your shows list, until Show all
-EVERY_SHOW = 500  # Show all asks for this many: Radio Booth keeps no more per listener than that
+EVERY_SHOW = 500  # Show all lists up to this many; "more" says when there are older ones still
 SHOW_ID = re.compile(r"show_[0-9a-z]{1,40}")  # Booth DJ's ids, checked before they go into a path
 PAIR_ASK_S = 600  # how long the page's question about another account's pairing code stays open
 NAME_S = 600  # how often the shows list also asks Radio Booth for the account's name (renamed on the phone)
@@ -485,12 +485,12 @@ class App:
         """For the page's Your shows list: the latest shows, to copy or remove the ones here, for this
         computer's own account or (`who`) another person sharing it. Shows are asked for on the phone.
         `every`: all the shows the account keeps, not just the latest (Show all, `booth shows --all`).
-        "more": whether there are more than the latest to show."""
+        "more": whether there are older shows than those listed (past the latest, or past EVERY_SHOW)."""
         paired = self._paired  # before the settings: a pairing saved after this makes the name stale
         settings = config.load()
         link = self._link(settings, who)
         try:
-            listed = link.get(f"/v0/shows?limit={EVERY_SHOW}" if every else "/v0/shows")
+            listed = link.get(f"/v0/shows?limit={EVERY_SHOW + 1}" if every else "/v0/shows")
         except LinkError as e:
             raise self._said(e, who=who) from None
         if not who and time.monotonic() - self._named > NAME_S:  # whose Booth this is, for People
@@ -503,8 +503,8 @@ class App:
                         config.update({"account_name": name})
         shows = listed.get("shows")
         shows = [s for s in shows if isinstance(s, dict)] if isinstance(shows, list) else []
-        more = not every and len(shows) > LATEST
-        shows = shows if every else shows[:LATEST]
+        keep = EVERY_SHOW if every else LATEST
+        more, shows = len(shows) > keep, shows[:keep]
         archived = archive.listed(settings, "archived_shows")
         if engine.folder_mode(settings):  # which shows are still in the shows folder, to remove
             folder = engine.folder_settings(settings)[0]["shows"]

@@ -692,10 +692,11 @@ function showOff() {
 function renderShows(list, listed = true, more = false) {
   const ul = $("shows");
   show(ul, list.length > 0);
-  $("shows-text").textContent = !listed ? "" : list.length ? (showsAll ? "All of them" : "The latest ones") +
+  $("shows-text").textContent = !listed ? "" : list.length ? (!showsAll ? "The latest ones" : more ?
+    "The latest " + list.length + " (older ones aren't listed)" : "All of them") +
     ". Take one with you, or archive or remove it when you're done."
     : "No shows yet. Ask for one on your phone.";
-  show($("shows-all"), listed && (more || showsAll));
+  show($("shows-all"), listed && (more || showsAll));  // more, with Show all on: past the most it lists
   $("shows-all").textContent = showsAll ? "Show only the latest" : "Show all";
   ul.replaceChildren(...list.map((s) => {
     const li = document.createElement("li");
@@ -899,7 +900,7 @@ async function loadShows() {
     // Quicker while a show asked for in the last hour is on its way, unless another computer makes it.
     const soon = (s) => ["queued", "making", "ready"].includes(s.status) && !s.for_computer &&
       Date.now() - Date.parse(s.created_at) < 3600000;
-    if (data.shows.some(soon)) wait = 5000;
+    if (data.shows.some(soon) && !showsAll) wait = 5000;  // Show all can be hundreds: not that often
     error("shows-error", "");
   } catch (x) {
     if (ask !== showsAsk) return;

@@ -210,17 +210,21 @@ def person_for(name: str | None) -> tuple[str | None, str]:
 def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
     """The show `which` names: its number in `booth shows` (or `booth shows --all`: the same numbers), or its
     id."""
-    listed = app.shows(who, every=True)["shows"]
+    got = app.shows(who)
     which = which.strip()
+    n = int(which) if which.isdigit() else 0
+    older = n > len(got["shows"]) or not n and all(s.get("show_id") != which for s in got["shows"])
+    if older and got.get("more"):  # past the latest: look in all of them (only then, as that's slower)
+        got = app.shows(who, every=True)
+    listed = got["shows"]
     if which.isdigit():
         if sure:  # nobody's asked which show it is: a newer show may have taken its number since
             raise SetupError(
                 "With --yes, name the show by its id (from booth shows), so a newer show can't take its"
                 " number."
             )
-        n = int(which)
         if not 1 <= n <= len(listed):
-            raise SetupError(f"There's no show number {n}: `booth shows` lists {len(listed)}.")
+            raise SetupError(f"There's no show number {n}: `booth shows --all` lists {len(listed)}.")
         show = listed[n - 1]
     else:
         show = next((s for s in listed if s.get("show_id") == which), None)
@@ -243,7 +247,7 @@ def shows(args: argparse.Namespace) -> int:
         app = make_app()
         who, whose = person_for(args.person)
         if action == "list":
-            return list_shows(app, who, whose, every=args.every)
+            return list_shows(app, who, whose, every=args.every, person=args.person)
         show = pick_show(app, who, args.show, sure=action in ("remove", "archive") and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
@@ -256,7 +260,7 @@ def shows(args: argparse.Namespace) -> int:
         return fail("shows", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
-def list_shows(app, who: str | None, whose: str, every: bool = False) -> int:
+def list_shows(app, who: str | None, whose: str, every: bool = False, person: str | None = None) -> int:
     folder = engine.folder_mode(config.load())
     got = app.shows(who, every)
     listed = got["shows"]
@@ -275,8 +279,10 @@ def list_shows(app, who: str | None, whose: str, every: bool = False) -> int:
             "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
             " file N, booth shows archive N, booth shows remove N"
         )
-    if got.get("more"):
-        say("\nOlder shows too: booth shows --all" + (f" --for {shlex.quote(whose)}" if who else ""))
+    if got.get("more") and every:
+        say(f"\nThese are the latest {len(listed)}; older shows aren't listed.")
+    elif got.get("more"):
+        say("\nOlder shows too: booth shows --all" + (f" --for {shlex.quote(person)}" if person else ""))
     return 0
 
 

@@ -633,9 +633,18 @@ def test_all_shows_are_listed_and_numbered_alike(home, monkeypatch, capsys):
     assert cli.main(["shows", "--all"]) == 0
     out = capsys.readouterr().out
     assert out.startswith("All the shows:") and "9. Old 5" in out and "show_old5" in out
-    assert "Older shows too" not in out and f"/v0/shows?limit={web.EVERY_SHOW}" in asked
+    assert "Older shows too" not in out and f"/v0/shows?limit={web.EVERY_SHOW + 1}" in asked
+    asked.clear()
+    assert cli.main(["shows", "copy", "3"]) == 1  # among the latest: they're all it asks for
+    assert "/v0/shows" in asked and not any("limit" in p for p in asked)
+    capsys.readouterr()
     assert cli.main(["shows", "copy", "9"]) == 1  # show 9 is found (not "no show number 9"), but failed
     assert "isn't here to do that with" in capsys.readouterr().err
+    assert cli.main(["shows", "copy", "10"]) == 1
+    assert "`booth shows --all` lists 9" in capsys.readouterr().err
+    monkeypatch.setattr(web, "EVERY_SHOW", 8)
+    assert cli.main(["shows", "--all"]) == 0
+    assert "These are the latest 8; older shows aren't listed." in capsys.readouterr().out
 
 
 def test_settings_saved_by_two_processes_at_once_are_both_kept(home):

@@ -1,7 +1,7 @@
-"""`booth status`, `booth shows` and `booth people`: what Radio Booth's page shows and does, in a terminal,
-for computers without a browser (a NAS, a server, a container). They do it through the page's own `App`, so
-the two can't drift apart, and leave check-ins to the `booth run` (or app) running here, which notices
-changed settings by itself."""
+"""`booth status`, `booth shows`, `booth people` and `booth rename`: what Radio Booth's page shows and does,
+in a terminal, for computers without a browser (a NAS, a server, a container). They do it through the page's
+own `App`, so the two can't drift apart, and leave check-ins to the `booth run` (or app) running here, which
+notices changed settings by itself."""
 
 from __future__ import annotations
 
@@ -541,4 +541,28 @@ def plex_user(app, who: str, name: str, user: str | None, nobody: bool) -> int:
     say(f"From now on, Radio Booth shares {name}'s new playlists with Plex user {chosen['title']}.")
     if said:
         say(said)
+    return 0
+
+
+# booth rename
+
+
+def rename(args: argparse.Namespace) -> int:
+    try:
+        if not config.load().get("device_token"):
+            return fail(
+                "rename",
+                "this computer isn't connected to a Radio Booth account yet. Run `booth pair` first.",
+            )
+        done = make_app().rename(args.name)
+    except SetupError as e:
+        return fail("rename", str(e))
+    except (OSError, ValueError) as e:  # the settings couldn't be read (damaged) or saved
+        return fail("rename", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
+    say(f"This computer is called {done['name']!r} on Radio Booth now.")
+    if done["missed"]:
+        say(
+            f"Couldn't rename it for {', '.join(done['missed'])} (Radio Booth didn't answer). Run booth"
+            " rename again later to try again."
+        )
     return 0

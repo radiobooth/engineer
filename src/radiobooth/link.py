@@ -40,6 +40,12 @@ class LinkError(Exception):
         self.network = network  # no answer came back (the request may or may not have arrived)
 
 
+def shared_name(computer: str) -> str:
+    """What a person sharing this computer's Radio Booth calls it: its name with " (shared)" after it, within
+    the 60 characters Booth DJ keeps of a name."""
+    return f"{computer[:51].rstrip()} (shared)"
+
+
 class PackageError(Exception):
     """Booth DJ sent a show package this machine won't use (reported back as a failed delivery)."""
 
@@ -146,6 +152,13 @@ class Link:
         if not isinstance(token, str) or not token:
             raise LinkError("Radio Booth accepted the code but sent no device token.")
         return token
+
+    def rename(self, name: str) -> str:
+        """Call this pairing something else on the listener's Radio Booth (the phone page's computers list).
+        Returns the name as Booth DJ kept it (spaces tidied)."""
+        _, data = self.post("/v0/rename", {"name": name})
+        kept = data.get("name")
+        return kept if isinstance(kept, str) and kept else name
 
     # Shows
 
@@ -273,6 +286,9 @@ class Station:
     scratch: Callable[[], Path] | None = None
     busy: Callable[[bool], None] | None = None
     mixing: threading.Lock | None = None  # held while a file is made and uploaded (see send_file)
+    # This computer's own account only: told the computer's name as Booth DJ has it, at each check-in where
+    # Booth DJ says it, so a rename on the phone page shows here too.
+    named: Callable[[str], None] | None = None
 
 
 # Shows being sent as one file, across restarts of the check-in loop (which make new Stations).
@@ -480,6 +496,11 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
     to carry: on network trouble it doubles, 10 s up to 5 minutes. Only a 401 (not paired) raises."""
     try:
         reply = link.checkin(waiting=dict(station.waiting))
+        if station.named and isinstance(reply.get("name"), str) and reply["name"].strip():
+            try:
+                station.named(reply["name"])
+            except (OSError, ValueError) as e:  # the settings couldn't be saved: try again next check-in
+                station.log(f"Couldn't save this computer's new name ({e}).")
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}
         for show_id in set(station.waiting_since) - asked:  # made elsewhere, removed, or timed out
             forget(station, show_id)

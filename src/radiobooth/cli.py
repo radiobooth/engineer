@@ -50,6 +50,10 @@ COMMANDS["people"] = (
     "Make shows for other people with their own Radio Booth account too, from the same music (Add another"
     " person on Radio Booth's page)."
 )
+COMMANDS["rename"] = (
+    "Call this computer something else on Radio Booth (as your phone lists it), for you and everyone sharing"
+    " it."
+)
 COMMANDS["app"] = (
     "Run Radio Booth with its page in your browser (setup, status, settings), or open the page of the Radio "
     "Booth already running here."
@@ -179,6 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
             a.add_argument(
                 "--nobody", action="store_true", help="stop sharing; their playlists stay in yours"
             )
+        if name == "rename":
+            p.add_argument("name", help="the new name (in quotes if it has spaces)")
         if name == "run":
             p.add_argument(
                 "--library",
@@ -776,6 +782,7 @@ def dispatch(argv: list[str] | None) -> int:
 
     commands = {
         "people": more.people,
+        "rename": more.rename,
         "shows": more.shows,
         "status": more.status,
         "app": app,

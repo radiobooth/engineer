@@ -1104,3 +1104,118 @@ def test_the_page_links_the_licenses_it_serves(booth):
     status, headers, body = call(port, "GET", "/licenses", headers={"Cookie": f"{web.COOKIE}={key}"})
     assert status == 200 and headers["Content-Type"] == "text/plain; charset=utf-8"
     assert b"GNU GENERAL PUBLIC LICENSE" in body and b"Radio Booth" in body
+
+
+def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth, monkeypatch):
+    app, port, key, _ = booth
+    config.update(
+        {
+            "device_token": "be_own",
+            "server": "https://booth.example",
+            "name": "Gardner",
+            "people": [
+                {
+                    "id": "p_jen",
+                    "device_token": "be_jen",
+                    "name": "Jennifer",
+                    "server": "https://booth.example",
+                },
+                {
+                    "id": "p_gone",
+                    "device_token": "be_gone",
+                    "name": "Mike",
+                    "server": "https://booth.example",
+                },
+                {
+                    "id": "p_away",
+                    "device_token": "be_away",
+                    "name": "Randy",
+                    "server": "https://booth.example",
+                },
+            ],
+        }
+    )
+    renamed = []
+
+    def rename(self, name):
+        renamed.append((self.server, self.token, name))
+        if self.token == "be_gone":  # Mike's account forgot this computer: nothing to rename, nothing to say
+            raise LinkError("Radio Booth: Unknown computer.", 401)
+        if self.token == "be_away":
+            raise LinkError("Radio Booth didn't answer.", network=True)
+        if name == "linus":
+            raise LinkError("Radio Booth: You already have a computer called linus. Pick another name.", 409)
+        return " ".join(name.split())
+
+    monkeypatch.setattr(web.Link, "rename", rename)
+    for bad in ("", "   ", "a" * 61, "nul\x00"):
+        status, data = act(port, key, "rename", {"name": bad})
+        assert status == 422 and data["error"], bad
+    assert renamed == []
+    status, data = act(port, key, "rename", {"name": "linus"})
+    assert status == 422 and "already have a computer called linus" in data["error"]
+    assert config.load()["name"] == "Gardner"  # nothing changed here either
+
+    status, data = act(port, key, "rename", {"name": "  nash  "})
+    assert status == 200 and data == {"name": "nash", "missed": ["Randy"]}
+    assert config.load()["name"] == "nash"
+    assert renamed[-3:] == [
+        ("https://booth.example", "be_jen", "nash (shared)"),
+        ("https://booth.example", "be_gone", "nash (shared)"),
+        ("https://booth.example", "be_away", "nash (shared)"),
+    ]
+    # A long name keeps " (shared)" within the 60 characters a name can have.
+    status, data = act(port, key, "rename", {"name": "x" * 60})
+    assert status == 200 and renamed[-3][2] == "x" * 51 + " (shared)"
+
+    # A Booth DJ from before renaming says so plainly.
+    def old_dj(self, name):
+        raise LinkError("Radio Booth: Not Found", 404)
+
+    monkeypatch.setattr(web.Link, "rename", old_dj)
+    status, data = act(port, key, "rename", {"name": "nash"})
+    assert status == 422 and "can't rename computers yet" in data["error"]
+
+
+def test_a_rename_on_the_phone_page_reaches_this_computer_at_check_in(tmp_path, monkeypatch):
+    monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "cfg" / "config.json"))
+    shared = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    settings = {
+        "device_token": "be_own",
+        "server": "https://booth.example",
+        "name": "Gardner",
+        "plex_url": "http://plex",
+        "plex_token": "t",
+        "breaks_library": "Radio Booth",
+        "breaks_dir": str(tmp_path),
+        "people": [shared, {**shared, "id": "p_sam", "device_token": "be_sam", "name": "Sam"}],
+    }
+    config.save(settings)
+    renamed, log = [], []
+
+    class Told:
+        def __init__(self, server, token):
+            self.token = token
+
+        def rename(self, name):
+            renamed.append((self.token, name))
+            if self.token == "be_sam":
+                raise LinkError("Radio Booth didn't answer.", network=True)
+            return name
+
+    found, _ = engine.desks(settings, log.append, Told)
+    own, theirs = found[0][1], found[1][1]
+    assert theirs.named is None  # their check-ins say "Gardner (shared)": never this computer's own name
+    own.named("Gardner")
+    assert log == [] and renamed == []
+    own.named("nash")
+    own.named("nash")
+    assert config.load()["name"] == "nash"
+    assert renamed == [("be_jen", "nash (shared)"), ("be_sam", "nash (shared)")]
+    assert log == [
+        "This computer is called 'nash' on Radio Booth now.",
+        "Sam: couldn't rename this computer on their Radio Booth too (Radio Booth didn't answer.).",
+    ]
+    config.update({"name": "Den PC"})  # renamed here (booth rename): already told everyone
+    own.named("Den PC")
+    assert len(renamed) == 2

@@ -25,6 +25,7 @@ from radiobooth.link import (
     LinkError,
     PackageError,
     Station,
+    check_in,
     handle,
     run,
     run_all,
@@ -42,7 +43,7 @@ class FakeDJ:
     def __init__(self):
         self.calls, self.queue, self.pairs = [], [], []
         self.catalogs, self.results, self.files = [], [], {}
-        self.checkins = []
+        self.checkins, self.renames, self.name = [], [], None
         self.file_calls, self.uploads, self.file_replies = [], {}, {}
         self.catalog_reply = (202, {"status": "making"})
         dj = self
@@ -81,7 +82,11 @@ class FakeDJ:
                         )
                     dj.checkins.append(data)
                     shows = dj.queue.pop(0) if dj.queue else []
-                    return self.reply(200, {"next_checkin_s": 10, "shows": shows})
+                    named = {"name": dj.name} if dj.name is not None else {}
+                    return self.reply(200, {"next_checkin_s": 10, "shows": shows, **named})
+                if self.path == "/v0/rename":
+                    dj.renames.append(data)
+                    return self.reply(200, {"name": " ".join(data["name"].split())})
                 if "/file/" in self.path:
                     step = self.path.rsplit("/", 1)[1]
                     show_id = self.path.split("/")[3]
@@ -1025,3 +1030,24 @@ def test_a_wait_between_lasting_problems_starts_their_count_again(dj):
     for _ in range(5):
         run(link, st, once=True)
     assert dj.results == [] and st.lasting == {"show_1": 2}
+
+
+def test_rename_and_the_name_booth_dj_says_at_check_in(dj):
+    link = Link(dj.url, "be_secret")
+    assert link.rename(" nash  NAS ") == "nash NAS" and dj.renames == [{"name": " nash  NAS "}]
+    named, log = [], []
+    st = Station(catalog=dict, deliver=lambda p: "x", log=log.append, named=named.append)
+    check_in(link, st)  # a Booth DJ from before renaming says no name: nothing changes
+    dj.name = "nash"
+    check_in(link, st)
+    dj.name = "   "
+    check_in(link, st)
+    assert named == ["nash"]
+
+    def unsaved(name):
+        raise OSError("disk full")
+
+    st.named = unsaved
+    dj.name = "nash"
+    assert check_in(link, st)[0] == 10  # the check-in itself carries on
+    assert log == ["Couldn't save this computer's new name (disk full)."]

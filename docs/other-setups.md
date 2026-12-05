@@ -179,6 +179,8 @@ computer: no pairing again, nobody to add again, and the DJ remembers what was i
    same time, and turn off starting at sign-in there (on Windows, delete the Radio Booth shortcut in
    `shell:startup`). Renaming it back undoes the move.
 4. Start Radio Booth on the new computer and make a short show to check it.
+5. Your phone still lists it under the old computer's name. To call it something else, tap **Rename** next to
+   it on your phone, or run `docker exec booth booth rename "NAS"` (in quotes if it has spaces).
 
 Settings that only made sense on the old computer, such as where it found the breaks folder or Plex, are
 overridden by the environment settings above.
@@ -221,6 +223,7 @@ within a few seconds; there's nothing to restart.
 | Their shows | `booth shows --for Sam` |
 | Their Plex user | `booth people plex Sam` lists your Plex users; `booth people plex Sam 2` picks one |
 | Removing them | `booth people remove Sam` |
+| **This computer's name**, **Rename** | `booth rename "Den PC"` |
 
 Updates and starting at sign-in are for the Windows and Mac apps: as a command, update with
 `uv tool upgrade radiobooth` (or a new Docker image), and start it with your system (systemd, Docker).

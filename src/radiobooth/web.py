@@ -46,7 +46,7 @@ from radiobooth import (
     qr,
     update,
 )
-from radiobooth.link import Link, LinkError
+from radiobooth.link import Link, LinkError, shared_name
 from radiobooth.link import sending as link_sending
 from radiobooth.onboard import SetupError
 from radiobooth.sources.plex import PlexClient, PlexError
@@ -557,7 +557,7 @@ class App:
             # computer's unfinished shows over (Radio Booth hands those to a computer paired again under the
             # same name), while the same person added again does get theirs back.
             computer = settings.get("name") or self.setup._name
-            token = Link(main.server).redeem(code, f"{computer} (shared)")
+            token = Link(main.server).redeem(code, shared_name(computer))
         except LinkError as e:
             if e.status == 404:
                 raise SetupError(
@@ -692,6 +692,34 @@ class App:
         self.engine.start()
         return {"said": said}
 
+    def rename(self, name: str) -> dict:
+        """Call this computer something else on Radio Booth (moved to new hardware, say): on its own account,
+        as the phone page lists it, and on each other person's, as "NAME (shared)" (as `add_person` pairs
+        them). {"name": the name kept, "missed": people whose account couldn't be told}."""
+        name = " ".join(name.split())
+        if not name:
+            raise SetupError("Type a name for this computer.")
+        if len(name) > 60 or not name.isprintable():
+            raise SetupError("Keep the name to one line of up to 60 characters.")
+        settings = config.load()
+        try:
+            name = self._link(settings).rename(name)
+        except LinkError as e:
+            if e.status == 404:  # a Booth DJ from before renaming
+                raise SetupError("Radio Booth can't rename computers yet. Try again later.") from None
+            raise self._said(e) from None
+        config.update({"name": name})
+        missed = []
+        for p in config.people(settings):
+            try:
+                Link(settings.get("server") or self.server(), p["device_token"], timeout=30).rename(
+                    shared_name(name)
+                )
+            except LinkError as e:
+                if e.status != 401:  # 401: their account forgot this computer, so nothing to rename there
+                    missed.append(p["name"])
+        return {"name": name, "missed": missed}
+
     def remove_person(self, who: str) -> None:
         if not any(p["id"] == who for p in config.people(config.load())):
             raise SetupError("Radio Booth doesn't make shows for that person any more.")
@@ -727,6 +755,8 @@ class App:
             return self.add_person(str(body.get("code", "")))
         elif action == "person_plex":
             return self.person_plex(str(body.get("id", "")), body.get("user"))
+        elif action == "rename":
+            return self.rename(str(body.get("name") or ""))
         elif action == "remove_person":
             self.remove_person(str(body.get("id", "")))
         elif action == "pair":

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from radiobooth import config, history, plexshare
-from radiobooth.link import Link, LinkError, Station
+from radiobooth.link import Link, LinkError, Station, shared_name
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
 from radiobooth.sources import folder as folder_source
@@ -369,7 +369,24 @@ def desks(
             out.delivers_to = delivers_to
         return out
 
-    out = [(link(settings["device_token"]), station(settings, log, **station_args))]
+    own = station(settings, log, **station_args)
+
+    def named(name: str) -> None:
+        """Renamed on the phone page: Booth's page and `booth status` say the new name, and the people sharing
+        this computer see it as "NAME (shared)" (as `booth rename` and Rename on the page do it)."""
+        name = name.strip()[:60]
+        if name == config.load().get("name"):  # as it was, or renamed here already (App.rename)
+            return
+        config.update({"name": name})  # not in WIRING: check-ins carry on as they are
+        log(f"This computer is called {name!r} on Radio Booth now.")
+        for p in people:
+            try:
+                link(p["device_token"]).rename(shared_name(name))
+            except LinkError as e:
+                log(f"{p['name']}: couldn't rename this computer on their Radio Booth too ({e}).")
+
+    own.named = named
+    out = [(link(settings["device_token"]), own)]
     for p in people:
 
         def said(msg: str, name: str = p["name"]) -> None:

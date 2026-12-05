@@ -633,6 +633,10 @@ class App:
             raise SetupError("That took a while. Get a new code on the phone and try again.")
         name = pending["name"]
         if choice == "add":
+            # Traded under this computer's own name: "NAME (shared)" on their phone, as add_person pairs it.
+            with contextlib.suppress(LinkError):
+                computer = config.load().get("name") or self.setup._name
+                Link(pending["server"], pending["token"], timeout=30).rename(shared_name(computer))
             self._add(pending["token"], name, pending["server"])
             return {"added": name}
         # Their account becomes this computer's own: not also another person on it.
@@ -713,7 +717,12 @@ class App:
             raise self._said(e) from None
         # The people sharing it are told by the Radio Booth running here as it checks in (engine.renamed).
         people = [p["id"] for p in config.people(settings)]
-        config.update({"name": name, "renamed_at": time.time(), "people_to_tell": people})
+        changes: dict = {"name": name, "renamed_at": time.time()}
+        if name != settings.get(
+            "name"
+        ):  # the same name again (as it was, maybe not on the phone) tells nobody
+            changes["people_to_tell"] = people
+        config.update(changes)
         return {"name": name, "shared": shared_name(name) if people else None}
 
     def remove_person(self, who: str) -> None:

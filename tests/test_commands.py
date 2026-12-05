@@ -1069,4 +1069,10 @@ def test_booth_rename(home, monkeypatch, capsys):
     jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
     config.update({"people": [jen]})
     assert cli.main(["rename", "Den PC"]) == 0
-    assert "renames it 'Den PC (shared)' for the people sharing it too" in capsys.readouterr().out
+    assert (
+        "renames it 'Den PC (shared)' for the people sharing it too once it runs here"
+        in capsys.readouterr().out
+    )
+    monkeypatch.setattr(commands, "running", lambda: True)
+    assert cli.main(["rename", "nash"]) == 0
+    assert "for the people sharing it too.\n" in capsys.readouterr().out

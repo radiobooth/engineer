@@ -353,11 +353,11 @@ class Telling:
 TELLING = Telling()  # one for the whole process, so a round outlives a restart of the check-ins
 
 
-def telling_wait(timeout: float = 60) -> None:
+def telling_wait() -> None:
     """Wait for a round of telling the people sharing this computer its new name (`booth run --once` would
-    otherwise exit in the middle of it)."""
-    if TELLING.lock.acquire(timeout=timeout):
-        TELLING.lock.release()
+    otherwise exit in the middle of it). Each try has its Link's timeout, so it ends."""
+    with TELLING.lock:
+        pass
 
 
 def renamed(
@@ -379,13 +379,13 @@ def renamed(
         saved = config.load()
         if saved.get("device_token") != token:  # paired again since: that pairing's name is no news
             return
-        before = saved.get("name")
+        before, at = saved.get("name"), saved.get("renamed_at")
         # Not when renamed here (`booth rename`, the page) since that check-in was sent: its name is older.
-        changed = name != before and (saved.get("renamed_at") or 0) <= sent
+        changed = name != before and (at if isinstance(at, int | float) else 0) <= sent
         # Only as Booth DJ tidied it when pairing (or a config from before names were kept): not a rename.
-        tidied = not isinstance(before, str) or before.strip()[:60] == name
+        tidied = not isinstance(before, str) or before.strip()[:60].strip() == name
         if changed:
-            told = [] if tidied else [p["id"] for p in people]
+            told = (saved.get("people_to_tell") or []) if tidied else [p["id"] for p in people]
             saved = saved | {"name": name, "people_to_tell": told}
             config.save(saved)  # not in WIRING: check-ins carry on as they are
         elif name == before and "renamed_at" in saved:  # Booth DJ has it now: no more guarding

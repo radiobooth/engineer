@@ -1033,7 +1033,9 @@ def test_a_new_pairing_with_someone_elses_code_asks_first(booth, monkeypatch):
 
     monkeypatch.setattr(web.Link, "redeem", redeem)
     monkeypatch.setattr(web.Link, "get", get)
+    monkeypatch.setattr(web.Link, "rename", lambda self, name: renamed.append((self.token, name)) or name)
     monkeypatch.setattr(app.engine, "start", lambda: None)
+    renamed = []
 
     # Jennifer's code in Booth's own pairing box: nothing changes until the page's question is answered.
     status, data = act(port, key, "pair", {"code": "JENN-0001"})
@@ -1041,6 +1043,7 @@ def test_a_new_pairing_with_someone_elses_code_asks_first(booth, monkeypatch):
     assert config.load()["device_token"] == "be_own" and config.people(config.load()) == []
     assert act(port, key, "pair_choice", {"choice": "maybe"})[0] == 422
     assert act(port, key, "pair_choice", {"choice": "add"}) == (200, {"added": "Jennifer"})
+    assert renamed == [("be_jen", "Den PC (shared)")]  # as Add another person would have paired it
     [jen] = config.people(config.load())
     assert jen["device_token"] == "be_jen" and config.load()["device_token"] == "be_own"
     status, data = act(port, key, "pair_choice", {"choice": "add"})  # answered once only
@@ -1153,6 +1156,9 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
     # A long name keeps " (shared)" within the 60 characters a name can have.
     status, data = act(port, key, "rename", {"name": "x" * 60})
     assert status == 200 and data["shared"] == "x" * 51 + " (shared)"
+    config.update({"people_to_tell": []})
+    status, data = act(port, key, "rename", {"name": "x" * 60})  # the same name again: nobody to tell
+    assert status == 200 and config.load()["people_to_tell"] == []
 
     # A Booth DJ from before renaming says so plainly.
     def old_dj(self, name):
@@ -1206,11 +1212,18 @@ def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tm
     assert all(theirs.named is None for _, theirs in found[1:])  # theirs say "Gardner (shared)"
     now = time.time()
     own.named("Gardner", now)
-    # Saved as it was typed, kept tidied by Booth DJ when it paired: the same name, not a rename.
-    config.update({"name": " Gardner "})
+    # Saved as it was typed, kept tidied by Booth DJ when it paired: the same name, not a rename, and whoever
+    # was still to be told stays so.
+    config.update({"name": " Gardner ", "people_to_tell": ["p_ghost"]})
     own.named("Gardner", now)
+    long = "x" * 59 + " " + "y" * 10  # cut at the space: Booth DJ keeps 59 x's and a space
+    config.update({"name": long})
+    own.named(long.strip()[:60], now)
     settle()
-    assert log == [] and renamed == [] and config.load()["name"] == "Gardner"
+    assert log == [] and renamed == [] and config.load()["name"] == "x" * 59
+    assert config.load()["people_to_tell"] == ["p_ghost"]
+    config.update({"name": "Gardner", "people_to_tell": [], "renamed_at": "damaged"})  # as if it were 0
+    own.named("Gardner", now)
     # Paired again (a new token) while a check-in on the old one was on its way: its name is no news.
     config.update({"device_token": "be_new"})
     own.named("Old PC", now)

@@ -501,7 +501,7 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
         if station.named and isinstance(reply.get("name"), str) and reply["name"].strip():
             try:
                 station.named(reply["name"], sent)
-            except (OSError, ValueError) as e:  # the settings couldn't be saved: try again next check-in
+            except (OSError, ValueError, TypeError) as e:  # the settings couldn't be saved (or are damaged)
                 station.log(f"Couldn't save this computer's new name ({e}).")
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}
         for show_id in set(station.waiting_since) - asked:  # made elsewhere, removed, or timed out

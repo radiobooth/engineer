@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -1036,18 +1037,41 @@ def test_rename_and_the_name_booth_dj_says_at_check_in(dj):
     link = Link(dj.url, "be_secret")
     assert link.rename(" nash  NAS ") == "nash NAS" and dj.renames == [{"name": " nash  NAS "}]
     named, log = [], []
-    st = Station(catalog=dict, deliver=lambda p: "x", log=log.append, named=named.append)
+    before = time.time()
+    st = Station(
+        catalog=dict, deliver=lambda p: "x", log=log.append, named=lambda n, sent: named.append((n, sent))
+    )
     check_in(link, st)  # a Booth DJ from before renaming says no name: nothing changes
     dj.name = "nash"
     check_in(link, st)
     dj.name = "   "
     check_in(link, st)
-    assert named == ["nash"]
+    [(name, sent)] = named
+    assert name == "nash" and before <= sent <= time.time()  # when that check-in was sent
 
-    def unsaved(name):
+    def unsaved(name, sent):
         raise OSError("disk full")
 
     st.named = unsaved
     dj.name = "nash"
     assert check_in(link, st)[0] == 10  # the check-in itself carries on
     assert log == ["Couldn't save this computer's new name (disk full)."]
+
+
+def test_pairing_again_keeps_the_name_it_has_now(dj, cfg, monkeypatch):
+    """Renamed since it paired: pairing again under that name keeps its unfinished shows (Radio Booth hands
+    them over by name), on the page as in `booth pair`."""
+    from radiobooth import websetup
+
+    monkeypatch.setattr("socket.gethostname", lambda: "host-1")
+    assert main(["pair", "ABCD-2345", "--server", dj.url]) == 0
+    assert dj.pairs[-1]["name"] == "host-1"
+    config.update({"name": "Studio"})
+    assert main(["pair", "ABCD-2345", "--server", dj.url, "--replace"]) == 0
+    assert dj.pairs[-1]["name"] == "Studio" and config.load()["name"] == "Studio"
+    assert main(["pair", "ABCD-2345", "--server", dj.url, "--replace", "--name", "Den"]) == 0
+    assert dj.pairs[-1]["name"] == "Den"
+
+    page = websetup.WebSetup(lambda: dj.url, None, on_saved=lambda: None)
+    config.update({"name": "nash"})  # renamed on the phone while the page was open
+    assert page.pair("ABCD-2345") == "nash" and dj.pairs[-1]["name"] == "nash"

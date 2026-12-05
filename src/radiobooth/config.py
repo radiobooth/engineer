@@ -96,6 +96,17 @@ def changing(wait_s: float = 30):
             unlock_close(f)
 
 
+def saved_name() -> str:
+    """What this computer is called on Radio Booth (as paired, or renamed since), else its host name."""
+    import socket
+
+    try:
+        name = load().get("name")
+    except (OSError, ValueError):  # being written, or damaged
+        name = None
+    return name if isinstance(name, str) and name.strip() else socket.gethostname()
+
+
 def update(changes: dict) -> dict:
     """Change some settings and keep the rest. One change at a time, so two parts of Booth saving at once
     (the page and setup, say) never lose each other's settings."""

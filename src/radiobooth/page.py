@@ -603,9 +603,8 @@ function render(s) {
     if (who.selectedIndex < 0) { who.value = ""; whoChanged(); }
     show($("who-row"), people.length > 0);
   }
-  const called = s.account.name || "this computer";
-  $("name-text").textContent = "Your phone lists it as “" + called + "”"
-    + (people.length ? "; the people sharing it see “" + called + " (shared)”." : ".");
+  $("name-text").textContent = "Your phone lists it as “" + (s.account.name || "this computer") + "”"
+    + (people.length && s.account.shared_name ? "; the people sharing it see “" + s.account.shared_name + "”." : ".");
   show($("person-add"), adding);
   $("add-person").textContent = adding ? "Cancel" : "Add another person";
 
@@ -953,8 +952,8 @@ function wire() {
     $("rename").disabled = true;
     try {
       const done = await post("rename", {name});
-      const missed = done.missed.length
-        ? " Couldn't tell " + done.missed.join(", ") + "'s Radio Booth yet: try again later." : "";
+      const missed = done.missed.map((m) => " Couldn't rename it for " + m.name + ": " + m.error
+        + (m.again ? " Radio Booth tries again for them while it's running." : "")).join("");
       $("settings-ok").textContent = "This computer is called “" + done.name + "” on Radio Booth now." + missed;
       show($("settings-ok"), true);
       setTimeout(() => show($("settings-ok"), false), 10000);

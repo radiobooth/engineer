@@ -46,6 +46,24 @@ def shared_name(computer: str) -> str:
     return f"{computer[:51].rstrip()} (shared)"
 
 
+def rename_shared(people: list[dict], name: str, link_for: Callable[[str], Link]) -> list[dict]:
+    """Tell each person sharing this computer's Radio Booth that it's called `name` now (as "NAME (shared)",
+    see shared_name). `link_for(device token)`. Returns those whose Radio Booth couldn't be told:
+    {"name", "error", "again"} (again: it didn't answer, so trying later may work). A person whose account
+    forgot this computer (401) has nothing to rename."""
+    missed = []
+    for p in people:
+        try:
+            link_for(p["device_token"]).rename(shared_name(name))
+        except LinkError as e:
+            if e.status == 401:
+                continue
+            again = e.network or e.status is None or e.status >= 500
+            said = "Radio Booth didn't answer." if again else str(e).removeprefix("Radio Booth: ")
+            missed.append({"name": p["name"], "error": said, "again": again})
+    return missed
+
+
 class PackageError(Exception):
     """Booth DJ sent a show package this machine won't use (reported back as a failed delivery)."""
 
@@ -287,8 +305,9 @@ class Station:
     busy: Callable[[bool], None] | None = None
     mixing: threading.Lock | None = None  # held while a file is made and uploaded (see send_file)
     # This computer's own account only: told the computer's name as Booth DJ has it, at each check-in where
-    # Booth DJ says it, so a rename on the phone page shows here too.
-    named: Callable[[str], None] | None = None
+    # Booth DJ says it (and when, by time.time(), that check-in was sent), so a rename on the phone page shows
+    # here too.
+    named: Callable[[str, float], None] | None = None
 
 
 # Shows being sent as one file, across restarts of the check-in loop (which make new Stations).
@@ -495,10 +514,11 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
     """One check-in and whatever it asks for. Returns how long to wait before the next one, and the backoff
     to carry: on network trouble it doubles, 10 s up to 5 minutes. Only a 401 (not paired) raises."""
     try:
+        sent = time.time()
         reply = link.checkin(waiting=dict(station.waiting))
         if station.named and isinstance(reply.get("name"), str) and reply["name"].strip():
             try:
-                station.named(reply["name"])
+                station.named(reply["name"], sent)
             except (OSError, ValueError) as e:  # the settings couldn't be saved: try again next check-in
                 station.log(f"Couldn't save this computer's new name ({e}).")
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}

@@ -18,7 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from radiobooth import config, history, plexshare
-from radiobooth.link import Link, LinkError, Station, shared_name
+from radiobooth.link import Link, LinkError, Station, rename_shared
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
 from radiobooth.sources import folder as folder_source
@@ -370,20 +370,36 @@ def desks(
         return out
 
     own = station(settings, log, **station_args)
+    telling = threading.Lock()  # one round of telling the people sharing it at a time
 
-    def named(name: str) -> None:
-        """Renamed on the phone page: Booth's page and `booth status` say the new name, and the people sharing
-        this computer see it as "NAME (shared)" (as `booth rename` and Rename on the page do it)."""
-        name = name.strip()[:60]
-        if name == config.load().get("name"):  # as it was, or renamed here already (App.rename)
+    def tell_people(name: str) -> None:
+        if not telling.acquire(blocking=False):
             return
-        config.update({"name": name})  # not in WIRING: check-ins carry on as they are
-        log(f"This computer is called {name!r} on Radio Booth now.")
-        for p in people:
-            try:
-                link(p["device_token"]).rename(shared_name(name))
-            except LinkError as e:
-                log(f"{p['name']}: couldn't rename this computer on their Radio Booth too ({e}).")
+        try:
+            missed = rename_shared(people, name, link)
+            for m in missed:
+                log(f"{m['name']}: couldn't rename this computer on their Radio Booth too ({m['error']})")
+            if not any(m["again"] for m in missed):
+                with config.changing():  # unless it was renamed again meanwhile
+                    if config.load().get("name") == name:
+                        config.save(config.load() | {"people_renamed": True})
+        finally:
+            telling.release()
+
+    def named(name: str, sent: float) -> None:
+        """Renamed on the phone page: Booth's page and `booth status` say the new name, and the people sharing
+        this computer see it as "NAME (shared)" (as `booth rename` and Rename on the page do it). Telling them
+        runs on a thread of its own, so check-ins carry on, and again at later check-ins until it works."""
+        name = name.strip()[:60]
+        saved = config.load()
+        if name != saved.get("name"):
+            if (saved.get("renamed_at") or 0) > sent:  # renamed here since that check-in was sent: old news
+                return
+            config.update({"name": name, "people_renamed": not people})  # not in WIRING: check-ins carry on
+            log(f"This computer is called {name!r} on Radio Booth now.")
+        elif saved.get("people_renamed", True):
+            return
+        threading.Thread(target=tell_people, args=(name,), name="booth-rename", daemon=True).start()
 
     own.named = named
     out = [(link(settings["device_token"]), own)]

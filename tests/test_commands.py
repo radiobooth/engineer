@@ -1086,4 +1086,5 @@ def test_booth_rename(home, monkeypatch, capsys):
 
     monkeypatch.setattr(web.Link, "rename", flaky)
     assert cli.main(["rename", "nash"]) == 0
-    assert "Couldn't rename it for Jennifer" in capsys.readouterr().out
+    said = capsys.readouterr().out
+    assert "Couldn't rename it for Jennifer: Radio Booth didn't answer. Radio Booth tries again" in said

@@ -6,7 +6,6 @@ import argparse
 import contextlib
 import json
 import os
-import socket
 import sqlite3
 import sys
 import time
@@ -60,6 +59,9 @@ COMMANDS["app"] = (
 )
 
 
+NAME_HELP = "what to call this machine (default: what it's called now, else its host name)"
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="booth", description="Radio Booth on your computer.")
     parser.add_argument("--version", action="version", version=f"booth {__version__} (GNU GPL v3 or later)")
@@ -104,7 +106,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--server", help="Radio Booth's address (default $BOOTH_SERVER, then the saved one)"
             )
-            p.add_argument("--name", default=socket.gethostname(), help="what to call this machine")
+            p.add_argument("--name", help=NAME_HELP)
             p.add_argument(
                 "--replace",
                 action="store_true",
@@ -113,7 +115,7 @@ def build_parser() -> argparse.ArgumentParser:
             )
         if name == "setup":
             p.add_argument("--server", help=argparse.SUPPRESS)
-            p.add_argument("--name", default=socket.gethostname(), help="what to call this machine")
+            p.add_argument("--name", help=NAME_HELP)
             where = p.add_mutually_exclusive_group()
             where.add_argument(
                 "--plex", action="store_const", const="plex", dest="source", help="your music is in Plex"
@@ -197,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--wait", action="store_true", help=argparse.SUPPRESS
             )  # restarting after an update
-            p.add_argument("--name", default=socket.gethostname(), help="what to call this machine")
+            p.add_argument("--name", help=NAME_HELP)
     return parser
 
 
@@ -778,6 +780,10 @@ def dispatch(argv: list[str] | None) -> int:
         return 0
     if args.command == "index":
         return index(args)
+    if args.command in ("pair", "setup") and not args.name:  # (the app looks each time it pairs)
+        from radiobooth import config
+
+        args.name = config.saved_name()  # pairing again under it keeps its unfinished shows
     from radiobooth import commands as more
 
     commands = {

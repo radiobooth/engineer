@@ -46,7 +46,7 @@ from radiobooth import (
     qr,
     update,
 )
-from radiobooth.link import Link, LinkError, shared_name
+from radiobooth.link import Link, LinkError, rename_shared, shared_name
 from radiobooth.link import sending as link_sending
 from radiobooth.onboard import SetupError
 from radiobooth.sources.plex import PlexClient, PlexError
@@ -164,7 +164,7 @@ class App:
 
     def __init__(
         self,
-        name: str,
+        name: str | None,
         platform: str = sys.platform,
         *,
         terminal: bool = False,
@@ -236,6 +236,7 @@ class App:
             "account": {
                 "paired": bool(settings.get("device_token")),
                 "name": settings.get("name"),
+                "shared_name": shared_name(settings["name"]) if settings.get("name") else None,
                 "account_name": settings.get("account_name"),
                 "people": [
                     {
@@ -695,7 +696,7 @@ class App:
     def rename(self, name: str) -> dict:
         """Call this computer something else on Radio Booth (moved to new hardware, say): on its own account,
         as the phone page lists it, and on each other person's, as "NAME (shared)" (as `add_person` pairs
-        them). {"name": the name kept, "missed": people whose account couldn't be told}."""
+        them). {"name": the name kept, "missed": whose Radio Booth couldn't be told, see rename_shared}."""
         name = " ".join(name.split())
         if not name:
             raise SetupError("Type a name for this computer.")
@@ -708,16 +709,11 @@ class App:
             if e.status == 404:  # a Booth DJ from before renaming
                 raise SetupError("Radio Booth can't rename computers yet. Try again later.") from None
             raise self._said(e) from None
-        config.update({"name": name})
-        missed = []
-        for p in config.people(settings):
-            try:
-                Link(settings.get("server") or self.server(), p["device_token"], timeout=30).rename(
-                    shared_name(name)
-                )
-            except LinkError as e:
-                if e.status != 401:  # 401: their account forgot this computer, so nothing to rename there
-                    missed.append(p["name"])
+        settings = config.update({"name": name, "renamed_at": time.time(), "people_renamed": False})
+        server = settings.get("server") or self.server()
+        missed = rename_shared(config.people(settings), name, lambda token: Link(server, token, timeout=30))
+        if not any(m["again"] for m in missed):  # else Radio Booth tries again for them as it checks in
+            config.update({"people_renamed": True})
         return {"name": name, "missed": missed}
 
     def remove_person(self, who: str) -> None:
@@ -946,7 +942,7 @@ def open_running(open_browser: Callable[[str], bool], wait_s: float = 15) -> boo
 
 
 def main(
-    name: str,
+    name: str | None,
     background: bool = False,
     wait: bool = False,
     open_browser: Callable[[str], bool] = webbrowser.open,

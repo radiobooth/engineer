@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import re
 import shlex
-import socket
 import sys
 import time
 from collections.abc import Callable
@@ -41,7 +40,7 @@ def fail(command: str, msg: str) -> int:
 def make_app(name: str | None = None):
     from radiobooth import web
 
-    name = name or config.load().get("name") or socket.gethostname()  # as `booth setup` names it
+    name = name or config.saved_name()  # as `booth setup` names it
     return web.App(name, terminal=True, engine_=engine.Idle())
 
 
@@ -560,9 +559,7 @@ def rename(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:  # the settings couldn't be read (damaged) or saved
         return fail("rename", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"This computer is called {done['name']!r} on Radio Booth now.")
-    if done["missed"]:
-        say(
-            f"Couldn't rename it for {', '.join(done['missed'])} (Radio Booth didn't answer). Run booth"
-            " rename again later to try again."
-        )
+    for m in done["missed"]:
+        later = " Radio Booth tries again for them while it's running." if m["again"] else ""
+        say(f"Couldn't rename it for {m['name']}: {m['error']}{later}")
     return 0

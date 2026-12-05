@@ -609,6 +609,33 @@ def test_setup_keeps_settings_saved_meanwhile(home, monkeypatch):
 
 def test_list_takes_for_too():
     assert cli.build_parser().parse_args(["shows", "list", "--for", "Sam"]).person == "Sam"
+    assert cli.build_parser().parse_args(["shows", "list", "--all"]).every is True
+    assert cli.build_parser().parse_args(["shows", "--all", "list"]).every is True
+
+
+def test_all_shows_are_listed_and_numbered_alike(home, monkeypatch, capsys):
+    """`booth shows` lists the latest 6 and says there are more; --all lists every one, and a number from
+    either list names the same show."""
+    folder_booth(home)
+    older = [
+        {"show_id": f"show_old{i}", "title": f"Old {i}", "status": "failed", "minutes": 30} for i in range(6)
+    ]
+    asked = []
+
+    def get(self, path):
+        asked.append(path)
+        return {"name": "Thomas"} if path == "/v0/me" else {"shows": SHOWS + older}
+
+    monkeypatch.setattr(web.Link, "get", get)
+    assert cli.main(["shows"]) == 0
+    out = capsys.readouterr().out
+    assert "6. Old 2" in out and "Old 3" not in out and "Older shows too: booth shows --all" in out
+    assert cli.main(["shows", "--all"]) == 0
+    out = capsys.readouterr().out
+    assert out.startswith("All the shows:") and "9. Old 5" in out and "show_old5" in out
+    assert "Older shows too" not in out and f"/v0/shows?limit={web.EVERY_SHOW}" in asked
+    assert cli.main(["shows", "copy", "9"]) == 1  # show 9 is found (not "no show number 9"), but failed
+    assert "isn't here to do that with" in capsys.readouterr().err
 
 
 def test_settings_saved_by_two_processes_at_once_are_both_kept(home):

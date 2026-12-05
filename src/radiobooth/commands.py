@@ -6,6 +6,7 @@ changed settings by itself."""
 from __future__ import annotations
 
 import argparse
+import shlex
 import socket
 import sys
 import time
@@ -207,8 +208,9 @@ def person_for(name: str | None) -> tuple[str | None, str]:
 
 
 def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
-    """The show `which` names: its number in `booth shows`, or its id."""
-    listed = app.shows(who)["shows"]
+    """The show `which` names: its number in `booth shows` (or `booth shows --all`: the same numbers), or its
+    id."""
+    listed = app.shows(who, every=True)["shows"]
     which = which.strip()
     if which.isdigit():
         if sure:  # nobody's asked which show it is: a newer show may have taken its number since
@@ -241,7 +243,7 @@ def shows(args: argparse.Namespace) -> int:
         app = make_app()
         who, whose = person_for(args.person)
         if action == "list":
-            return list_shows(app, who, whose)
+            return list_shows(app, who, whose, every=args.every)
         show = pick_show(app, who, args.show, sure=action in ("remove", "archive") and args.yes)
         if action == "remove":
             return remove_show(app, show, args.yes)
@@ -254,13 +256,15 @@ def shows(args: argparse.Namespace) -> int:
         return fail("shows", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
-def list_shows(app, who: str | None, whose: str) -> int:
+def list_shows(app, who: str | None, whose: str, every: bool = False) -> int:
     folder = engine.folder_mode(config.load())
-    listed = app.shows(who)["shows"]
+    got = app.shows(who, every)
+    listed = got["shows"]
     if not listed:
         say("No shows yet. Ask for one on your phone.")
         return 0
-    say(f"The latest shows for {whose}:" if who else "The latest shows:")
+    which = "All the shows" if every else "The latest shows"
+    say(f"{which} for {whose}:" if who else f"{which}:")
     for i, s in enumerate(listed, 1):
         say(f"{i}. {s.get('title') or s.get('prompt') or 'A show'}")
         minutes = f"{s['minutes']} min · " if s.get("minutes") else ""
@@ -271,6 +275,8 @@ def list_shows(app, who: str | None, whose: str) -> int:
             "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
             " file N, booth shows archive N, booth shows remove N"
         )
+    if got.get("more"):
+        say("\nOlder shows too: booth shows --all" + (f" --for {shlex.quote(whose)}" if who else ""))
     return 0
 
 

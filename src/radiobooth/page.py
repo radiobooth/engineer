@@ -187,6 +187,7 @@ HTML = f"""<!doctype html>
     <p class="muted" id="shows-text"></p>
     <div class="error hidden" id="shows-error"></div>
     <ul class="shows hidden" id="shows"></ul>
+    <button type="button" class="quiet remove hidden" id="shows-all"></button>
     <p class="muted hidden" id="copy-status"></p>
   </section>
 
@@ -346,7 +347,7 @@ SCRIPT = r"""
 const $ = (id) => document.getElementById(id);
 const show = (el, on) => el.classList.toggle("hidden", !on);
 let last = null, changing = false, repairing = false, gone = 0, turningOff = false;
-let showsTimer = null, showsWanted = false, showsAsk = 0, phoneShown = null;
+let showsTimer = null, showsWanted = false, showsAsk = 0, phoneShown = null, showsAll = false;
 const PAGE_VERSION = "__BOOTH_VERSION__";  // the version that served this page
 const edited = new Set();  // fields typed in and not yet sent: a reload would lose them
 let adding = false, peopleShown = "", plexUsers = null, plexUsersAsked = false, filesOpen = false;
@@ -688,11 +689,14 @@ function showOff() {
   $("footer").classList.add("hidden");
 }
 
-function renderShows(list, listed = true) {
+function renderShows(list, listed = true, more = false) {
   const ul = $("shows");
   show(ul, list.length > 0);
-  $("shows-text").textContent = !listed ? "" : list.length ? "The latest ones. Take one with you, or archive or remove it when you're done."
+  $("shows-text").textContent = !listed ? "" : list.length ? (showsAll ? "All of them" : "The latest ones") +
+    ". Take one with you, or archive or remove it when you're done."
     : "No shows yet. Ask for one on your phone.";
+  show($("shows-all"), listed && (more || showsAll));
+  $("shows-all").textContent = showsAll ? "Show only the latest" : "Show all";
   ul.replaceChildren(...list.map((s) => {
     const li = document.createElement("li");
     li.dataset.show = s.show_id;
@@ -883,11 +887,15 @@ async function loadShows() {
   const ask = ++showsAsk;  // only the latest answer counts: an older one arriving late is dropped
   try {
     const who = $("who").value;
-    const r = await fetch("/api/shows" + (who ? "?who=" + encodeURIComponent(who) : ""), {cache: "no-store"});
+    const q = new URLSearchParams();
+    if (who) q.set("who", who);
+    if (showsAll) q.set("all", "1");
+    const qs = q.toString();
+    const r = await fetch("/api/shows" + (qs ? "?" + qs : ""), {cache: "no-store"});
     const data = await r.json().catch(() => ({}));
     if (ask !== showsAsk) return;
     if (!r.ok) throw new Error(data.error || "Radio Booth didn't answer.");
-    renderShows(data.shows);
+    renderShows(data.shows, true, data.more);
     // Quicker while a show asked for in the last hour is on its way, unless another computer makes it.
     const soon = (s) => ["queued", "making", "ready"].includes(s.status) && !s.for_computer &&
       Date.now() - Date.parse(s.created_at) < 3600000;
@@ -915,6 +923,7 @@ function wire() {
   });
   $("updated-go").onclick = () => location.reload();
   $("who").onchange = whoChanged;
+  $("shows-all").onclick = () => { showsAll = !showsAll; showsAsk += 1; loadShows(); };
   $("add-person").onclick = () => {
     adding = !adding;
     error("settings-error", "");

@@ -491,10 +491,15 @@ def test_the_page_lists_shows_and_asks_for_none(booth, monkeypatch):
     cookie = {"Cookie": f"{web.COOKIE}={key}"}
     status, _, body = call(port, "GET", "/api/shows", headers=cookie)
     listed = json.loads(body)
-    assert status == 200 and list(listed) == ["shows"] and len(listed["shows"]) == 6
+    assert status == 200 and list(listed) == ["shows", "more"] and len(listed["shows"]) == 6
+    assert listed["more"] is True
     call(port, "GET", "/api/shows", headers=cookie)
     # The shows each time; the account's name (for People) now and then.
     assert [p for *_, p in gets] == ["/v0/shows", "/v0/me", "/v0/shows"]
+    # Show all: every show the account keeps.
+    every = json.loads(call(port, "GET", "/api/shows?all=1", headers=cookie)[2])
+    assert len(every["shows"]) == 9 and every["more"] is False
+    assert gets.pop()[2] == f"/v0/shows?limit={web.EVERY_SHOW}"
     assert config.load()["account_name"] == "Thomas"
     assert call(port, "GET", "/api/shows")[0] == 403  # the page key, as for everything else
 

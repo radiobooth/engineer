@@ -1062,29 +1062,11 @@ def test_booth_rename(home, monkeypatch, capsys):
     config.save({"device_token": "be_own", "server": "https://booth.example", "name": "Gardner"})
     monkeypatch.setattr(web.Link, "rename", lambda self, name: name)
     assert cli.main(["rename", "nash"]) == 0
-    assert "called 'nash' on Radio Booth now" in capsys.readouterr().out
+    assert capsys.readouterr().out == "This computer is called 'nash' on Radio Booth now.\n"
     assert config.load()["name"] == "nash"
     assert cli.main(["rename", " "]) == 1
     assert "Type a name" in capsys.readouterr().err
-    config.update(
-        {
-            "people": [
-                {
-                    "id": "p_jen",
-                    "device_token": "be_jen",
-                    "name": "Jennifer",
-                    "server": "https://booth.example",
-                }
-            ]
-        }
-    )
-
-    def flaky(self, name):
-        if self.token == "be_jen":
-            raise LinkError("Radio Booth didn't answer.", network=True)
-        return name
-
-    monkeypatch.setattr(web.Link, "rename", flaky)
-    assert cli.main(["rename", "nash"]) == 0
-    said = capsys.readouterr().out
-    assert "Couldn't rename it for Jennifer: Radio Booth didn't answer. Radio Booth tries again" in said
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    config.update({"people": [jen]})
+    assert cli.main(["rename", "Den PC"]) == 0
+    assert "The people sharing it see 'Den PC (shared)'" in capsys.readouterr().out

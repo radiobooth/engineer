@@ -559,7 +559,6 @@ def rename(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:  # the settings couldn't be read (damaged) or saved
         return fail("rename", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"This computer is called {done['name']!r} on Radio Booth now.")
-    for m in done["missed"]:
-        later = " Radio Booth tries again for them while it's running." if m["again"] else ""
-        say(f"Couldn't rename it for {m['name']}: {m['error']}{later}")
+    if done["shared"]:
+        say(f"The people sharing it see {done['shared']!r} once Radio Booth running here next checks in.")
     return 0

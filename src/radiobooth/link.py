@@ -46,24 +46,6 @@ def shared_name(computer: str) -> str:
     return f"{computer[:51].rstrip()} (shared)"
 
 
-def rename_shared(people: list[dict], name: str, link_for: Callable[[str], Link]) -> list[dict]:
-    """Tell each person sharing this computer's Radio Booth that it's called `name` now (as "NAME (shared)",
-    see shared_name). `link_for(device token)`. Returns those whose Radio Booth couldn't be told:
-    {"name", "error", "again"} (again: it didn't answer, so trying later may work). A person whose account
-    forgot this computer (401) has nothing to rename."""
-    missed = []
-    for p in people:
-        try:
-            link_for(p["device_token"]).rename(shared_name(name))
-        except LinkError as e:
-            if e.status == 401:
-                continue
-            again = e.network or e.status is None or e.status >= 500
-            said = "Radio Booth didn't answer." if again else str(e).removeprefix("Radio Booth: ")
-            missed.append({"name": p["name"], "error": said, "again": again})
-    return missed
-
-
 class PackageError(Exception):
     """Booth DJ sent a show package this machine won't use (reported back as a failed delivery)."""
 

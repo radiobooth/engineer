@@ -1120,29 +1120,13 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
                     "name": "Jennifer",
                     "server": "https://booth.example",
                 },
-                {
-                    "id": "p_gone",
-                    "device_token": "be_gone",
-                    "name": "Mike",
-                    "server": "https://booth.example",
-                },
-                {
-                    "id": "p_away",
-                    "device_token": "be_away",
-                    "name": "Randy",
-                    "server": "https://booth.example",
-                },
             ],
         }
     )
-    renamed, here = [], []
+    renamed = []
 
     def rename(self, name):
         renamed.append((self.server, self.token, name))
-        if self.token == "be_gone":  # Mike's account forgot this computer: nothing to rename, nothing to say
-            raise LinkError("Radio Booth: Unknown computer.", 401)
-        if self.token == "be_away" and not here:
-            raise LinkError("Radio Booth didn't answer.", network=True)
         if name == "linus":
             raise LinkError("Radio Booth: You already have a computer called linus. Pick another name.", 409)
         return " ".join(name.split())
@@ -1157,38 +1141,16 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
     assert config.load()["name"] == "Gardner"  # nothing changed here either
 
     status, data = act(port, key, "rename", {"name": "  nash  "})
-    assert status == 200 and data == {
-        "name": "nash",
-        "missed": [{"name": "Randy", "error": "Radio Booth didn't answer.", "again": True}],
-    }
+    assert status == 200 and data == {"name": "nash", "shared": "nash (shared)"}
+    assert renamed[-1] == ("https://booth.example", "be_own", "nash")  # its own pairing only, here
     saved = config.load()
-    assert saved["name"] == "nash" and saved["people_renamed"] is False  # the engine tries Randy again
+    assert saved["name"] == "nash" and saved["people_to_tell"] == ["p_jen"]  # the engine tells Jennifer
     assert time.time() - saved["renamed_at"] < 5
-    assert renamed[-3:] == [
-        ("https://booth.example", "be_jen", "nash (shared)"),
-        ("https://booth.example", "be_gone", "nash (shared)"),
-        ("https://booth.example", "be_away", "nash (shared)"),
-    ]
-    # A long name keeps " (shared)" within the 60 characters a name can have, and the page says it so.
-    here.append(1)
-    status, data = act(port, key, "rename", {"name": "x" * 60})
-    assert status == 200 and data["missed"] == [] and renamed[-3][2] == "x" * 51 + " (shared)"
-    assert config.load()["people_renamed"] is True
     state = json.loads(call(port, "GET", "/api/state", headers={"Cookie": f"{web.COOKIE}={key}"})[2])
-    assert state["account"]["shared_name"] == "x" * 51 + " (shared)"
-
-    # Their Radio Booth refusing the name is said as it is, and not tried again.
-    def refused(self, name):
-        if self.token == "be_jen":
-            raise LinkError("Radio Booth: You already have a computer called Den (shared).", 409)
-        return name
-
-    monkeypatch.setattr(web.Link, "rename", refused)
-    status, data = act(port, key, "rename", {"name": "Den"})
-    assert data["missed"] == [
-        {"name": "Jennifer", "error": "You already have a computer called Den (shared).", "again": False}
-    ]
-    assert config.load()["people_renamed"] is True
+    assert state["account"]["name"] == "nash" and state["account"]["shared_name"] == "nash (shared)"
+    # A long name keeps " (shared)" within the 60 characters a name can have.
+    status, data = act(port, key, "rename", {"name": "x" * 60})
+    assert status == 200 and data["shared"] == "x" * 51 + " (shared)"
 
     # A Booth DJ from before renaming says so plainly.
     def old_dj(self, name):
@@ -1199,9 +1161,9 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
     assert status == 422 and "can't rename computers yet" in data["error"]
 
 
-def test_a_rename_on_the_phone_page_reaches_this_computer_at_check_in(tmp_path, monkeypatch):
+def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tmp_path, monkeypatch):
     monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "cfg" / "config.json"))
-    shared = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
+    jen = {"id": "p_jen", "device_token": "be_jen", "name": "Jennifer", "server": "https://booth.example"}
     settings = {
         "device_token": "be_own",
         "server": "https://booth.example",
@@ -1210,10 +1172,15 @@ def test_a_rename_on_the_phone_page_reaches_this_computer_at_check_in(tmp_path, 
         "plex_token": "t",
         "breaks_library": "Radio Booth",
         "breaks_dir": str(tmp_path),
-        "people": [shared, {**shared, "id": "p_sam", "device_token": "be_sam", "name": "Sam"}],
+        "people": [
+            jen,
+            {**jen, "id": "p_sam", "device_token": "be_sam", "name": "Sam"},
+            {**jen, "id": "p_kim", "device_token": "be_kim", "name": "Kim"},
+            {**jen, "id": "p_ann", "device_token": "be_ann", "name": "Ann"},
+        ],
     }
     config.save(settings)
-    renamed, log, down = [], [], ["be_sam"]
+    renamed, log, down, refusing = [], [], {"be_sam"}, {"be_kim"}
 
     class Told:
         def __init__(self, server, token):
@@ -1223,6 +1190,8 @@ def test_a_rename_on_the_phone_page_reaches_this_computer_at_check_in(tmp_path, 
             renamed.append((self.token, name))
             if self.token in down:
                 raise LinkError("Radio Booth: HTTP 503", 503)
+            if self.token in refusing:
+                raise LinkError("Radio Booth: You already have a computer called nash (shared).", 409)
             return name
 
     def settle():  # telling the people sharing it runs on a thread of its own
@@ -1231,35 +1200,39 @@ def test_a_rename_on_the_phone_page_reaches_this_computer_at_check_in(tmp_path, 
                 t.join(5)
 
     found, _ = engine.desks(settings, log.append, Told)
-    own, theirs = found[0][1], found[1][1]
-    assert theirs.named is None  # their check-ins say "Gardner (shared)": never this computer's own name
+    own, ann = found[0][1], found[4][1]
+    ann.named("Kitchen", time.time())  # Ann named it herself on her own phone: hers to keep
     now = time.time()
     own.named("Gardner", now)
     settle()
     assert log == [] and renamed == []
-    own.named("nash", now)
+
+    own.named("nash", now)  # renamed on the phone
     settle()
-    assert config.load()["name"] == "nash" and config.load()["people_renamed"] is False
-    assert renamed == [("be_jen", "nash (shared)"), ("be_sam", "nash (shared)")]
+    assert config.load()["name"] == "nash" and config.load()["people_to_tell"] == ["p_sam"]
+    assert renamed == [("be_jen", "nash (shared)"), ("be_sam", "nash (shared)"), ("be_kim", "nash (shared)")]
     assert log == [
         "This computer is called 'nash' on Radio Booth now.",
-        "Sam: couldn't rename this computer on their Radio Booth too (Radio Booth didn't answer.)",
+        "Sam: couldn't rename this computer on their Radio Booth (HTTP 503); trying again later",
+        "Kim: couldn't rename this computer on their Radio Booth (they already have a computer called"
+        " 'nash (shared)')",
     ]
-    # Sam's Radio Booth answers again: the next check-in tells them (and Jennifer again: no change).
+    own.named("nash", time.time())  # Sam's still down: tried again, said once
+    settle()
+    assert renamed[-1] == ("be_sam", "nash (shared)") and len(log) == 3
     down.clear()
     own.named("nash", time.time())
     settle()
-    assert renamed[-2:] == [("be_jen", "nash (shared)"), ("be_sam", "nash (shared)")]
-    assert config.load()["people_renamed"] is True
+    assert config.load()["people_to_tell"] == [] and len(renamed) == 5
     own.named("nash", time.time())
     settle()
-    assert len(renamed) == 4  # all told: nothing more to do
+    assert len(renamed) == 5  # everyone told: nothing more to do
 
-    # Renamed here (booth rename) while a check-in was on its way: that check-in's older name changes nothing.
+    # Renamed here (booth rename) while a check-in was on its way: that check-in's older name changes nothing,
+    # and the next one tells the people sharing it.
     sent = time.time()
-    config.update({"name": "Den PC", "renamed_at": time.time() + 0.01, "people_renamed": True})
+    config.update({"name": "Den PC", "renamed_at": time.time() + 0.01, "people_to_tell": ["p_jen"]})
     own.named("nash", sent)
     settle()
-    assert config.load()["name"] == "Den PC" and len(renamed) == 4
-    own.named("Den PC", time.time())
-    assert len(renamed) == 4
+    assert config.load()["name"] == "Den PC" and renamed[-1] == ("be_jen", "Den PC (shared)")
+    assert config.load()["people_to_tell"] == []

@@ -66,6 +66,7 @@ class WebSetup:
     ):
         """`name`: what to call this computer when pairing (`booth app --name`); None: as it's called now."""
         self._booth, self._given, self._on_saved, self._ob = server, name, on_saved, onboard
+        self._paired_as: str | None = None  # the name the last code was traded under (redeem)
         self._lock = threading.Lock()
         self._here_run = threading.local()  # which run a background step belongs to
         self._run_id = 0
@@ -307,8 +308,9 @@ class WebSetup:
         if not code:
             raise SetupError("Type the code from your phone first.")
         server = self._booth()
+        self._paired_as = self._name  # saved as it was sent, whatever happens to the settings meanwhile
         try:
-            return server, Link(server).redeem(code, self._name)
+            return server, Link(server).redeem(code, self._paired_as)
         except LinkError as e:
             if e.status == 404:
                 raise SetupError(
@@ -318,6 +320,7 @@ class WebSetup:
 
     def save_pairing(self, server: str, token: str) -> str:
         """Make `token` (from `redeem`) this computer's own Booth account; returns the computer's name."""
-        config.update({"server": server, "device_token": token, "name": self._name})
+        name = self._paired_as or self._name
+        config.update({"server": server, "device_token": token, "name": name})
         self._on_saved()
-        return self._name
+        return name

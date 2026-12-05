@@ -350,19 +350,22 @@ class Telling:
         self.logged: set[tuple[str, str]] = set()
 
 
+TELLING = Telling()  # one for the whole process, so a round outlives a restart of the check-ins
+
+
 def renamed(
     people: list[dict],
     name: str,
     sent: float,
     link: Callable[[str], Link],
     log: Callable[[str], None],
-    seen: dict[str, str],
     telling: Telling,
 ) -> None:
     """This computer's name as Booth DJ said it at a check-in sent at `sent` (time.time()). Renamed on the
     phone page: Booth's page and `booth status` say the new name. Either way, the people sharing it who
     haven't been told its name yet (`people_to_tell`: renamed here, or just now) are told on a thread of its
-    own, so check-ins carry on; those whose Radio Booth didn't answer are tried again at later check-ins."""
+    own, so check-ins carry on; those whose Radio Booth didn't answer are tried again at later check-ins. The
+    computer has one name, so a name one of them gave it on their own phone gives way to it."""
     name = name.strip()[:60]
     with config.changing():
         saved = config.load()
@@ -371,12 +374,15 @@ def renamed(
         if changed:
             saved = saved | {"name": name, "people_to_tell": [p["id"] for p in people]}
             config.save(saved)  # not in WIRING: check-ins carry on as they are
+        elif name == saved.get("name") and "renamed_at" in saved:  # Booth DJ has it now: no more guarding
+            saved = {k: v for k, v in saved.items() if k != "renamed_at"}  # (from a clock set back, too)
+            config.save(saved)
     if changed:
         log(f"This computer is called {name!r} on Radio Booth now.")
     left = set(saved.get("people_to_tell") or [])
     if any(p["id"] in left for p in people) and telling.lock.acquire(blocking=False):
         threading.Thread(
-            target=tell_people, args=(people, link, log, seen, telling), name="booth-rename", daemon=True
+            target=tell_people, args=(people, link, log, telling), name="booth-rename", daemon=True
         ).start()
 
 
@@ -384,11 +390,10 @@ def tell_people(
     people: list[dict],
     link: Callable[[str], Link],
     log: Callable[[str], None],
-    seen: dict[str, str],
     telling: Telling,
 ) -> None:
     """Rename each person's pairing that's still to be told to "NAME (shared)" (see renamed; holds
-    telling.lock, and lets it go). Not one they named themselves on their own phone: that's theirs to keep."""
+    telling.lock, and lets it go)."""
     try:
         settings = config.load()
         name, left = settings.get("name"), set(settings.get("people_to_tell") or [])
@@ -396,21 +401,19 @@ def tell_people(
             if p["id"] not in left or not name:
                 continue
             done = True
-            theirs = seen.get(p["id"])
-            if theirs is None or theirs.endswith(" (shared)"):
-                try:
-                    link(p["device_token"]).rename(shared_name(name))
-                except LinkError as e:
-                    done = not (e.network or e.status is None or e.status >= 500)
-                    if e.status != 401 and (p["id"], name) not in telling.logged:  # 401: they forgot it
-                        telling.logged.add((p["id"], name))
-                        why = (
-                            f"they already have a computer called {shared_name(name)!r}"
-                            if e.status == 409
-                            else str(e).removeprefix("Radio Booth: ")
-                        )
-                        later = "; trying again later" if not done else ""
-                        log(f"{p['name']}: couldn't rename this computer on their Radio Booth ({why}){later}")
+            try:
+                link(p["device_token"]).rename(shared_name(name))
+            except LinkError as e:
+                done = not (e.network or e.status is None or e.status >= 500)
+                if e.status != 401 and (p["id"], name) not in telling.logged:  # 401: they forgot it
+                    telling.logged.add((p["id"], name))
+                    why = (
+                        f"they already have a computer called {shared_name(name)!r}"
+                        if e.status == 409
+                        else str(e).removeprefix("Radio Booth: ")
+                    )
+                    later = "; trying again later" if not done else ""
+                    log(f"{p['name']}: couldn't rename this computer on their Radio Booth ({why}){later}")
             if done:
                 with config.changing():
                     now = config.load()
@@ -449,19 +452,15 @@ def desks(
             out.delivers_to = delivers_to
         return out
 
-    seen: dict[str, str] = {}  # what each person's pairing is called, as their check-ins say
-    telling = Telling()
     own = station(settings, log, **station_args)
-    own.named = lambda name, sent: renamed(people, name, sent, link, log, seen, telling)
+    own.named = lambda name, sent: renamed(people, name, sent, link, log, TELLING)
     out = [(link(settings["device_token"]), own)]
     for p in people:
 
         def said(msg: str, name: str = p["name"]) -> None:
             log(f"{name}: {msg}")
 
-        theirs = station(settings, said, person=p, **station_args)
-        theirs.named = lambda name, sent, who=p["id"]: seen.__setitem__(who, name)
-        out.append((link(p["device_token"]), theirs))
+        out.append((link(p["device_token"]), station(settings, said, person=p, **station_args)))
     return out, people
 
 

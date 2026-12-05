@@ -96,6 +96,14 @@ def changing(wait_s: float = 30):
             unlock_close(f)
 
 
+def one_line(text: str) -> bool:
+    """Nothing in `text` that breaks a line or isn't a character (control codes, lone surrogates); emoji with
+    joiners are fine. As Booth DJ checks a computer's new name."""
+    import unicodedata
+
+    return not any(unicodedata.category(c) in ("Cc", "Cs", "Zl", "Zp") for c in text)
+
+
 def saved_name() -> str:
     """What this computer is called on Radio Booth (as paired, or renamed since), else its host name."""
     import socket

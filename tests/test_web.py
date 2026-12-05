@@ -1132,7 +1132,7 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
         return " ".join(name.split())
 
     monkeypatch.setattr(web.Link, "rename", rename)
-    for bad in ("", "   ", "a" * 61, "nul\x00"):
+    for bad in ("", "   ", "a" * 61, "nul\x00", "\ud800"):
         status, data = act(port, key, "rename", {"name": bad})
         assert status == 422 and data["error"], bad
     assert renamed == []
@@ -1140,6 +1140,8 @@ def test_renaming_this_computer_tells_its_account_and_everyone_sharing_it(booth,
     assert status == 422 and "already have a computer called linus" in data["error"]
     assert config.load()["name"] == "Gardner"  # nothing changed here either
 
+    status, data = act(port, key, "rename", {"name": "👩‍💻 Den"})  # emoji with a joiner are fine
+    assert status == 200 and data["name"] == "👩‍💻 Den"
     status, data = act(port, key, "rename", {"name": "  nash  "})
     assert status == 200 and data == {"name": "nash", "shared": "nash (shared)"}
     assert renamed[-1] == ("https://booth.example", "be_own", "nash")  # its own pairing only, here
@@ -1176,7 +1178,6 @@ def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tm
             jen,
             {**jen, "id": "p_sam", "device_token": "be_sam", "name": "Sam"},
             {**jen, "id": "p_kim", "device_token": "be_kim", "name": "Kim"},
-            {**jen, "id": "p_ann", "device_token": "be_ann", "name": "Ann"},
         ],
     }
     config.save(settings)
@@ -1199,9 +1200,10 @@ def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tm
             if t.name == "booth-rename":
                 t.join(5)
 
+    monkeypatch.setattr(engine, "TELLING", engine.Telling())
     found, _ = engine.desks(settings, log.append, Told)
-    own, ann = found[0][1], found[4][1]
-    ann.named("Kitchen", time.time())  # Ann named it herself on her own phone: hers to keep
+    own = found[0][1]
+    assert all(theirs.named is None for _, theirs in found[1:])  # theirs say "Gardner (shared)"
     now = time.time()
     own.named("Gardner", now)
     settle()
@@ -1236,3 +1238,11 @@ def test_a_rename_reaches_this_computer_and_the_people_sharing_it_at_check_in(tm
     settle()
     assert config.load()["name"] == "Den PC" and renamed[-1] == ("be_jen", "Den PC (shared)")
     assert config.load()["people_to_tell"] == []
+    assert "renamed_at" in config.load()
+    own.named("Den PC", time.time())  # Booth DJ has the new name: no more guarding against older ones
+    assert "renamed_at" not in config.load()
+    config.update({"renamed_at": time.time() + 3600})  # a rename here while the clock was an hour fast
+    own.named("Den PC", time.time())
+    own.named("Studio", time.time())  # then renamed on the phone: not held back by that clock
+    settle()
+    assert config.load()["name"] == "Studio"

@@ -236,7 +236,9 @@ class App:
             "account": {
                 "paired": bool(settings.get("device_token")),
                 "name": settings.get("name"),
-                "shared_name": shared_name(settings["name"]) if settings.get("name") else None,
+                "shared_name": shared_name(settings["name"])
+                if isinstance(settings.get("name"), str)
+                else None,
                 "account_name": settings.get("account_name"),
                 "people": [
                     {
@@ -700,7 +702,7 @@ class App:
         name = " ".join(name.split())
         if not name:
             raise SetupError("Type a name for this computer.")
-        if len(name) > 60 or not name.isprintable():
+        if len(name) > 60 or not config.one_line(name):
             raise SetupError("Keep the name to one line of up to 60 characters.")
         settings = config.load()
         try:

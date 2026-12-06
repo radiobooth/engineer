@@ -461,6 +461,8 @@ def test_tit1_is_a_work_only_beside_an_itunes_grouping(tmp_path):
     assert "work" not in tags.read(p).fields  # a grouping, not a work
     id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text=WORK), GRP1(encoding=3, text="Road trip"))
     assert tags.read(p).fields["work"] == WORK
+    id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text=WORK), MVIN(encoding=3, text="1/4"))
+    assert tags.read(p).fields["work"] == WORK  # iTunes: a work and its movement, no grouping
 
 
 @pytest.mark.parametrize("blank,cls", [("blank.flac", FLAC), ("blank.ogg", OggVorbis)])

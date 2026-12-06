@@ -117,7 +117,7 @@ class PlexClient:
             return {}
         return parse_reply(body, ctype, self.base_url, path)
 
-    def read_range(self, part_key: str, start: int, end: int) -> bytes:
+    def read_range(self, part_key: str, start: int, end: int, timeout: float | None = None) -> bytes:
         """Bytes `start` to `end` (inclusive) of one of the server's media files, for reading its tags
         (plexworks). Raises PlexError when Plex can't send part of a file, rather than taking all of it."""
         if not part_key.startswith("/library/parts/"):
@@ -125,7 +125,7 @@ class PlexClient:
         headers = {"X-Plex-Token": self.token, "Range": f"bytes={start}-{end}"}
         req = urllib.request.Request(f"{self.base_url}{part_key}", headers=headers)
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
                 if resp.status != 206:  # the whole file is coming: not that
                     raise PlexError("Plex sent a whole file when asked for part of it")
                 return resp.read(end - start + 1)

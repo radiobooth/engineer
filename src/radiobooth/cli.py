@@ -245,7 +245,15 @@ def index(args: argparse.Namespace) -> int:
         state: dict = {}
         catalog, skipped = build_catalog(client, library, exclude=exclude, during_scan=True, state=state)
         # Every work tag not read yet, read now (a show's catalog waits only a little for them).
-        plexworks.annotate(catalog, state.get("files", {}), client, budget=None)
+        plexworks.annotate(
+            catalog,
+            state.get("files", {}),
+            client,
+            budget=None,
+            progress=lambda n: print(
+                f"Reading classical work tags from {n} files (once; they're kept)...", file=sys.stderr
+            ),
+        )
         name = catalog["source"]["library"]
         if any(s.get("title") == name and scanning(s) for s in music_sections(client)):
             print(

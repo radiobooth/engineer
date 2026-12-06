@@ -31,12 +31,15 @@ class Files:
 
     def __init__(self, files: dict[str, Path], fail: type[Exception] | None = None):
         self.files, self.fail = files, fail
+        self.gone: set[str] = set()
         self.asked: list[tuple[str, int, int]] = []
 
-    def read_range(self, key: str, start: int, end: int) -> bytes:
+    def read_range(self, key: str, start: int, end: int, timeout: float | None = None) -> bytes:
         self.asked.append((key, start, end))
         if self.fail:
             raise self.fail("no")
+        if key in self.gone:
+            raise plex.PlexError("HTTP 404", 404)
         with self.files[key].open("rb") as f:
             f.seek(start)
             return f.read(end - start + 1)
@@ -121,8 +124,16 @@ def test_only_albums_that_look_classical_are_read(tmp_path):
             meta(4, p, album="902", title="Encore"),  # on an album that names a work
             meta(5, p, album="903", title="III. Presto"),
             meta(6, p, album="904", title="Song", Genre=[{"tag": "Baroque"}]),
+            meta(7, p, album="905", title="Suite: Judy Blue Eyes"),  # words alone aren't a work
+            meta(8, p, album="906", title="Wake Up"),
+            meta(9, p, album="907", title="Ghost Love Score"),
         ],
-        "album_genres": {"900": ["Rock"], "901": ["Classical"]},
+        "album_genres": {
+            "900": ["Rock"],
+            "901": ["Classical"],
+            "906": ["Chamber Pop"],
+            "907": ["Symphonic Metal"],
+        },
     }
     assert sorted(plexworks.wanted(files)) == ["2", "3", "4", "5", "6"]
 
@@ -131,7 +142,7 @@ def test_a_catalog_waits_only_so_long_and_the_rest_is_read_after(tmp_path, monke
     files, client, tracks = symphony(tmp_path)
     slow = client.read_range
 
-    def read_range(key, start, end):
+    def read_range(key, start, end, timeout=None):
         time.sleep(0.05)
         return slow(key, start, end)
 
@@ -258,3 +269,54 @@ def test_read_range_refuses_a_whole_file():
             client.read_range("/library/parts/1/1/file.flac", 0, 3)
     with pytest.raises(plex.PlexError, match="Not a Plex media file"):
         client.read_range("/etc/passwd", 0, 3)
+
+
+def test_files_plex_refuses_go_last_and_are_left_alone_after_a_few_tries(tmp_path):
+    files, client, tracks = symphony(tmp_path, 8)
+    client.gone = {f"/library/parts/{i}/1/file.flac" for i in range(1, 6)}  # moved away: Plex says 404
+    for _ in range(plexworks.TRIES):
+        plexworks.annotate({"tracks": tracks}, files, client)
+        assert [t.get("movement_number") for t in tracks[5:]] == [6, 7, 8]  # never held up by the gone ones
+    client.asked.clear()
+    assert plexworks.annotate({"tracks": tracks}, files, client) == 0 and client.asked == []
+
+
+def test_plex_failing_partway_through_an_m4a_is_not_a_damaged_file(tmp_path, monkeypatch):
+    monkeypatch.setattr(plexworks, "BLOCK", 512)
+    m4a = tmp_path / "b.m4a"
+    shutil.copy(AUDIO / "blank.m4a", m4a)
+    f = MP4(m4a)
+    f["©wrk"] = [WORK]
+    f.save()
+    part = {"key": "/library/parts/1/1/file", "size": m4a.stat().st_size, "file": "/x/b.m4a"}
+    client = Files({part["key"]: m4a})
+    good = client.read_range
+    client.read_range = lambda key, a, b, timeout=None: (
+        good(key, a, b) if a == 0 else (_ for _ in ()).throw(plex.PlexUnreachable("gone"))
+    )
+    with pytest.raises(plex.PlexUnreachable):
+        plexworks.read_file(client, part)
+
+
+def test_time_running_out_partway_through_a_file_stops_there(tmp_path):
+    files, client, tracks = symphony(tmp_path, 1)
+    with pytest.raises(plexworks.OutOfTime):
+        plexworks.read_file(client, plexworks.wanted(files)["1"], deadline=time.monotonic() - 1)
+    assert client.asked == []
+
+
+def test_a_damaged_entry_in_the_kept_file_is_read_again(tmp_path, home):
+    files, client, tracks = symphony(tmp_path, 2)
+    home.mkdir(parents=True)
+    (home / "work-tags.json").write_text(json.dumps({"1": [], "2": {"stamp": 5}}))
+    plexworks.annotate({"tracks": tracks}, files, client)
+    assert [t["movement_number"] for t in tracks] == [1, 2]
+
+
+def test_saving_keeps_what_another_radio_booth_wrote_meanwhile(tmp_path, home):
+    files, client, tracks = symphony(tmp_path, 2)
+    plexworks.annotate({"tracks": tracks[:1]}, {**files, "tracks": files["tracks"][:1]}, client)
+    other = plexworks.WorkTags(home / "work-tags.json")  # `booth index`, say
+    other.annotate(tracks[1:], plexworks.wanted({**files, "tracks": files["tracks"][1:]}), client)
+    plexworks.shared().save()
+    assert set(json.loads((home / "work-tags.json").read_text())) == {"1", "2"}

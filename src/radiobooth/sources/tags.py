@@ -161,9 +161,11 @@ def _id3(tags: ID3, out: Tags) -> Bag:
             add(key, frame.text, latin1)
         elif fid == "UFID" and frame.owner == "http://musicbrainz.org":
             add("mb_recording", [frame.data.decode("ascii", "replace")])
-    # TIT1 is a work only in the iTunes layout, where grouping has its own frame (GRP1), as MusicBrainz
-    # Picard writes it; elsewhere TIT1 is the grouping (any label the listener likes).
-    if "GRP1" in {f.FrameID for f in tags.values()} and (tit1 := tags.getall("TIT1")):
+    # TIT1 is a work only in the iTunes layout, where grouping has its own frame (GRP1) and a work its
+    # movements (MVNM, MVIN), as iTunes and MusicBrainz Picard write them; elsewhere TIT1 is the grouping
+    # (any label the listener likes).
+    ids = {f.FrameID for f in tags.values()}
+    if ids & {"GRP1", "MVNM", "MVIN"} and "work" not in bag and (tit1 := tags.getall("TIT1")):
         add("work", tit1[0].text, getattr(tit1[0], "encoding", None) == Encoding.LATIN1)
     return bag
 
@@ -300,7 +302,7 @@ def _movement(bag: Bag) -> tuple[int | None, int | None]:
     """(which movement, of how many), from "2", "2/4" or "2 of 4" and a separate total."""
     number = total = None
     for v in bag.get("movement", []):
-        if m := re.fullmatch(r"\s*0*(\d{1,3})\s*(?:(?:/|of)\s*0*(\d{1,3}))?\s*", v, re.I):
+        if m := re.fullmatch(r"\s*0*(\d{1,4})\s*(?:(?:/|of)\s*0*(\d{1,4}))?\s*", v, re.I):
             number = int(m.group(1)) or None
             total = int(m.group(2)) if m.group(2) else None
             break

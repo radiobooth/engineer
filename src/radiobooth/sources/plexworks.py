@@ -30,40 +30,63 @@ from radiobooth.sources.plex import PlexAuthError, PlexError
 
 FIELDS = ("work", "movement", "movement_number", "movement_count")
 READ_S = 15.0  # seconds of reading a catalog waits for; the rest is read in the background
+REQUEST_S = 20.0  # the longest one request through Plex may take
+TRIES = 3  # rounds in which Plex refuses one file (gone, say) before it's left alone until it changes
 SAVE_EVERY = 50  # files read between saves, so a stop loses little
-GIVE_UP = 5  # failures in a row (Plex gone, refusing ranges) that end a round of reading
+GIVE_UP = 5  # failures in a row (Plex not answering, or cut off) that end a round of reading
 BLOCK = 64 * 1024
 MAX_BYTES = 16 << 20  # read from one file at most: past this, it isn't tags being read
 FORGET = timedelta(days=90)  # a track not in any catalog this long is gone from the library
 
 # What makes an album worth reading: a classical genre, or a title that names a work or a movement. Plex's
 # genres are the album's (from the tags or Plex's own matching), so one classical album in a rock
-# library is read, and the rock isn't.
+# library is read, and the rock isn't, nor are "Chamber Pop", "Symphonic Metal" or "Rock Opera".
 CLASSICAL = re.compile(
-    r"classical|classique|cl[aá]sica|classica|klassi[ks]|baroque|barock|opera|orchest|symphon|concert"
-    r"|chamber|choral|choir|cantata|oratorio|early music|renaissance|medieval|art song|lieder",
+    r"classical|classique|cl[aá]sica|classica|klassi[ks]|baroque|barock|opera|orchest|symphon|concerto"
+    r"|chamber music|choral|cantata|oratorio|early music|renaissance|medieval|art song|lieder",
     re.IGNORECASE,
 )
+NOT_CLASSICAL = re.compile(
+    r"pop|rock|metal|punk|indie|jazz|hip.?hop|rap\b|electr|soul|folk|core\b", re.IGNORECASE
+)
+# A catalogue number, a kind of work with a number or key ("Symphony No. 5", "Suite in D"), or a movement
+# numbered in roman numerals or as "Mvt. 2": a "Suite" or "Movement" alone in a song's title isn't one.
 WORKISH = re.compile(
-    r"\b(?:op|opus|bwv|kv?|hob|rv|hwv|woo|sz)\.?\s*\d|symphon|concert[oi]|konzert|sonat[ae]|\bsuite\b"
-    r"|quartet|quintet|\bmass\b|requiem|cantata|oratorio|\bmvt\b|movement|^\s*[IVXL]+[.)]\s",
+    r"\b(?:op|opus|bwv|kv?|hob|rv|hwv|woo|sz)\.?\s*\d"
+    r"|(?:symphon|concert[oi]|konzert|sonat[ae]|\bsuite|quartet|quintet|\bmass\b|requiem|cantata|partita"
+    r"|serenade|variation).*?(?:\bno\.?\s*\d|\bnr\.?\s*\d|\bin\s+[a-g]\b)"
+    r"|^\s*[IVXL]+[.)]\s|:\s+[IVXL]+[.)]\s|\b(?:mvt|movement)\.?\s*\d",
     re.IGNORECASE,
 )
+
+
+def classical(genre: str) -> bool:
+    return bool(CLASSICAL.search(genre)) and not NOT_CLASSICAL.search(genre)
 
 
 class TooMuch(Exception):
     """A file asked to read far more than its tags take."""
 
 
+class OutOfTime(Exception):
+    """The catalog's time for reading ran out partway through a file."""
+
+
 class RangeFile:
     """A Plex media file as a read-only file object for mutagen, fetched in blocks with HTTP ranges (only
     what mutagen reads: the tags and a little audio), and never more than MAX_BYTES of it."""
 
-    def __init__(self, fetch: Callable[[int, int], bytes], size: int, name: str):
+    def __init__(
+        self, fetch: Callable[[int, int], bytes], size: int, name: str, deadline: float | None = None
+    ):
         self.fetch, self.size, self.name = fetch, size, name  # mutagen tells formats apart partly by name
+        self.deadline = deadline  # time.monotonic() past which nothing more is fetched
         self.pos = 0
         self.got = 0
         self.blocks: dict[int, bytes] = {}
+        # The first failure to fetch: mutagen wraps errors from some formats in its own (an MP4's as
+        # MP4StreamInfoError), and Plex failing must never pass for a damaged file.
+        self.error: Exception | None = None
 
     def tell(self) -> int:
         return self.pos
@@ -89,9 +112,15 @@ class RangeFile:
             self.got += end - start + 1
             if self.got > MAX_BYTES:
                 raise TooMuch(f"{self.name}: more than {MAX_BYTES} bytes read")
-            data = self.fetch(start, end)
-            if len(data) != end - start + 1:
-                raise PlexError(f"Plex sent {len(data)} bytes of {end - start + 1} asked for")
+            try:
+                if self.deadline is not None and time.monotonic() >= self.deadline:
+                    raise OutOfTime()
+                data = self.fetch(start, end)
+                if len(data) != end - start + 1:
+                    raise PlexError(f"Plex sent {len(data)} bytes of {end - start + 1} asked for")
+            except (PlexError, OutOfTime) as e:
+                self.error = self.error or e
+                raise
             for k in range(i, j + 1):
                 self.blocks[k] = data[(k - i) * BLOCK : (k - i + 1) * BLOCK]
             i = j + 1
@@ -150,9 +179,7 @@ def wanted(files: dict) -> dict[str, dict]:
         genres = list(album_genres.get(key, [])) + [
             g["tag"] for m in group for g in m.get("Genre", []) if g.get("tag")
         ]
-        if any(CLASSICAL.search(g) for g in genres) or any(
-            WORKISH.search(m.get("title") or "") for m in group
-        ):
+        if any(classical(g) for g in genres) or any(WORKISH.search(m.get("title") or "") for m in group):
             for meta in group:
                 if part := part_of(meta):
                     out[str(meta["ratingKey"])] = part
@@ -163,17 +190,28 @@ def fields_of(found: tagreader.Tags) -> dict:
     return {k: found.fields[k] for k in FIELDS if k in found.fields}
 
 
-def read_file(client, part: dict) -> dict:
-    """One file's work tags: from disk when it's here, as Plex says (same size), else through Plex."""
+def read_file(client, part: dict, deadline: float | None = None) -> dict:
+    """One file's work tags: from disk when it's here, as Plex says (same size), else through Plex, each
+    request waiting until `deadline` (time.monotonic()) at most. Raises PlexError when Plex fails and
+    OutOfTime when time runs out; any other error means the file can't be read."""
     file = part["file"]
     try:
         if file and os.path.getsize(file) == part["size"]:
             return fields_of(tagreader.read(file))
     except OSError:
         pass  # not on this computer (or not readable here): through Plex instead
-    f = RangeFile(lambda a, b: client.read_range(part["key"], a, b), part["size"], _name(file) or "track")
+
+    def fetch(a: int, b: int) -> bytes:
+        wait = REQUEST_S if deadline is None else max(1.0, min(REQUEST_S, deadline - time.monotonic()))
+        return client.read_range(part["key"], a, b, timeout=wait)
+
+    f = RangeFile(fetch, part["size"], _name(file) or "track", deadline)
     try:
         return fields_of(tagreader.read(f))
+    except Exception:
+        if f.error:
+            raise f.error from None
+        raise
     finally:
         f.close()
 
@@ -182,12 +220,33 @@ def path() -> Path:
     return config.path().with_name("work-tags.json")
 
 
-def annotate(catalog: dict, files: dict, client, budget: float | None = READ_S) -> int:
+def annotate(
+    catalog: dict,
+    files: dict,
+    client,
+    budget: float | None = READ_S,
+    progress: Callable[[int], None] | None = None,
+) -> int:
     """The work tags read so far on the catalog's tracks (see WorkTags.annotate); never raises."""
     try:
-        return shared().annotate(catalog["tracks"], wanted(files), client, budget)
+        return shared().annotate(catalog["tracks"], wanted(files), client, budget, progress)
     except Exception:  # a bonus: never what stops a show
         return 0
+
+
+def _entries(text: str) -> dict[str, dict]:
+    """work-tags.json's entries, leaving out any that aren't one (a damaged file is read again)."""
+    try:
+        known = json.loads(text)
+    except ValueError:
+        return {}
+    if not isinstance(known, dict):
+        return {}
+    return {
+        k: v
+        for k, v in known.items()
+        if isinstance(v, dict) and isinstance(v.get("stamp"), str) and isinstance(v.get("fields", {}), dict)
+    }
 
 
 class WorkTags:
@@ -195,39 +254,70 @@ class WorkTags:
 
     def __init__(self, file: Path):
         self.file = file
-        self.lock = threading.Lock()
+        self.lock = threading.Lock()  # self.known, self.failed and self.reading
+        self.saving = threading.Lock()  # one write of the file at a time
         self.reading: threading.Thread | None = None
+        self.failed: dict[str, int] = {}  # rounds in which Plex refused a file, by track
         try:
-            self.known: dict[str, dict] = json.loads(file.read_text("utf-8"))
-            if not isinstance(self.known, dict):
-                self.known = {}
-        except (OSError, ValueError):
+            self.known = _entries(file.read_text("utf-8"))
+        except OSError:
             self.known = {}
 
     def save(self) -> None:
-        with self.lock:
+        """Write what's known, with what another Radio Booth on this computer (`booth index`, say) wrote
+        meanwhile."""
+        with self.saving:
+            try:
+                theirs = _entries(self.file.read_text("utf-8"))
+            except OSError:
+                theirs = {}
             cutoff = (datetime.now(UTC) - FORGET).date().isoformat()
-            self.known = {k: v for k, v in self.known.items() if v.get("seen", "") >= cutoff}
-            text = json.dumps(self.known, ensure_ascii=False, separators=(",", ":"))
-        try:
-            self.file.parent.mkdir(parents=True, exist_ok=True)
-            config.write_atomically(self.file, text)
-        except OSError:
-            pass  # read again next time
+            with self.lock:
+                for k, v in theirs.items():
+                    mine = self.known.get(k)
+                    if mine is None or (
+                        v["stamp"] != mine["stamp"] and v.get("seen", "") > mine.get("seen", "")
+                    ):
+                        self.known[k] = v
+                self.known = {k: v for k, v in self.known.items() if v.get("seen", "") >= cutoff}
+                text = json.dumps(self.known, ensure_ascii=False, separators=(",", ":"))
+            try:
+                self.file.parent.mkdir(parents=True, exist_ok=True)
+                config.write_atomically(self.file, text)
+            except OSError:
+                pass  # read again next time
 
     def annotate(
-        self, tracks: list[dict], parts: dict[str, dict], client, budget: float | None = READ_S
+        self,
+        tracks: list[dict],
+        parts: dict[str, dict],
+        client,
+        budget: float | None = READ_S,
+        progress: Callable[[int], None] | None = None,
     ) -> int:
         """Put the work tags read so far on `tracks` (the catalog's, changed in place), reading files not
-        read yet for up to `budget` seconds (None: all of them) and the rest in the background. How many
-        files are still to read."""
+        read yet for up to `budget` seconds (None: all of them, telling `progress` how many first) and the
+        rest in the background. How many files are still to read."""
         today = datetime.now(UTC).date().isoformat()
         todo = self._todo(parts, today)
-        if todo and not (self.reading and self.reading.is_alive()):
-            todo = self._read(client, todo, budget)
-            if todo:
-                self.reading = threading.Thread(target=self._read, args=(client, todo, None), daemon=True)
-                self.reading.start()
+        with self.lock:
+            mine = bool(todo) and not (self.reading and self.reading.is_alive())
+            if mine:
+                self.reading = threading.current_thread()  # no background reading starts meanwhile
+        if mine:
+            left: list = []
+            try:
+                if progress:
+                    progress(len(todo))
+                left = self._read(client, todo, budget)
+            finally:
+                with self.lock:
+                    self.reading = None
+                    if left:
+                        self.reading = threading.Thread(
+                            target=self._read, args=(client, left, None), daemon=True
+                        )
+                        self.reading.start()
         with self.lock:
             for t in tracks:
                 got = self.known.get(t["id"], {})
@@ -236,6 +326,7 @@ class WorkTags:
             return sum(self.known.get(k, {}).get("stamp") != p["stamp"] for k, p in parts.items())
 
     def _todo(self, parts: dict[str, dict], today: str) -> list[tuple[str, dict]]:
+        """The files not read yet, any that Plex refused before last, so they never hold the rest up."""
         with self.lock:
             todo = []
             for track, part in parts.items():
@@ -244,31 +335,46 @@ class WorkTags:
                     got["seen"] = today
                 else:
                     todo.append((track, part))
-            return todo
+            return sorted(todo, key=lambda item: self.failed.get(item[0], 0))
+
+    def _keep(self, track: str, part: dict, fields: dict, today: str) -> None:
+        with self.lock:
+            self.known[track] = {"stamp": part["stamp"], "seen": today, "fields": fields}
+            self.failed.pop(track, None)
 
     def _read(self, client, todo: list[tuple[str, dict]], budget: float | None) -> list[tuple[str, dict]]:
         """Read `todo` in order until done, out of time or Plex keeps failing; what's left when time ran out
         (nothing when Plex failed: the next catalog tries again)."""
-        start, failed, done, left = time.monotonic(), 0, 0, []
+        deadline = None if budget is None else time.monotonic() + budget
+        failed, done, left = 0, 0, []
         today = datetime.now(UTC).date().isoformat()
         for i, (track, part) in enumerate(todo):
-            if budget is not None and time.monotonic() - start > budget:
+            if deadline is not None and time.monotonic() >= deadline:
                 left = todo[i:]
                 break
             try:
-                got = read_file(client, part)
+                got = read_file(client, part, deadline)
+            except OutOfTime:
+                left = todo[i:]
+                break
             except PlexAuthError:
                 break  # signing in to Plex again fixes this, not reading on
-            except PlexError:
-                failed += 1
+            except PlexError as e:
+                if e.status is not None:  # Plex answered, about this file: it may be gone
+                    with self.lock:
+                        self.failed[track] = tries = self.failed.get(track, 0) + 1
+                    if tries >= TRIES:
+                        self._keep(track, part, {}, today)  # left alone until it changes
+                        done += 1
+                    continue
+                failed += 1  # Plex itself not answering, or cut off: after a few, it's not this file
                 if failed >= GIVE_UP:
                     break
                 continue
             except Exception:  # a damaged or odd file: no work tags, and not read again until it changes
                 got = {}
             failed = 0
-            with self.lock:
-                self.known[track] = {"stamp": part["stamp"], "seen": today, "fields": got}
+            self._keep(track, part, got, today)
             done += 1
             if done % SAVE_EVERY == 0:
                 self.save()

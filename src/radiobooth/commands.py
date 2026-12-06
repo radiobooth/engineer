@@ -128,8 +128,9 @@ def status(args: argparse.Namespace) -> int:
     else:
         say("Account: not connected yet. Run `booth pair` with a code from your phone.")
     people = config.people(settings)
+    plex_shares = not engine.subsonic_mode(settings)
     for p in people:
-        user = p.get("plex_user")
+        user = p.get("plex_user") if plex_shares else None
         say(
             f"Also makes shows for: {p['name']}"
             + (f" (shared with Plex user {user['title']})" if user else "")
@@ -510,9 +511,12 @@ def list_people(app) -> int:
     own = settings.get("account_name")
     say(f"Radio Booth here makes shows for {own + ' (its own account)' if own else 'its own account'}")
     found = config.people(settings)
+    plex_shares = not engine.subsonic_mode(settings)
     for p in found:
-        user = p.get("plex_user")
+        user = p.get("plex_user") if plex_shares else None
         shared = f", shared with Plex user {user['title']}" if user else ""
+        if engine.subsonic_mode(settings):
+            shared = f", playlists public in {engine.server_name(settings)}"
         say(f"  and {p['name']} ({p['id']}{shared})")
     if not found:
         say("Add someone with their own Radio Booth account: booth people add, with a code from their phone.")

@@ -1048,3 +1048,28 @@ def test_setup_doesnt_save_a_folder_for_a_sign_in_replaced_in_another_window(nav
     setup._subsonic = Server()  # another window signs in meanwhile (to another server)
     with pytest.raises(SetupError):
         setup._save_subsonic(tmp_path, first)
+
+
+def test_a_server_that_times_out_before_answering_a_download_is_unreachable(server, tmp_path, monkeypatch):
+    def slow(*a, **k):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(subsonic.urllib.request, "urlopen", slow)
+    with pytest.raises(SubsonicUnreachable):
+        SubsonicClient(server, "admin", "pw").download("s1", tmp_path / "s1.mp3")
+
+
+def test_setup_says_why_a_server_refused_a_sign_in_it_doesnt_take(monkeypatch):
+    def refuse(self):
+        raise SubsonicAuthError("Your music server refused Radio Booth's sign-in (no tokens).", code=42)
+
+    monkeypatch.setattr(SubsonicClient, "about", refuse)
+    with pytest.raises(SetupError, match="no tokens"):
+        websetup.connect_subsonic("nash:4533", "thomas", "pw")
+
+    def proxy(self):
+        raise SubsonicAuthError(status=401)
+
+    monkeypatch.setattr(SubsonicClient, "about", proxy)
+    with pytest.raises(SetupError, match="proxy"):
+        websetup.connect_subsonic("nash:4533", "thomas", "pw")

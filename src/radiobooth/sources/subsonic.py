@@ -305,12 +305,23 @@ class SubsonicClient:
                 raise
             self._save("stream", song_id, dest, {"format": "raw"})
 
+    def _open(self, req: urllib.request.Request):
+        """urlopen, with a server that times out or drops the connection before answering said as such."""
+        try:
+            return urllib.request.urlopen(req, timeout=self.timeout)
+        except urllib.error.URLError:
+            raise
+        except (http.client.HTTPException, OSError) as e:
+            raise SubsonicUnreachable(
+                f"Your music server at {self.base_url} stopped answering ({type(e).__name__})"
+            ) from None
+
     def _save(self, method: str, song_id: str, dest: Path, params: dict | None = None) -> None:
         # Asked for in JSON, so an error comes back as one (the song itself comes as it is).
         url = self._url(method, {"id": song_id, **(params or {})})
         req = urllib.request.Request(url, headers={"User-Agent": user_agent()})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with self._open(req) as resp:
                 ctype = resp.headers.get("Content-Type", "")
                 if ctype.startswith(("application/json", "text/xml", "application/xml", "text/html")):
                     self._reply(resp.read(), ctype, method)  # raises the server's error, if it said one

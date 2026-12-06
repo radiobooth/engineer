@@ -699,7 +699,7 @@ function unsaved() {
   const at = document.activeElement;
   if (at && at.matches("textarea, select, input:not([type=checkbox])") && at.id !== "who") return true;
   for (const f of edited) if (f.isConnected && f.value !== "") return true;
-  return adding || changing || filesOpen;
+  return adding || changing || filesOpen || subOpen;
 }
 
 function newVersion(version) {
@@ -1131,7 +1131,11 @@ function wire() {
     changing = !changing;
     repairing = false;
     show($("pair-ask"), false);  // a question about someone's code, left unanswered: the code is spent
-    if (!changing) { post("cancel"); filesOpen = false; }
+    if (!changing) {
+      post("cancel");
+      filesOpen = subOpen = false;
+      for (const id of ["sub-url", "sub-user", "sub-password"]) { $(id).value = ""; edited.delete($(id)); }
+    }
     if (last) render(last);
   };
   $("quit").onclick = async () => {

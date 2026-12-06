@@ -57,10 +57,17 @@ def connect_subsonic(url: str, user: str, password: str) -> tuple[subsonic.Subso
     try:
         client.about()
         folders = subsonic.music_folders(client)
-    except PlexAuthError:
-        raise SetupError(
-            "Your music server didn't accept that user name and password. Type them as you sign in to it."
-        ) from None
+    except PlexAuthError as e:
+        if getattr(e, "code", None) in (None, subsonic.WRONG_SIGN_IN) and getattr(e, "status", None) != 401:
+            raise SetupError(
+                "Your music server didn't accept that user name and password. Type them as you sign in to it."
+            ) from None
+        why = (
+            "HTTP 401: something in front of it, such as a proxy, asked for a sign-in"
+            if getattr(e, "status", None) == 401
+            else str(e)
+        )
+        raise SetupError(f"Your music server refused Radio Booth's sign-in ({why}).") from None
     except PlexError as e:
         raise SetupError(f"Radio Booth couldn't connect to your music server ({e}).") from None
     return client, folders

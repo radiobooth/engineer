@@ -312,14 +312,13 @@ def folder_station(
             mark(False)
 
     def look() -> dict:
-        """The library for a collection check (lookup.py): no history noted."""
+        """The library for a collection check (lookup.py), as the folder's index has it: no history noted,
+        and no read of the folder (the app's own reads keep the index up to date)."""
         if reading and reading():
             raise FolderBusy("Radio Booth is still reading your music folder.")
-        mark(True)
-        try:
-            return read_folder(settings, on_scan)
-        finally:
-            mark(False)
+        return folder_source.indexed_catalog(
+            found["music"], settings.get("library_name") or "Music", config.folder_key(), home
+        )
 
     def deliver_show(show_dir: Path) -> str:
         mark(True)

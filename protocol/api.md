@@ -189,7 +189,8 @@ true`:
 
 `ask` has one or more of `artist`, `album`, `title` (a song's or a work's) and `query` (any name or title, or
 a label), each up to 200 characters. Every word of each has to start a word in the matching fields (accents
-and punctuation aside; "the", "and" and "&" may be left out).
+and punctuation aside). These words of a question may be left out when it has others: "the", "a", "an",
+"and", "&", "+", "feat", "feat.", "ft", "ft.", "featuring", "with" and "by".
 
 While it says `listen`, Booth Engineer also waits for questions on a thread of its own, so an answer takes a
 second or two rather than a check-in's minute: `POST /v0/lookups/wait` `{}`, which Booth DJ holds up to 25

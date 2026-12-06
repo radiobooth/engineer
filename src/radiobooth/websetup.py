@@ -91,8 +91,12 @@ def check_breaks_dir(path: str, existing: bool) -> Path:
         raise SetupError(
             "That folder isn't reachable from here. Check it's shared and connected, then try again."
         )
+    if not where.parent.is_dir():  # only the last folder is made: never a share that isn't connected
+        raise SetupError(
+            "That folder isn't reachable from here. Check it's shared and connected, then try again."
+        )
     try:
-        where.mkdir(parents=True, exist_ok=True)
+        where.mkdir(exist_ok=True)
         probe = where / ".radiobooth-check"
         probe.write_bytes(b"")
         probe.unlink()

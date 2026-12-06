@@ -28,6 +28,7 @@ from radiobooth.sources.subsonic import (
     SubsonicClient,
     SubsonicError,
     SubsonicUnreachable,
+    leading,
     music_folders,
 )
 from radiobooth.targets import plex as plex_target
@@ -246,8 +247,8 @@ def deliver(
             )
         which = f"its {library!r} library" if library else "it"
         raise SubsonicError(
-            f"{client.name} didn't pick up breaks {missing} within {wait} s. Check that {dest_root} is a"
-            f" folder {which} reads.{how}"
+            f"{leading(client.name)} didn't pick up breaks {missing} within {wait} s. Check that {dest_root}"
+            f" is a folder {which} reads.{how}"
         )
 
     ids = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
@@ -263,7 +264,7 @@ def deliver(
     if playlist is None or not playlist.get("id"):  # older servers answer with nothing: look for it
         playlist = _newest_named(client, title)
     if playlist is None:
-        raise SubsonicError(f"{client.name} made no playlist for {title!r}.")
+        raise SubsonicError(f"{leading(client.name)} made no playlist for {title!r}.")
     key = str(playlist["id"])
     if public:
         # The playlist is made: failing now would make a second one on the retry. If it can't be made

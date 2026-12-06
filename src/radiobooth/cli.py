@@ -394,9 +394,31 @@ def delivery_settings(command: str, library: str | None, dest: str | None):
 
 
 def deliver(args: argparse.Namespace) -> int:
+    from radiobooth import config, engine
     from radiobooth.sources.plex import PlexClient, PlexError
     from radiobooth.targets.plex import deliver as deliver_to_plex
 
+    if engine.subsonic_mode(saved := config.load()):
+        found, missing = engine.subsonic_settings(saved)
+        if missing:
+            print(f"booth deliver: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+            return 1
+        server = engine.music_server(saved)
+        dest = Path(args.dest or found["dest"]).expanduser()
+        try:
+            result = server.target.deliver(
+                server.client, Path(args.show), args.library or server.library, dest
+            )
+        except PlexError as e:
+            print(f"booth deliver: {e}", file=sys.stderr)
+            return 1
+        remember(Path(args.show), lambda msg: print(f"booth deliver: {msg}", file=sys.stderr))
+        print(
+            f"Playlist {result.title!r} is in {server.name}: {result.tracks} tracks and {result.breaks}"
+            f" breaks (breaks in {result.folder}).",
+            file=sys.stderr,
+        )
+        return 0
     settings = delivery_settings("deliver", args.library, args.dest)
     if settings is None:
         return 1

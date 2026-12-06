@@ -705,6 +705,10 @@ def test_setting_up_navidrome_with_one_library_makes_the_breaks_folder(navidrome
     setup = websetup.WebSetup(lambda: "", "linus", on_saved=lambda: None)
     setup.start_subsonic("nash:4533", "thomas", "pw")
     assert setup.step == "folder" and "inside your music folder" in setup.folder_hint
+    with pytest.raises(SetupError, match="isn't reachable"):  # a share that isn't connected: never made here
+        setup.use_folder(str(tmp_path / "music" / "Radio Booth"))
+    assert not (tmp_path / "music").exists()
+    (tmp_path / "music").mkdir()
     setup.use_folder(str(tmp_path / "music" / "Radio Booth"))  # made, inside the music folder
     settings = config.load()
     assert settings["breaks_library"] is None and settings["music_library"] == "Music"
@@ -884,3 +888,63 @@ def test_a_note_without_its_playlist_id_finds_the_playlist_by_its_breaks(tmp_pat
     (folder / target.NOTE).write_text(json.dumps(note | {"playlist_key": None}))
     found = target.find_show(server, dest, "show_abcdef123456")
     assert found.playlist_key == done.playlist_key and len(found.items) == 4
+
+
+def test_a_server_that_refuses_an_empty_search_is_read_album_by_album():
+    class Picky(Server):
+        def get(self, method, params=None):
+            if method == "search3" and not (params or {}).get("query"):
+                raise SubsonicError("required parameter missing", code=10)
+            return super().get(method, params)
+
+    server = Picky()
+    server.add("s1", "One")
+    built, _ = subsonic.build_catalog(server)
+    assert [t["id"] for t in built["tracks"]] == ["s1"]
+
+
+def test_booth_setup_for_plex_doesnt_keep_a_navidrome_setup(tmp_path, monkeypatch):
+    settings = {
+        "music_source": "subsonic",
+        "plex_url": "http://nash:32400",
+        "plex_token": "tok",
+        "music_library": "Music",
+        "breaks_library": "Radio Booth",
+        "breaks_dir": str(tmp_path),
+    }
+    monkeypatch.setattr(setup_flow, "still_signed_in", lambda *a: True)
+    asked = []
+
+    def stop(*a, **k):
+        raise SystemExit("signing in")
+
+    monkeypatch.setattr(setup_flow.onboard, "sign_in", stop)
+    with pytest.raises(SystemExit, match="signing in"):
+        setup_flow.plex_step(settings, ask=lambda q: asked.append(q) or "y", open_browser=False)
+    assert not any("Keep it?" in q for q in asked)
+
+
+def test_booth_deliver_sends_a_show_to_navidrome(tmp_path, monkeypatch, capsys):
+    from radiobooth import cli
+
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    server = Server(watched={dest: 1})
+    server.add("s1", "One", suffix="mp3", track=1)
+    server.add("s2", "Two", suffix="mp3", track=2)
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": "http://nash:4533",
+        "subsonic_user": "thomas",
+        "subsonic_password": "pw",
+        "subsonic_kind": "navidrome",
+        "breaks_dir": str(dest),
+    }
+    for env in ("SUBSONIC_URL", "SUBSONIC_USER", "SUBSONIC_PASSWORD", "BOOTH_BREAKS_DIR", "BOOTH_SOURCE"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(config, "load", lambda: settings)
+    monkeypatch.setattr(engine, "SubsonicClient", lambda *a, **k: server)
+    monkeypatch.setattr(cli, "remember", lambda *a: None)
+    args = cli.argparse.Namespace(show=str(make_show(tmp_path)), library=None, dest=None)
+    assert cli.deliver(args) == 0
+    assert len(server.playlists) == 1 and "is in Navidrome" in capsys.readouterr().err

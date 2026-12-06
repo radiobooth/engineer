@@ -66,6 +66,11 @@ def server_name(kind: str | None) -> str:
     return NAMES.get((kind or "").casefold(), "your music server")
 
 
+def leading(name: str) -> str:
+    """`name` to start a sentence with ("Your music server", "Navidrome")."""
+    return name[:1].upper() + name[1:]
+
+
 class SubsonicError(PlexError):
     """The music server refused a request, or answered with an error."""
 
@@ -599,7 +604,12 @@ def build_catalog(
         details = {k: album_details(a) for k, a in albums.items()}
         mbids = _artist_ids(client, fid)
         listed = _songs(client, fid)
-        first = next(listed, None)
+        try:
+            first = next(listed, None)
+        except (SubsonicAuthError, SubsonicUnreachable):
+            raise
+        except SubsonicError:  # a server that refuses an empty search: read album by album
+            first = None
         # A server whose search3 doesn't list everything for an empty query: each album's songs instead.
         songs = _album_songs(client, albums.values()) if first is None else _chain(first, listed)
         for song in songs:

@@ -239,11 +239,16 @@ def current_subsonic(settings: dict) -> str | None:
             SubsonicClient(found["url"], found["user"], found["password"], timeout=10)
         )
     except PlexAuthError:
-        say(f"{name} no longer accepts Radio Booth's saved user name and password, so let's sign in again.")
+        say(
+            f"{subsonic_source.leading(name)} no longer accepts Radio Booth's saved user name and password,"
+            " so let's sign in again."
+        )
         return None
     except PlexError:
         return None
-    return f"{name} is already set up (music at {found['url']}, as {found['user']!r})."
+    return (
+        f"{subsonic_source.leading(name)} is already set up (music at {found['url']}, as {found['user']!r})."
+    )
 
 
 def subsonic_step(settings: dict, *, ask, secret=None, offer_keep: bool = True) -> dict:
@@ -312,6 +317,7 @@ def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> 
         offer_keep
         and ready
         and not engine.folder_mode(settings)
+        and not engine.subsonic_mode(settings)
         and still_signed_in(settings["plex_url"], settings["plex_token"])
         and yes(f"Plex is already set up (music from {settings['music_library']!r}). Keep it?", ask)
     ):

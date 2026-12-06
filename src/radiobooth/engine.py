@@ -403,7 +403,11 @@ def subsonic_station(
                     on_refused()
                 raise
             client.base_url, client.user, client.password = subsonic_source.base_url(fresh[0]), *fresh[1:]
-            log(f"{client.name} refused the sign-in Radio Booth started with; using the one saved by setup.")
+            client.tokens, client._about = True, None  # maybe another server, or user: ask afresh
+            log(
+                f"{subsonic_source.leading(client.name)} refused the sign-in Radio Booth started with;"
+                " using the one saved by setup."
+            )
             return step()
 
     def catalog(during_scan: bool = False) -> dict:

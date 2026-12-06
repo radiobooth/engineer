@@ -5,6 +5,7 @@ import json
 import os
 import stat
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from radiobooth.link import (
     LinkError,
     PackageError,
     Station,
+    check_in,
     handle,
     run,
     run_all,
@@ -42,7 +44,7 @@ class FakeDJ:
     def __init__(self):
         self.calls, self.queue, self.pairs = [], [], []
         self.catalogs, self.results, self.files = [], [], {}
-        self.checkins = []
+        self.checkins, self.renames, self.name = [], [], None
         self.file_calls, self.uploads, self.file_replies = [], {}, {}
         self.catalog_reply = (202, {"status": "making"})
         dj = self
@@ -81,7 +83,11 @@ class FakeDJ:
                         )
                     dj.checkins.append(data)
                     shows = dj.queue.pop(0) if dj.queue else []
-                    return self.reply(200, {"next_checkin_s": 10, "shows": shows})
+                    named = {"name": dj.name} if dj.name is not None else {}
+                    return self.reply(200, {"next_checkin_s": 10, "shows": shows, **named})
+                if self.path == "/v0/rename":
+                    dj.renames.append(data)
+                    return self.reply(200, {"name": " ".join(data["name"].split())})
                 if "/file/" in self.path:
                     step = self.path.rsplit("/", 1)[1]
                     show_id = self.path.split("/")[3]
@@ -1025,3 +1031,47 @@ def test_a_wait_between_lasting_problems_starts_their_count_again(dj):
     for _ in range(5):
         run(link, st, once=True)
     assert dj.results == [] and st.lasting == {"show_1": 2}
+
+
+def test_rename_and_the_name_booth_dj_says_at_check_in(dj):
+    link = Link(dj.url, "be_secret")
+    assert link.rename(" nash  NAS ") == "nash NAS" and dj.renames == [{"name": " nash  NAS "}]
+    named, log = [], []
+    before = time.time()
+    st = Station(
+        catalog=dict, deliver=lambda p: "x", log=log.append, named=lambda n, sent: named.append((n, sent))
+    )
+    check_in(link, st)  # a Booth DJ from before renaming says no name: nothing changes
+    dj.name = "nash"
+    check_in(link, st)
+    dj.name = "   "
+    check_in(link, st)
+    [(name, sent)] = named
+    assert name == "nash" and before <= sent <= time.time()  # when that check-in was sent
+
+    def unsaved(name, sent):
+        raise OSError("disk full")
+
+    st.named = unsaved
+    dj.name = "nash"
+    assert check_in(link, st)[0] == 10  # the check-in itself carries on
+    assert log == ["Couldn't save this computer's new name (disk full)."]
+
+
+def test_pairing_again_keeps_the_name_it_has_now(dj, cfg, monkeypatch):
+    """Renamed since it paired: pairing again under that name keeps its unfinished shows (Radio Booth hands
+    them over by name), on the page as in `booth pair`."""
+    from radiobooth import websetup
+
+    monkeypatch.setattr("socket.gethostname", lambda: "host-1")
+    assert main(["pair", "ABCD-2345", "--server", dj.url]) == 0
+    assert dj.pairs[-1]["name"] == "host-1"
+    config.update({"name": "Studio"})
+    assert main(["pair", "ABCD-2345", "--server", dj.url, "--replace"]) == 0
+    assert dj.pairs[-1]["name"] == "Studio" and config.load()["name"] == "Studio"
+    assert main(["pair", "ABCD-2345", "--server", dj.url, "--replace", "--name", "Den"]) == 0
+    assert dj.pairs[-1]["name"] == "Den"
+
+    page = websetup.WebSetup(lambda: dj.url, None, on_saved=lambda: None)
+    config.update({"name": "nash"})  # renamed on the phone while the page was open
+    assert page.pair("ABCD-2345") == "nash" and dj.pairs[-1]["name"] == "nash"

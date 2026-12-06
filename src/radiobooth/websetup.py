@@ -61,14 +61,23 @@ class WebSetup:
     def __init__(
         self,
         server: Callable[[], str],
-        name: str,
+        name: str | None,
         on_saved: Callable[[], None],
     ):
-        self._booth, self._name, self._on_saved, self._ob = server, name, on_saved, onboard
+        """`name`: what to call this computer when pairing (`booth app --name`); None: as it's called now."""
+        self._booth, self._given, self._on_saved, self._ob = server, name, on_saved, onboard
+        self._paired_as: str | None = None  # the name the last code was traded under (redeem)
         self._lock = threading.Lock()
         self._here_run = threading.local()  # which run a background step belongs to
         self._run_id = 0
         self.reset()
+
+    @property
+    def _name(self) -> str:
+        """What to call this computer when pairing: as it was asked to be, else as Radio Booth calls it now
+        (renamed on the phone, say), else its host name. Pairing again under the name it has keeps its
+        unfinished shows (Radio Booth hands them over by name)."""
+        return self._given or config.saved_name()
 
     def reset(self) -> None:
         """Cancel whatever was half done (a step still running in the background stops at its next check)."""
@@ -299,8 +308,9 @@ class WebSetup:
         if not code:
             raise SetupError("Type the code from your phone first.")
         server = self._booth()
+        self._paired_as = self._name  # saved as it was sent, whatever happens to the settings meanwhile
         try:
-            return server, Link(server).redeem(code, self._name)
+            return server, Link(server).redeem(code, self._paired_as)
         except LinkError as e:
             if e.status == 404:
                 raise SetupError(
@@ -310,6 +320,7 @@ class WebSetup:
 
     def save_pairing(self, server: str, token: str) -> str:
         """Make `token` (from `redeem`) this computer's own Booth account; returns the computer's name."""
-        config.update({"server": server, "device_token": token, "name": self._name})
+        name = self._paired_as or self._name
+        config.update({"server": server, "device_token": token, "name": name})
         self._on_saved()
-        return self._name
+        return name

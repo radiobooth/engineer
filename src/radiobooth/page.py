@@ -289,6 +289,11 @@ HTML = f"""<!doctype html>
         <p class="muted">Installs new versions when no show is on its way.</p></div>
       <label class="switch"><input type="checkbox" id="auto-update"><span></span></label>
     </div>
+    <div class="row" id="row-name">
+      <div><b>This computer's name</b>
+        <p class="muted" id="name-text"></p></div>
+      <button class="quiet" id="rename">Rename</button>
+    </div>
     <div class="row" id="row-people">
       <div><b>People</b>
         <p class="muted" id="people-text"></p></div>
@@ -598,6 +603,8 @@ function render(s) {
     if (who.selectedIndex < 0) { who.value = ""; whoChanged(); }
     show($("who-row"), people.length > 0);
   }
+  $("name-text").textContent = "Your phone lists it as “" + (s.account.name || "this computer") + "”"
+    + (people.length && s.account.shared_name ? "; the people sharing it see “" + s.account.shared_name + "”." : ".");
   show($("person-add"), adding);
   $("add-person").textContent = adding ? "Cancel" : "Add another person";
 
@@ -935,6 +942,23 @@ function wire() {
     error("settings-error", "");
     show($("settings-ok"), false);
     if (last) render(last);
+  };
+  $("rename").onclick = async () => {
+    const before = (last && last.account.name) || "";
+    const name = prompt("New name for this computer:", before);
+    if (name === null || name.trim() === before) return;
+    error("settings-error", "");
+    show($("settings-ok"), false);
+    $("rename").disabled = true;
+    try {
+      const done = await post("rename", {name});
+      $("settings-ok").textContent = "This computer is called “" + done.name + "” on Radio Booth now."
+        + (done.shared ? " Radio Booth renames it “" + done.shared + "” for the people sharing it too." : "");
+      show($("settings-ok"), true);
+      setTimeout(() => show($("settings-ok"), false), 10000);
+    } catch (x) { error("settings-error", x.message); }
+    $("rename").disabled = false;
+    refresh();
   };
   $("person-form").onsubmit = async (ev) => {
     ev.preventDefault();

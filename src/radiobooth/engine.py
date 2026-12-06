@@ -8,7 +8,6 @@ only setup can fix.
 
 from __future__ import annotations
 
-import contextlib
 import json
 import os
 import sys
@@ -173,11 +172,11 @@ def station(
             # The library the show picked (never the breaks library). One renamed or removed since fails the
             # show with a sentence that says so (LibraryGone): a show made from another library than the one
             # picked would be a surprise. The usual one missing stays a problem that's retried, as before.
-            asked = library_asked if library_asked and library_asked not in (library, music) else None
+            asked = library_asked if library_asked and library_asked != library else None
             try:
                 read = read_from(asked or music)
             except plex_source.NoSuchLibrary as e:
-                if asked:
+                if asked:  # picked, even when it's also the usual one
                     raise plex_source.LibraryGone(str(e)) from None
                 raise
             # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
@@ -273,6 +272,7 @@ class Libraries:
     choice doesn't come and go. A check-in before the first read says nothing about them."""
 
     EVERY_S = 600
+    RETRY_S = 60  # after a read that failed
 
     def __init__(self, read: Callable[[], dict | None], clock: Callable[[], float] = time.monotonic):
         self.read, self.clock = read, clock
@@ -291,9 +291,10 @@ class Libraries:
         return self.said
 
     def _read(self) -> None:
-        # Plex off, say: check-ins go on with what was read before
-        with contextlib.suppress(Exception):
+        try:
             self.said = self.read()
+        except Exception:  # noqa: BLE001 - Plex off, say: check-ins go on with what was read before
+            self.at = self.clock() - self.EVERY_S + self.RETRY_S  # and it's read again sooner
 
 
 def archived(show_id: str) -> bool:

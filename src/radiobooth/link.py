@@ -426,11 +426,7 @@ def handle(link: Link, station: Station, item: dict) -> None:
         try:
             link.send_catalog(item["catalog_url"], catalog)
         except LinkError as e:
-            if e.status == 409:  # already sent (another check-in got there first), or no longer this one's
-                station.log(
-                    f"{show_id}: Radio Booth has this show's catalog already, or another computer makes it"
-                    f" ({e})."
-                )
+            if e.status == 409:  # already sent (another check-in got there first), or not this one's now
                 return
             elif e.status is not None and 400 <= e.status < 500 and e.status not in (401, 408, 429):
                 # Not network trouble: backing off every check-in for it would hold up other shows too.

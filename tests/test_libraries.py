@@ -118,6 +118,13 @@ def test_libraries_are_read_in_the_background_now_and_then_and_kept_through_trou
     wait_for(lambda: len(reads) == 2)
     libs._reading.join(5)
     assert libs() == {"libraries": ["A", "B"], "library": "A"}  # what was read before stays
+    # After a read that failed, it's tried again within a minute, not ten.
+    answers.append({"libraries": ["A"], "library": "A"})
+    now[0] += engine.Libraries.RETRY_S
+    libs()
+    wait_for(lambda: len(reads) == 3)
+    libs._reading.join(5)
+    assert libs() == {"libraries": ["A"], "library": "A"}
 
 
 @pytest.fixture
@@ -163,6 +170,10 @@ def test_the_plex_station_reads_the_library_a_show_asked_for(plex_setup, monkeyp
         st.catalog(library_asked="Gone")
     assert gone.value.lasting and gone.value.report == plex_source.LIBRARY_GONE
     assert read == ["Music- Jazz", "Music- Classical", "Music- Classical", "Gone"]
+    # Picked by name, even when it's also the usual one: gone fails the show.
+    st = engine.station(plex_setup | {"music_library": "Gone"}, logs.append)
+    with pytest.raises(plex_source.LibraryGone):
+        st.catalog(library_asked="Gone")
     # The usual library gone (renamed in Plex) is no pick of the listener's: retried, as before.
     st = engine.station(plex_setup | {"music_library": "Gone"}, logs.append)
     with pytest.raises(plex_source.NoSuchLibrary) as usual:

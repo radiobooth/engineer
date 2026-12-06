@@ -143,11 +143,12 @@ def test_the_plex_station_reads_the_library_a_show_asked_for(plex_setup, monkeyp
         read.append(library)
         if library == "Gone":
             raise plex_source.NoSuchLibrary(f"No music library named {library!r} on this Plex server.")
-        return {
+        catalog = {
             "protocol": "radiobooth/catalog@0",
             "source": {"kind": "plex", "library": library},
             "tracks": [dict(SONG)],
-        }, 0
+        }
+        return catalog, 0
 
     monkeypatch.setattr(plex_source, "build_catalog", build_catalog)
     monkeypatch.setattr(engine.plexworks, "annotate", lambda *a: None)
@@ -155,12 +156,32 @@ def test_the_plex_station_reads_the_library_a_show_asked_for(plex_setup, monkeyp
     st = engine.station(plex_setup, logs.append)
     assert st.catalog(library_asked="Music- Jazz")["source"]["library"] == "Music- Jazz"
     assert st.catalog()["source"]["library"] == "Music- Classical"
-    # Renamed or removed since: the usual one, and the log says so.
-    assert st.catalog(library_asked="Gone")["source"]["library"] == "Music- Classical"
     # Never the breaks library, whatever is asked.
     assert st.catalog(library_asked="Radio Booth")["source"]["library"] == "Music- Classical"
-    assert read == ["Music- Jazz", "Music- Classical", "Gone", "Music- Classical", "Music- Classical"]
-    assert any("'Gone'" in line for line in logs)
+    # Renamed or removed since: not another library, but a lasting problem that fails the show, saying why.
+    with pytest.raises(plex_source.NoSuchLibrary) as gone:
+        st.catalog(library_asked="Gone")
+    assert gone.value.lasting and gone.value.report == plex_source.LIBRARY_GONE
+    assert read == ["Music- Jazz", "Music- Classical", "Music- Classical", "Gone"]
+
+
+def test_a_show_whose_library_is_gone_fails_saying_so(dj):  # noqa: F811
+    def catalog(during_scan=False, library_asked=None):
+        raise plex_source.NoSuchLibrary("No music library named 'Gone' on this Plex server.")
+
+    st = Station(catalog=catalog, deliver=lambda d: "x", log=lambda m: None, libraries=lambda: None)
+    ask = {
+        "show_id": "s",
+        "status": "queued",
+        "action": "send_catalog",
+        "catalog_url": "/v0/shows/s/catalog",
+        "library": "Gone",
+    }
+    link = Link(dj.url, "be_secret")
+    for _ in range(3):
+        dj.queue.append([ask])
+        check_in(link, st)
+    assert dj.results == [("s", {"ok": False, "error": plex_source.LIBRARY_GONE})]
 
 
 def test_the_plex_station_says_its_libraries(plex_setup, monkeypatch):

@@ -75,8 +75,9 @@ missing from `waiting` isn't held back (or the Engineer is older than 0.5.7, whi
 
 A `send_catalog` entry may also carry `library`: the name of the music library the show asked for, one of
 the `libraries` this computer listed. Booth Engineer reads that library for this show only (the one picked in
-setup stays the usual one); if it's gone (renamed or removed since), it reads the usual one instead and says
-so in its log. The catalog's `source.library` says which one was read.
+setup stays the usual one). If it's gone (renamed or removed since), Booth Engineer fails the show after three
+tries with the fixed sentence "The music library this show asked for isn't in Plex on this computer any more
+...", rather than make it from another library. The catalog's `source.library` says which one was read.
 
 A `send_catalog` entry may also carry `waited_s`: how long, in seconds, the show has waited for its catalog
 on Booth DJ's clock: since its turn came, leaving out any time the computer was asleep, off or offline (Booth

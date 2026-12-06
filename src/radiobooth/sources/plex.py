@@ -31,9 +31,19 @@ class PlexError(RuntimeError):
         self.status = status  # the HTTP status Plex answered with, when it answered with an error
 
 
+LIBRARY_GONE = (
+    "The music library this show asked for isn't in Plex on this computer any more (renamed or removed). Ask "
+    "for the show again and pick another library."
+)
+
+
 class NoSuchLibrary(PlexError):
     """The music library asked for by name isn't on this Plex server (renamed, removed, or another
-    server's)."""
+    server's). Asking again gets the same, so a show that picked it fails (see link.check_in) rather than
+    being made from another library."""
+
+    lasting = True
+    report = LIBRARY_GONE
 
 
 class PlexUnreachable(PlexError):

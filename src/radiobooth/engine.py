@@ -170,16 +170,11 @@ def station(
                     )
                 )
 
-            if library_asked and library_asked != library and library_asked != music:
-                try:
-                    read = read_from(library_asked)
-                except plex_source.NoSuchLibrary:
-                    # Renamed or removed since the phone page offered it: the usual library will do.
-                    usual = repr(music) if music else "the usual one"
-                    log(f"No Plex music library named {library_asked!r} any more; using {usual}.")
-                    read = read_from(music)
-            else:
-                read = read_from(music)
+            # The library the show picked (never the breaks library). One renamed or removed since raises
+            # NoSuchLibrary, which fails the show with a sentence that says so: a show made from another
+            # library than the one picked would be a surprise.
+            asked = library_asked if library_asked and library_asked != library else None
+            read = read_from(asked or music)
             # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
             plexworks.annotate(read[0], state.get("files", {}), plex)
             # A library Plex is still reading isn't a whole read: its arrivals wait for the next one.
@@ -249,8 +244,9 @@ def station(
 
     def libraries() -> dict | None:
         """The music libraries shows can be made from, and the usual one, for check-ins (see `Libraries`)."""
-        # Said even when there's no choice (one library, or none), so Booth DJ forgets an earlier choice.
-        names = signed_in(lambda: plex_source.library_names(plex, exclude=library))
+        # Said even when there's no choice (one library, or none), so Booth DJ forgets an earlier choice. Not
+        # through signed_in: a refusal here (Plex restarting, say) is no reason to ask for a new sign-in.
+        names = plex_source.library_names(plex, exclude=library)
         return {"libraries": names, "library": music}
 
     return Station(

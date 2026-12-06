@@ -23,6 +23,7 @@ from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
 from radiobooth.sources import folder as folder_source
 from radiobooth.sources import plex as plex_source
+from radiobooth.sources import plexworks
 from radiobooth.sources.plex import PlexAuthError, PlexClient
 from radiobooth.targets import playlist as playlist_target
 from radiobooth.targets import plex as plex_target
@@ -165,6 +166,8 @@ def station(
                     plex, music, exclude=library, during_scan=during_scan, state=state
                 )
             )
+            # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
+            plexworks.annotate(read[0], state.get("files", {}), plex)
             # A library Plex is still reading isn't a whole read: its arrivals wait for the next one.
             return history.annotate(
                 read[0],

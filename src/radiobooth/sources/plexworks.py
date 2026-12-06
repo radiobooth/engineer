@@ -1,0 +1,290 @@
+"""Classical work tags for a Plex library, read from the songs' own files.
+
+Plex doesn't keep a file's work and movement tags (WORK, MOVEMENTNAME, MOVEMENT, MOVEMENTTOTAL, as
+MusicBrainz Picard and iTunes write them), and without them Booth DJ can only guess a work's movements from
+their titles. So for albums that look classical, Radio Booth reads those tags from the files themselves:
+straight from disk when this computer sees the file where Plex says it is (Radio Booth on the Plex
+computer), else through Plex, a few blocks of each file (where its tags are; never the whole audio).
+
+Only the four catalog fields come out of here; files and their paths never leave this computer. What's read
+is kept in work-tags.json beside the settings, so each file is read once, and again only when Plex says it
+changed. A catalog waits for at most READ_S seconds of reading; the rest goes on in the background and is in
+the next show's catalog. Work tags are a bonus: nothing here ever stops a catalog.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import threading
+import time
+from collections import defaultdict
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path, PurePosixPath, PureWindowsPath
+
+from radiobooth import config
+from radiobooth.sources import tags as tagreader
+from radiobooth.sources.plex import PlexAuthError, PlexError
+
+FIELDS = ("work", "movement", "movement_number", "movement_count")
+READ_S = 15.0  # seconds of reading a catalog waits for; the rest is read in the background
+SAVE_EVERY = 50  # files read between saves, so a stop loses little
+GIVE_UP = 5  # failures in a row (Plex gone, refusing ranges) that end a round of reading
+BLOCK = 64 * 1024
+MAX_BYTES = 16 << 20  # read from one file at most: past this, it isn't tags being read
+FORGET = timedelta(days=90)  # a track not in any catalog this long is gone from the library
+
+# What makes an album worth reading: a classical genre, or a title that names a work or a movement. Plex's
+# genres are the album's (from the tags or Plex's own matching), so one classical album in a rock
+# library is read, and the rock isn't.
+CLASSICAL = re.compile(
+    r"classical|classique|cl[aá]sica|classica|klassi[ks]|baroque|barock|opera|orchest|symphon|concert"
+    r"|chamber|choral|choir|cantata|oratorio|early music|renaissance|medieval|art song|lieder",
+    re.IGNORECASE,
+)
+WORKISH = re.compile(
+    r"\b(?:op|opus|bwv|kv?|hob|rv|hwv|woo|sz)\.?\s*\d|symphon|concert[oi]|konzert|sonat[ae]|\bsuite\b"
+    r"|quartet|quintet|\bmass\b|requiem|cantata|oratorio|\bmvt\b|movement|^\s*[IVXL]+[.)]\s",
+    re.IGNORECASE,
+)
+
+
+class TooMuch(Exception):
+    """A file asked to read far more than its tags take."""
+
+
+class RangeFile:
+    """A Plex media file as a read-only file object for mutagen, fetched in blocks with HTTP ranges (only
+    what mutagen reads: the tags and a little audio), and never more than MAX_BYTES of it."""
+
+    def __init__(self, fetch: Callable[[int, int], bytes], size: int, name: str):
+        self.fetch, self.size, self.name = fetch, size, name  # mutagen tells formats apart partly by name
+        self.pos = 0
+        self.got = 0
+        self.blocks: dict[int, bytes] = {}
+
+    def tell(self) -> int:
+        return self.pos
+
+    def seek(self, offset: int, whence: int = 0) -> int:
+        base = {0: 0, 1: self.pos, 2: self.size}[whence]
+        if base + offset < 0:
+            raise OSError("seek before the start of the file")
+        self.pos = base + offset
+        return self.pos
+
+    def _load(self, first: int, last: int) -> None:
+        """Blocks first..last, fetching each run of missing ones with one request."""
+        i = first
+        while i <= last:
+            if i in self.blocks:
+                i += 1
+                continue
+            j = i
+            while j + 1 <= last and j + 1 not in self.blocks:
+                j += 1
+            start, end = i * BLOCK, min(self.size, (j + 1) * BLOCK) - 1
+            self.got += end - start + 1
+            if self.got > MAX_BYTES:
+                raise TooMuch(f"{self.name}: more than {MAX_BYTES} bytes read")
+            data = self.fetch(start, end)
+            if len(data) != end - start + 1:
+                raise PlexError(f"Plex sent {len(data)} bytes of {end - start + 1} asked for")
+            for k in range(i, j + 1):
+                self.blocks[k] = data[(k - i) * BLOCK : (k - i + 1) * BLOCK]
+            i = j + 1
+
+    def read(self, n: int | None = -1) -> bytes:
+        end = self.size if n is None or n < 0 else min(self.size, self.pos + n)
+        if end <= self.pos:
+            return b""
+        first, last = self.pos // BLOCK, (end - 1) // BLOCK
+        self._load(first, last)
+        data = b"".join(self.blocks[k] for k in range(first, last + 1))
+        out = data[self.pos - first * BLOCK : end - first * BLOCK]
+        self.pos = end
+        return out
+
+    def close(self) -> None:
+        self.blocks.clear()
+
+
+def _name(file: str) -> str:
+    """The file's name from Plex's path for it, whichever system's path that is."""
+    return (PureWindowsPath(file) if "\\" in file else PurePosixPath(file)).name
+
+
+def part_of(meta: dict) -> dict | None:
+    """A Plex track's file: its Part's key, path, size and what changes when the file does."""
+    for media in meta.get("Media") or []:
+        for part in media.get("Part") or []:
+            key, size = part.get("key"), part.get("size")
+            if (
+                isinstance(key, str)
+                and key.startswith("/library/parts/")
+                and isinstance(size, int)
+                and size > 0
+            ):
+                file = str(part.get("file") or "")
+                return {
+                    "key": key,
+                    "file": file,
+                    "size": size,
+                    "stamp": f"{key}|{size}|{meta.get('updatedAt')}",
+                }
+    return None
+
+
+def wanted(files: dict) -> dict[str, dict]:
+    """The tracks whose files are worth reading, by id (see CLASSICAL and WORKISH), with their files.
+    `files`: what plex.read_section collected."""
+    metas, album_genres = files.get("tracks", []), files.get("album_genres", {})
+    albums: dict[str, list[dict]] = defaultdict(list)
+    for meta in metas:
+        if meta.get("ratingKey"):
+            albums[str(meta.get("parentRatingKey"))].append(meta)
+    out: dict[str, dict] = {}
+    for key, group in albums.items():
+        genres = list(album_genres.get(key, [])) + [
+            g["tag"] for m in group for g in m.get("Genre", []) if g.get("tag")
+        ]
+        if any(CLASSICAL.search(g) for g in genres) or any(
+            WORKISH.search(m.get("title") or "") for m in group
+        ):
+            for meta in group:
+                if part := part_of(meta):
+                    out[str(meta["ratingKey"])] = part
+    return out
+
+
+def fields_of(found: tagreader.Tags) -> dict:
+    return {k: found.fields[k] for k in FIELDS if k in found.fields}
+
+
+def read_file(client, part: dict) -> dict:
+    """One file's work tags: from disk when it's here, as Plex says (same size), else through Plex."""
+    file = part["file"]
+    try:
+        if file and os.path.getsize(file) == part["size"]:
+            return fields_of(tagreader.read(file))
+    except OSError:
+        pass  # not on this computer (or not readable here): through Plex instead
+    f = RangeFile(lambda a, b: client.read_range(part["key"], a, b), part["size"], _name(file) or "track")
+    try:
+        return fields_of(tagreader.read(f))
+    finally:
+        f.close()
+
+
+def path() -> Path:
+    return config.path().with_name("work-tags.json")
+
+
+def annotate(catalog: dict, files: dict, client, budget: float | None = READ_S) -> int:
+    """The work tags read so far on the catalog's tracks (see WorkTags.annotate); never raises."""
+    try:
+        return shared().annotate(catalog["tracks"], wanted(files), client, budget)
+    except Exception:  # a bonus: never what stops a show
+        return 0
+
+
+class WorkTags:
+    """The work tags read so far (work-tags.json), shared by everyone's catalogs on this computer."""
+
+    def __init__(self, file: Path):
+        self.file = file
+        self.lock = threading.Lock()
+        self.reading: threading.Thread | None = None
+        try:
+            self.known: dict[str, dict] = json.loads(file.read_text("utf-8"))
+            if not isinstance(self.known, dict):
+                self.known = {}
+        except (OSError, ValueError):
+            self.known = {}
+
+    def save(self) -> None:
+        with self.lock:
+            cutoff = (datetime.now(UTC) - FORGET).date().isoformat()
+            self.known = {k: v for k, v in self.known.items() if v.get("seen", "") >= cutoff}
+            text = json.dumps(self.known, ensure_ascii=False, separators=(",", ":"))
+        try:
+            self.file.parent.mkdir(parents=True, exist_ok=True)
+            config.write_atomically(self.file, text)
+        except OSError:
+            pass  # read again next time
+
+    def annotate(
+        self, tracks: list[dict], parts: dict[str, dict], client, budget: float | None = READ_S
+    ) -> int:
+        """Put the work tags read so far on `tracks` (the catalog's, changed in place), reading files not
+        read yet for up to `budget` seconds (None: all of them) and the rest in the background. How many
+        files are still to read."""
+        today = datetime.now(UTC).date().isoformat()
+        todo = self._todo(parts, today)
+        if todo and not (self.reading and self.reading.is_alive()):
+            todo = self._read(client, todo, budget)
+            if todo:
+                self.reading = threading.Thread(target=self._read, args=(client, todo, None), daemon=True)
+                self.reading.start()
+        with self.lock:
+            for t in tracks:
+                got = self.known.get(t["id"], {})
+                if t["id"] in parts and got.get("stamp") == parts[t["id"]]["stamp"]:
+                    t.update(got.get("fields", {}))
+            return sum(self.known.get(k, {}).get("stamp") != p["stamp"] for k, p in parts.items())
+
+    def _todo(self, parts: dict[str, dict], today: str) -> list[tuple[str, dict]]:
+        with self.lock:
+            todo = []
+            for track, part in parts.items():
+                got = self.known.get(track)
+                if got and got.get("stamp") == part["stamp"]:
+                    got["seen"] = today
+                else:
+                    todo.append((track, part))
+            return todo
+
+    def _read(self, client, todo: list[tuple[str, dict]], budget: float | None) -> list[tuple[str, dict]]:
+        """Read `todo` in order until done, out of time or Plex keeps failing; what's left when time ran out
+        (nothing when Plex failed: the next catalog tries again)."""
+        start, failed, done, left = time.monotonic(), 0, 0, []
+        today = datetime.now(UTC).date().isoformat()
+        for i, (track, part) in enumerate(todo):
+            if budget is not None and time.monotonic() - start > budget:
+                left = todo[i:]
+                break
+            try:
+                got = read_file(client, part)
+            except PlexAuthError:
+                break  # signing in to Plex again fixes this, not reading on
+            except PlexError:
+                failed += 1
+                if failed >= GIVE_UP:
+                    break
+                continue
+            except Exception:  # a damaged or odd file: no work tags, and not read again until it changes
+                got = {}
+            failed = 0
+            with self.lock:
+                self.known[track] = {"stamp": part["stamp"], "seen": today, "fields": got}
+            done += 1
+            if done % SAVE_EVERY == 0:
+                self.save()
+        if done:
+            self.save()
+        return left
+
+
+_shared: dict[Path, WorkTags] = {}
+_shared_lock = threading.Lock()
+
+
+def shared() -> WorkTags:
+    """This computer's WorkTags (one for every catalog read in this process)."""
+    with _shared_lock:
+        file = path()
+        if file not in _shared:
+            _shared[file] = WorkTags(file)
+        return _shared[file]

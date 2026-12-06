@@ -10,7 +10,25 @@ import pytest
 from jsonschema import Draft202012Validator
 from mutagen.asf import ASF
 from mutagen.flac import FLAC
-from mutagen.id3 import ID3, PCNT, TALB, TCON, TDOR, TDRC, TIT2, TPE1, TPE2, TRCK, TXXX, UFID, Encoding
+from mutagen.id3 import (
+    GRP1,
+    ID3,
+    MVIN,
+    MVNM,
+    PCNT,
+    TALB,
+    TCON,
+    TDOR,
+    TDRC,
+    TIT1,
+    TIT2,
+    TPE1,
+    TPE2,
+    TRCK,
+    TXXX,
+    UFID,
+    Encoding,
+)
 from mutagen.mp4 import MP4, MP4FreeForm
 from mutagen.oggopus import OggOpus
 from mutagen.oggvorbis import OggVorbis
@@ -417,3 +435,79 @@ def test_booths_own_shows_folder_inside_the_music_is_never_read(tmp_path):
     tagged(music, "Booth shows/breaks/x/01.flac", TITLE="Break", ARTIST="Radio Booth")
     catalog, report = scan(music, home, skip=[music / "Booth shows"])
     assert [t["title"] for t in catalog["tracks"]] == ["One"] and report.files == 1
+
+
+# A classical work's own tags (WORK, MOVEMENTNAME, MOVEMENT, MOVEMENTTOTAL), as Picard writes them.
+
+WORK = "Symphony No. 3 in E-flat major, Op. 55 “Eroica”"
+
+
+def test_work_tags_from_id3(tmp_path):
+    p = id3(
+        put(tmp_path, "a.mp3", "blank.mp3"),
+        TIT2(encoding=3, text="Marcia funebre"),
+        TXXX(encoding=3, desc="WORK", text=WORK),
+        MVNM(encoding=3, text="Marcia funebre. Adagio assai"),
+        MVIN(encoding=3, text="2/4"),
+    )
+    f = tags.read(p).fields
+    assert (f["work"], f["movement"]) == (WORK, "Marcia funebre. Adagio assai")
+    assert (f["movement_number"], f["movement_count"]) == (2, 4)
+
+
+def test_tit1_is_a_work_only_beside_an_itunes_grouping(tmp_path):
+    p = put(tmp_path, "a.mp3", "blank.mp3")
+    id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text="Road trip"))
+    assert "work" not in tags.read(p).fields  # a grouping, not a work
+    id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text=WORK), GRP1(encoding=3, text="Road trip"))
+    assert tags.read(p).fields["work"] == WORK
+
+
+@pytest.mark.parametrize("blank,cls", [("blank.flac", FLAC), ("blank.ogg", OggVorbis)])
+def test_work_tags_from_vorbis_comments(tmp_path, blank, cls):
+    p = vorbis(
+        put(tmp_path, "a" + Path(blank).suffix, blank),
+        cls,
+        TITLE="Scherzo",
+        WORK=WORK,
+        MOVEMENTNAME="Scherzo. Allegro vivace",
+        MOVEMENT="3",
+        MOVEMENTTOTAL="4",
+    )
+    f = tags.read(p).fields
+    assert (f["work"], f["movement"], f["movement_number"], f["movement_count"]) == (
+        WORK,
+        "Scherzo. Allegro vivace",
+        3,
+        4,
+    )
+
+
+def test_work_tags_from_mp4(tmp_path):
+    f = MP4(p := put(tmp_path, "a.m4a", "blank.m4a"))
+    f["©nam"], f["©wrk"], f["©mvn"], f["©mvi"], f["©mvc"] = ["Finale"], [WORK], ["Finale"], [4], [4]
+    f.save()
+    t = tags.read(p).fields
+    assert (t["work"], t["movement"], t["movement_number"], t["movement_count"]) == (WORK, "Finale", 4, 4)
+
+
+@pytest.mark.parametrize(
+    "movement,total,want",
+    [("2", None, (2, None)), ("2 of 4", None, (2, 4)), ("03/04", "", (3, 4)), ("5/4", None, (5, None)),
+     ("II", "4", (None, 4)), ("0", "4", (None, 4)), ("2", "x", (2, None))],
+)  # fmt: skip
+def test_movement_numbers(tmp_path, movement, total, want):
+    extra = {"MOVEMENTTOTAL": total} if total is not None else {}
+    p = vorbis(put(tmp_path, "a.flac"), TITLE="T", MOVEMENT=movement, **extra)
+    f = tags.read(p).fields
+    assert (f.get("movement_number"), f.get("movement_count")) == want
+
+
+def test_work_tags_reach_the_catalog(tmp_path):
+    root = tmp_path / "Music"
+    vorbis(put(root, "Eroica/01.flac"), TITLE="Allegro con brio", ARTIST="O", ALBUM="Eroica",
+           TRACKNUMBER="1", WORK=WORK, MOVEMENT="1")  # fmt: skip
+    catalog, _ = scan(root, tmp_path / "home")
+    t = catalog["tracks"][0]
+    assert (t["work"], t["movement_number"]) == (WORK, 1)
+    Draft202012Validator(SCHEMA).validate(catalog)

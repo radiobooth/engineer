@@ -117,6 +117,27 @@ class PlexClient:
             return {}
         return parse_reply(body, ctype, self.base_url, path)
 
+    def read_range(self, part_key: str, start: int, end: int) -> bytes:
+        """Bytes `start` to `end` (inclusive) of one of the server's media files, for reading its tags
+        (plexworks). Raises PlexError when Plex can't send part of a file, rather than taking all of it."""
+        if not part_key.startswith("/library/parts/"):
+            raise PlexError(f"Not a Plex media file: {part_key!r}")
+        headers = {"X-Plex-Token": self.token, "Range": f"bytes={start}-{end}"}
+        req = urllib.request.Request(f"{self.base_url}{part_key}", headers=headers)
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+                if resp.status != 206:  # the whole file is coming: not that
+                    raise PlexError("Plex sent a whole file when asked for part of it")
+                return resp.read(end - start + 1)
+        except urllib.error.HTTPError as e:
+            if e.code == 401:
+                raise PlexAuthError() from None
+            raise PlexError(f"Plex returned HTTP {e.code} for part of a song's file", e.code) from None
+        except urllib.error.URLError as e:
+            raise PlexUnreachable(f"Could not reach Plex at {self.base_url}: {e.reason}") from None
+        except (http.client.HTTPException, OSError) as e:
+            raise PlexError(f"Plex stopped sending part of a song's file ({type(e).__name__})") from None
+
     def download(self, part_key: str, dest: Path) -> None:
         """Save one of the server's media files (a Part's key, as /library/parts/...) to `dest`, on this
         computer: for copies of a show the listener asked for. Nothing is sent anywhere else."""
@@ -254,9 +275,16 @@ def to_track(meta: dict, album: dict | None = None, artist_mbid: str | None = No
     return {k: v for k, v in track.items() if v is not None}
 
 
-def read_section(client: Getter, section: dict, unused: list | None = None) -> tuple[list[dict], int]:
+# What plexworks needs of each track to choose and find the files whose work tags it reads.
+FILE_KEYS = ("ratingKey", "parentRatingKey", "title", "Genre", "Media", "updatedAt")
+
+
+def read_section(
+    client: Getter, section: dict, unused: list | None = None, files: dict | None = None
+) -> tuple[list[dict], int]:
     """All usable tracks in one music section, and how many were skipped (`unused`, when given, gets the
-    skipped ones' ids)."""
+    skipped ones' ids). `files`, when given, gets "tracks": what plexworks needs of each usable track (its
+    file included, which stays on this computer), and "album_genres": each album's genres, by key."""
     artists = {str(a["ratingKey"]): _musicbrainz(a) for a in _paged(client, section["key"], ARTIST)}
     albums = {str(a["ratingKey"]): album_details(a) for a in _paged(client, section["key"], ALBUM)}
     tracks, skipped = [], 0
@@ -272,6 +300,10 @@ def read_section(client: Getter, section: dict, unused: list | None = None) -> t
                 unused.append(str(meta["ratingKey"]))
         else:
             tracks.append(track)
+            if files is not None:
+                files.setdefault("tracks", []).append({k: meta[k] for k in FILE_KEYS if k in meta})
+    if files is not None:
+        files["album_genres"] = {k: a["genres"] for k, a in albums.items() if a.get("genres")}
     return tracks, skipped
 
 
@@ -288,7 +320,8 @@ def build_catalog(
     is scanning the library, it raises PlexScanning when none of the songs read so far can be used, and also
     without `during_scan` when this is the library's first scan (its songs are still coming in).
     `state`, when given, gets "scanning": whether Plex was scanning the library (so this read may be partial),
-    and "unused": the ids of tracks it has that can't be used yet.
+    "unused": the ids of tracks it has that can't be used yet, and "files": the tracks' files, for reading
+    their work tags (plexworks; never sent).
     """
     sections = [s for s in music_sections(client) if not exclude or s.get("title") != exclude]
     if library:
@@ -309,8 +342,13 @@ def build_catalog(
         state["scanning"] = bool(busy)
     if busy and first_scan(section) and not during_scan:
         raise PlexScanning("Plex is still reading your music library; Radio Booth gives it a few minutes.")
+    if state is not None:
+        state["files"] = {}  # a fresh read's, even when this is tried again after a new sign-in
     tracks, skipped = read_section(
-        client, section, state.setdefault("unused", []) if state is not None else None
+        client,
+        section,
+        state.setdefault("unused", []) if state is not None else None,
+        state.setdefault("files", {}) if state is not None else None,
     )
     if busy and not check({"tracks": tracks})[0]["tracks"]:  # none of them will do (see link.handle)
         raise PlexScanning(

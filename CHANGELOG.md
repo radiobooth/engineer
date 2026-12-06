@@ -4,6 +4,15 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.17
+
+- **Symphonies and other classical works stay whole, more reliably.** If your classical files have work and
+  movement tags (the Work and Movement fields that tools like MusicBrainz Picard and iTunes fill in), Radio
+  Booth now reads them, so your DJ knows which tracks are movements of one work even when their titles are
+  just "Allegro" or "Adagio", plays them together without talking in the middle, and can tell you which
+  movement is which. With Plex, which doesn't keep these tags, Radio Booth reads them from the files of
+  albums that look classical, a little at a time; it only reads, and never changes your files.
+
 ## 0.5.16
 
 - **Rename a computer.** When Radio Booth moves to a new computer, or you'd just like another name for it,

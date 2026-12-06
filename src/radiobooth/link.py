@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from radiobooth import __version__
+from radiobooth import __version__, lookup
 from radiobooth.catalog import check as check_catalog
 
 USER_AGENT = f"radiobooth/{__version__}"
@@ -165,7 +165,7 @@ class Link:
     def checkin(self, waiting: dict[str, str] | None = None) -> dict:
         """{"next_checkin_s": 5..3600, "shows": [entries with a show_id]}; anything else is a LinkError.
         `waiting`: why shows asked for are held back on this computer, by show id (see check_in)."""
-        said: dict = {"version": __version__}
+        said: dict = {"version": __version__, "lookups": 1}  # answers collection checks (lookup.py)
         if self.delivers_to:
             said["delivers_to"] = self.delivers_to
         if waiting:
@@ -177,6 +177,18 @@ class Link:
         if isinstance(wait, bool) or not isinstance(wait, int | float) or wait != wait:
             wait = 60
         return {**reply, "shows": shows, "next_checkin_s": min(max(float(wait), 5.0), 3600.0)}
+
+    # Is this in my collection? (lookup.py)
+
+    def wait_lookups(self) -> dict:
+        """Questions from the listener's assistant, waiting up to Booth DJ's hold for one:
+        {"lookups": [...], "listen": bool}."""
+        _, data = self.post("/v0/lookups/wait", {})
+        items = data.get("lookups", [])
+        return {"lookups": items if isinstance(items, list) else [], "listen": data.get("listen") is True}
+
+    def answer_lookup(self, lookup_id: str, found: dict) -> None:
+        self.post(f"/v0/lookups/{urllib.parse.quote(lookup_id, safe='')}", found)
 
     def send_catalog(self, url: str, catalog: dict) -> None:
         # "replace": a lone surrogate (Plex can send one, escaped, in a damaged tag) has no UTF-8 form.
@@ -503,6 +515,7 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
                 station.named(reply["name"], sent)
             except (OSError, ValueError, TypeError) as e:  # the settings couldn't be saved (or are damaged)
                 station.log(f"Couldn't save this computer's new name ({e}).")
+        lookup.start(link, station, reply)  # on a thread of its own: questions from the listener's assistant
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}
         for show_id in set(station.waiting_since) - asked:  # made elsewhere, removed, or timed out
             forget(station, show_id)

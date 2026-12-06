@@ -14,6 +14,10 @@ The catalog is sent only when you ask for a show, and Booth DJ never keeps it: i
 show only while the show is made (or while your own AI assistant puts it together), and deleted when the show
 is made, cancelled or times out (see [api.md](api.md#sending-the-catalog-for-a-show)).
 
+When your own AI assistant asks whether you have a record, Booth Engineer searches your library on your
+machine and sends only the albums and songs that match that question, and Booth DJ keeps the answer only in
+memory, for a few minutes (see [api.md](api.md#is-this-in-my-collection)).
+
 Everything in this folder is Apache-2.0 ([LICENSE](LICENSE)), unlike the rest of Booth Engineer (GPL-3.0-or-later),
 so other clients and servers can implement the protocol under any license.
 

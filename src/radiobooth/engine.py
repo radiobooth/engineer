@@ -17,7 +17,7 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
-from radiobooth import config, history, plexshare
+from radiobooth import config, history, lookup, plexshare
 from radiobooth.link import Link, LinkError, Station, shared_name
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
@@ -647,6 +647,7 @@ class Engine:
         with self._control:
             previous = self._thread
             self._stop.set()
+            lookup.stop_all()  # listening for collection checks starts again with the new settings
             self.state = STARTING  # settings may have changed (signed in again, paired again): look afresh
             self.unpaired = set()
             self._stop = threading.Event()
@@ -660,6 +661,7 @@ class Engine:
         with self._control:
             thread, self._thread = self._thread, None
             self._stop.set()
+            lookup.stop_all()
         if thread is not None:  # each start waits for the one before it, so the newest is the last to end
             thread.join(wait)
 

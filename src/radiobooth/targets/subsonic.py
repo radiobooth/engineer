@@ -18,6 +18,7 @@ from __future__ import annotations
 import contextlib
 import json
 import shutil
+import tempfile
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -29,6 +30,7 @@ from radiobooth.sources.subsonic import (
     SubsonicError,
     SubsonicUnreachable,
     leading,
+    listed,
     music_folders,
 )
 from radiobooth.targets import plex as plex_target
@@ -114,7 +116,7 @@ def _album_songs(client: SubsonicClient, album_id: str) -> list[dict]:
         if e.code == NOT_FOUND:
             return []
         raise
-    return [s for s in album.get("song") or [] if isinstance(s, dict)]
+    return [s for s in listed(album.get("song")) if isinstance(s, dict)]
 
 
 def _candidates(client: SubsonicClient, albums: set[str], folder_id: str | None) -> list[dict]:
@@ -128,7 +130,7 @@ def _candidates(client: SubsonicClient, albums: set[str], folder_id: str | None)
     )
     ids = [
         str(a["id"])
-        for a in newest.get("album") or []
+        for a in listed(newest.get("album"))
         if isinstance(a, dict) and a.get("id") and str(a.get("name") or "").casefold() in names
     ]
     if not ids:  # filed with an older album of the same name and artist, say
@@ -148,7 +150,7 @@ def _candidates(client: SubsonicClient, albums: set[str], folder_id: str | None)
             )
             ids += [
                 str(a["id"])
-                for a in found.get("album") or []
+                for a in listed(found.get("album"))
                 if isinstance(a, dict) and a.get("id") and str(a.get("name") or "").casefold() in names
             ]
     songs, seen = [], set()
@@ -223,10 +225,14 @@ def deliver(
     folder = folder_name(package)
     if not (dest_root / folder).resolve().is_relative_to(dest_root.resolve()):
         raise SubsonicError(f"Refusing to write outside {dest_root}.")
-    names = copy_breaks(show_dir, package, dest_root / folder)
     day = str(package.get("created_at") or "")[:10]
-    for name in names.values():
-        _date(dest_root / folder / name, day)
+    with tempfile.TemporaryDirectory(prefix="radiobooth-") as stage:  # dated before the server can see them
+        names = copy_breaks(show_dir, package, Path(stage))
+        for name in names.values():
+            _date(Path(stage) / name, day)
+        (dest_root / folder).mkdir(parents=True, exist_ok=True)
+        for name in names.values():
+            shutil.copyfile(Path(stage) / name, dest_root / folder / name)
     wanted = _wanted(dest_root / folder, names)
     where = folder_id(client, library)
     scanned = start_scan(client)
@@ -262,7 +268,8 @@ def deliver(
     reply = client.post("createPlaylist", {"name": title, "songId": ids})
     playlist = reply.get("playlist") if isinstance(reply.get("playlist"), dict) else None
     if playlist is None or not playlist.get("id"):  # older servers answer with nothing: look for it
-        playlist = _newest_named(client, title)
+        key, _ = _playing(client, title, breaks)
+        playlist = {"id": key, "name": title} if key else None
     if playlist is None:
         raise SubsonicError(f"{leading(client.name)} made no playlist for {title!r}.")
     key = str(playlist["id"])
@@ -282,12 +289,6 @@ def deliver(
     )
 
 
-def _newest_named(client: SubsonicClient, name: str) -> dict | None:
-    found = (client.get("getPlaylists").get("playlists") or {}).get("playlist") or []
-    named = [p for p in found if isinstance(p, dict) and p.get("name") == name and p.get("id")]
-    return max(named, key=lambda p: str(p.get("created") or ""), default=None)
-
-
 def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, breaks: dict[str, str]) -> None:
     """Note beside the breaks which show and playlist they are, and the server's ids for them."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
@@ -297,7 +298,7 @@ def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, break
 def _playing(client: SubsonicClient, title: str, breaks: dict) -> tuple[str | None, list[dict] | None]:
     """The playlist named `title` that plays all of these breaks (ids no other show has), newest first:
     for a show whose note never got its playlist's id."""
-    found = (client.get("getPlaylists").get("playlists") or {}).get("playlist") or []
+    found = listed((client.get("getPlaylists").get("playlists") or {}).get("playlist"))
     named = [p for p in found if isinstance(p, dict) and p.get("name") == title and p.get("id")]
     for p in sorted(named, key=lambda p: str(p.get("created") or ""), reverse=True):
         items = _entries(client, str(p["id"]))
@@ -325,7 +326,7 @@ def _entries(client: SubsonicClient, playlist_id: str) -> list[dict] | None:
         if e.code == NOT_FOUND:  # never HTTP 404: that's a wrong address, not a deleted playlist
             return None
         raise
-    return [s for s in reply.get("entry") or [] if isinstance(s, dict)]
+    return [s for s in listed(reply.get("entry")) if isinstance(s, dict)]
 
 
 def find_show(

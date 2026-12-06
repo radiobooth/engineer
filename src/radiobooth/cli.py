@@ -93,7 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
             )
         if name == "deliver":
             p.add_argument("show", help="show folder from Radio Booth (with show.json and breaks/)")
-            p.add_argument("--library", help="Plex library for breaks (default $BOOTH_BREAKS_LIBRARY)")
+            p.add_argument(
+                "--library", help="your music server's library for breaks (default $BOOTH_BREAKS_LIBRARY)"
+            )
             p.add_argument(
                 "--dest", help="that library's folder as seen from here (default $BOOTH_BREAKS_DIR)"
             )
@@ -311,6 +313,7 @@ def index_subsonic(args: argparse.Namespace) -> int:
             found["library"],
             lambda: engine.break_sizes(dest),
             state=state,
+            during_scan=True,
         )
         if state.get("scanning"):
             print(

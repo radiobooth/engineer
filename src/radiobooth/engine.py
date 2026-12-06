@@ -391,9 +391,9 @@ def subsonic_station(
         started (setup run again in another window). Without one, the refusal stands."""
         try:
             return step()
-        except PlexAuthError:
-            saved = subsonic_settings(config.load())[0]
-            fresh = (saved["url"], saved["user"], saved["password"])
+        except PlexAuthError as e:
+            saved = config.load()  # what setup saved: the environment, if set, stays as it was
+            fresh = (saved.get("subsonic_url"), saved.get("subsonic_user"), saved.get("subsonic_password"))
             if not all(fresh) or (
                 subsonic_source.base_url(fresh[0]),
                 fresh[1],
@@ -401,6 +401,10 @@ def subsonic_station(
             ) == (client.base_url, client.user, client.password):
                 if on_refused:
                     on_refused()
+                if os.environ.get("SUBSONIC_PASSWORD"):
+                    raise PlexAuthError(
+                        f"{e} SUBSONIC_PASSWORD is set here and wins over setup's: unset it."
+                    ) from None
                 raise
             client.base_url, client.user, client.password = subsonic_source.base_url(fresh[0]), *fresh[1:]
             client.tokens, client._about = True, None  # maybe another server, or user: ask afresh

@@ -139,6 +139,8 @@ def test_addresses_are_kept_plain():
         "https://music.example.com/navidrome"
     )
     assert subsonic.base_url("https://music.example.com/navidrome/") == "https://music.example.com/navidrome"
+    assert subsonic.base_url("https://nas.example/web/navidrome") == "https://nas.example/web/navidrome"
+    assert subsonic.base_url("https://nas.example/apps/music/app/") == "https://nas.example/apps/music"
 
 
 # A small Subsonic server on 127.0.0.1, for the client's own HTTP
@@ -1001,3 +1003,48 @@ def test_sharing_with_a_plex_user_is_refused_on_navidrome(monkeypatch, capsys):
     args = commands.argparse.Namespace(action="plex", name="Sam", user="Jen", nobody=False)
     assert commands.people(args) == 1
     assert "public, for everyone with an account there" in capsys.readouterr().out
+
+
+def test_a_list_of_one_sent_as_the_item_itself_is_still_read():
+    class Classic(Server):
+        def get(self, method, params=None):
+            reply = super().get(method, params)
+            if method == "getMusicFolders":
+                return {"musicFolders": {"musicFolder": self.folders[0]}}
+            if method == "search3" and reply.get("searchResult3", {}).get("song"):
+                return {"searchResult3": {"song": reply["searchResult3"]["song"][0]}}
+            return reply
+
+    server = Classic()
+    server.add("s1", "Single")
+    assert subsonic.music_folders(server) == [{"id": "1", "name": "Music"}]
+    assert [t["id"] for t in subsonic.build_catalog(server)[0]["tracks"]] == ["s1"]
+
+
+def test_a_download_cut_off_by_the_network_says_the_server_stopped_answering(server, tmp_path, monkeypatch):
+    class Dropping:
+        headers = {"Content-Type": "audio/mpeg"}
+        length = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            raise ConnectionResetError(104, "reset")
+
+    client = SubsonicClient(server, "admin", "pw")
+    monkeypatch.setattr(subsonic.urllib.request, "urlopen", lambda *a, **k: Dropping())
+    with pytest.raises(SubsonicUnreachable, match="stopped answering"):
+        client.download("s1", tmp_path / "s1.mp3")
+
+
+def test_setup_doesnt_save_a_folder_for_a_sign_in_replaced_in_another_window(navidrome, tmp_path):
+    setup = websetup.WebSetup(lambda: "", "linus", on_saved=lambda: None)
+    setup.start_subsonic("nash:4533", "thomas", "pw")
+    first = setup._subsonic
+    setup._subsonic = Server()  # another window signs in meanwhile (to another server)
+    with pytest.raises(SetupError):
+        setup._save_subsonic(tmp_path, first)

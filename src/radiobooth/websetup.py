@@ -317,7 +317,8 @@ class WebSetup:
         if self.step != "folder":
             raise SetupError("Radio Booth isn't asking for a folder right now.")
         if self.kind == "subsonic":
-            self._save_subsonic(check_breaks_dir(path, existing=self._breaks is not None))
+            client = self._subsonic
+            self._save_subsonic(check_breaks_dir(path, existing=self._breaks is not None), client)
             return
         path = path.strip().strip('"')
         if not path or not Path(path).is_dir():
@@ -370,10 +371,9 @@ class WebSetup:
         self.folder_hint = subsonic_breaks_hint(self._subsonic.name, self._breaks)
         self.step = "folder"
 
-    def _save_subsonic(self, breaks_dir: Path) -> None:
-        client = self._subsonic
-        with self._lock:
-            if self.kind != "subsonic" or client is None:
+    def _save_subsonic(self, breaks_dir: Path, client) -> None:
+        with self._lock:  # signed in again in another window meanwhile: that sign-in's choices aren't these
+            if self.kind != "subsonic" or client is None or self._subsonic is not client:
                 raise SetupError("Radio Booth isn't asking for a folder right now.")
             config.update(
                 {

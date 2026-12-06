@@ -18,7 +18,6 @@ import http.client
 import json
 import re
 import secrets
-import shutil
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -113,6 +112,13 @@ class SubsonicScanning(SubsonicError, PlexScanning):
     report = SCANNING_FAILURE
 
 
+def listed(value) -> list:
+    """A list in a reply. Servers whose JSON is made from XML send a list of one as the item itself."""
+    if isinstance(value, dict):
+        return [value]
+    return value if isinstance(value, list) else []
+
+
 def base_url(address: str) -> str:
     """The server's address as Radio Booth keeps it: with http:// when none was typed, without the page
     (Navidrome's /app/#/..., say) or /rest that a pasted address may carry."""
@@ -120,7 +126,8 @@ def base_url(address: str) -> str:
     if address and "://" not in address:
         address = f"http://{address}"
     parts = urllib.parse.urlsplit(address)
-    path = re.sub(r"/(app|rest|web|index\.html)(/.*)?$", "", parts.path.rstrip("/"))
+    path = parts.path.rstrip("/")  # only the page's own last part goes: a proxy's /web/... prefix stays
+    path = re.sub(r"/(?:rest(?:/[^/]*)?|app|web|index\.html)$", "", path)
     return urllib.parse.urlunsplit((parts.scheme, parts.netloc, path.rstrip("/"), "", ""))
 
 
@@ -228,7 +235,7 @@ class SubsonicClient:
         if self._about is None:
             try:
                 reply = self.get("getOpenSubsonicExtensions")
-                found = reply.get("openSubsonicExtensions") or []
+                found = listed(reply.get("openSubsonicExtensions"))
                 names = {e.get("name") for e in found if isinstance(e, dict)}
             except (SubsonicAuthError, SubsonicUnreachable):
                 raise
@@ -309,7 +316,18 @@ class SubsonicClient:
                     self._reply(resp.read(), ctype, method)  # raises the server's error, if it said one
                     raise SubsonicError(f"The music server sent no song for {method}")
                 with dest.open("wb") as out:
-                    shutil.copyfileobj(resp, out, 1 << 20)
+                    while True:
+                        try:
+                            chunk = resp.read(1 << 20)
+                        except http.client.HTTPException:
+                            raise
+                        except OSError as e:  # the connection, not this computer's disk
+                            raise SubsonicUnreachable(
+                                f"Your music server at {self.base_url} stopped answering ({type(e).__name__})"
+                            ) from None
+                        if not chunk:
+                            break
+                        out.write(chunk)
                 # A body cut short of its Content-Length reads as a plain end, not IncompleteRead.
                 if resp.length:
                     raise SubsonicError("The music server stopped sending a song's file partway")
@@ -339,7 +357,7 @@ def user_agent() -> str:
 def music_folders(client: SubsonicClient) -> list[dict]:
     """The server's music folders (libraries, in Navidrome): [{"id", "name"}]."""
     reply = client.get("getMusicFolders").get("musicFolders") or {}
-    found = reply.get("musicFolder") or [] if isinstance(reply, dict) else []
+    found = listed(reply.get("musicFolder")) if isinstance(reply, dict) else []
     return [
         {"id": str(f["id"]), "name": str(f.get("name") or f["id"])}
         for f in found
@@ -392,7 +410,7 @@ def _songs(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
             "albumCount": 0,
         }
         reply = client.get("search3", params | {"musicFolderId": folder})
-        found = (reply.get("searchResult3") or {}).get("song") or []
+        found = listed((reply.get("searchResult3") or {}).get("song"))
         if not _new_page(found, seen):
             return
         yield from (s for s in found if isinstance(s, dict))
@@ -404,7 +422,7 @@ def _albums(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
     while True:
         params = {"type": "alphabeticalByName", "size": PAGE_SIZE, "offset": offset}
         reply = client.get("getAlbumList2", params | {"musicFolderId": folder})
-        found = (reply.get("albumList2") or {}).get("album") or []
+        found = listed((reply.get("albumList2") or {}).get("album"))
         if not _new_page(found, seen):
             return
         yield from (a for a in found if isinstance(a, dict))
@@ -420,7 +438,7 @@ def _album_songs(client: SubsonicClient, albums: Iterable[dict]) -> Iterator[dic
             if e.code == NOT_FOUND:  # gone since the list was read
                 continue
             raise
-        yield from (s for s in album.get("song") or [] if isinstance(s, dict))
+        yield from (s for s in listed(album.get("song")) if isinstance(s, dict))
 
 
 def _artist_ids(client: SubsonicClient, folder: str | None) -> dict[str, str]:
@@ -432,8 +450,8 @@ def _artist_ids(client: SubsonicClient, folder: str | None) -> dict[str, str]:
     except SubsonicError:
         return {}
     out = {}
-    for index in reply.get("index") or []:
-        for a in index.get("artist") or [] if isinstance(index, dict) else []:
+    for index in listed(reply.get("index")):
+        for a in listed(index.get("artist")) if isinstance(index, dict) else []:
             mbid = a.get("musicBrainzId") if isinstance(a, dict) else None
             if mbid and MBID.fullmatch(str(mbid)):
                 out[str(a.get("id"))] = str(mbid).lower()
@@ -499,7 +517,7 @@ def to_track(
     artists = _names(song.get("artists"))
     composers = [
         c["artist"]["name"]
-        for c in song.get("contributors") or []
+        for c in listed(song.get("contributors"))
         if isinstance(c, dict)
         and c.get("role") == "composer"
         and isinstance(c.get("artist"), dict)
@@ -513,7 +531,7 @@ def to_track(
         movements[0] if isinstance(movements, list) and movements and isinstance(movements[0], dict) else {}
     )
     mbids = artist_mbids or {}
-    mine = len(song.get("albumArtists") or []) <= 1 and (not album_artist or album_artist == artist)
+    mine = len(listed(song.get("albumArtists"))) <= 1 and (not album_artist or album_artist == artist)
     track = {
         "id": str(song["id"]),
         "title": title,

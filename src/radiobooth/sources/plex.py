@@ -129,10 +129,11 @@ class PlexClient:
                 if resp.status != 206:  # the whole file is coming: not that
                     raise PlexError("Plex sent a whole file when asked for part of it")
                 data = resp.read(end - start + 1)
-                # Short of what Plex said it would send: cut off on the way (a file shorter than asked
-                # for comes with a shorter length, and is the caller's to judge).
-                said = resp.headers.get("Content-Length")
-                if said and said.isdigit() and len(data) < min(int(said), end - start + 1):
+                # Less than asked for is the file being shorter only when Plex says so (its range ends
+                # sooner); otherwise the reply was cut off on the way.
+                said = re.fullmatch(r"bytes (\d+)-(\d+)/.*", resp.headers.get("Content-Range") or "")
+                sent = int(said.group(2)) - int(said.group(1)) + 1 if said else end - start + 1
+                if len(data) < min(sent, end - start + 1):
                     raise PlexError("Plex stopped sending part of a song's file")
                 return data
         except urllib.error.HTTPError as e:

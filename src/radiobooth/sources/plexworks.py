@@ -33,7 +33,7 @@ READ_S = 0.0  # seconds of reading a show's catalog waits for: none, it's all re
 REQUEST_S = 20.0  # the longest one request through Plex may take
 TRIES = 3  # rounds in which Plex refuses one file (gone, say) before it's left alone for a while...
 RETRY = timedelta(days=7)  # ... this long, in case it was on a drive that's back
-SAVE_EVERY = 10  # files read between saves, so a stop (an update, say) loses little
+SAVE_S = 30.0  # seconds of reading between saves, so a stop (an update, say) loses little
 GIVE_UP = 5  # failures in a row (Plex not answering, or cut off) that end a round of reading
 BLOCK = 64 * 1024
 MAX_BYTES = 32 << 20  # read from one file at most: past this, it isn't tags (FLAC art is skipped)
@@ -210,8 +210,8 @@ def read_file(client, part: dict, deadline: float | None = None) -> dict:
     try:
         if file and os.path.getsize(file) == part["size"]:
             return fields_of(tagreader.read(file))
-    except OSError:
-        pass  # not on this computer (or not readable here): through Plex instead
+    except (OSError, tagreader.Unreadable):
+        pass  # not on this computer, or not readable here (Plex's own permissions): through Plex instead
     if deadline is not None and time.monotonic() >= deadline:
         raise OutOfTime()
 
@@ -281,10 +281,29 @@ class WorkTags:
         self.saving = threading.Lock()  # one write of the file at a time
         self.reading: threading.Thread | None = None
         self.failed: dict[str, int] = {}  # rounds in which Plex refused a file, by track
+        self.known: dict[str, dict] = {}
+        self.stamp: tuple | None = None  # the file's (mtime, size) when last loaded or written
+        self._load()
+
+    def _load(self) -> None:
+        """Take in what another Radio Booth here (`booth index`, say) wrote since: the file wins over what's
+        in memory for any track it has; a deleted file starts over."""
         try:
-            self.known = _entries(file.read_text("utf-8"))
+            st = self.file.stat()
         except OSError:
-            self.known = {}
+            if self.stamp is not None:  # deleted while running: start over
+                with self.lock:
+                    self.known, self.stamp = {}, None
+            return
+        if (st.st_mtime_ns, st.st_size) == self.stamp:
+            return
+        try:
+            theirs = _entries(self.file.read_text("utf-8"))
+        except OSError:
+            return
+        with self.lock:
+            self.known.update(theirs)
+            self.stamp = (st.st_mtime_ns, st.st_size)
 
     def save(self) -> None:
         """Write what's known, with what another Radio Booth on this computer (`booth index`, say) wrote
@@ -307,6 +326,8 @@ class WorkTags:
             try:
                 self.file.parent.mkdir(parents=True, exist_ok=True)
                 config.write_atomically(self.file, text)
+                st = self.file.stat()
+                self.stamp = (st.st_mtime_ns, st.st_size)
             except OSError:
                 pass  # read again next time
 
@@ -322,6 +343,7 @@ class WorkTags:
         read yet for up to `budget` seconds (None: all of them, telling `progress` how many first) and the
         rest in the background. How many files are still to read."""
         today = datetime.now(UTC).date().isoformat()
+        self._load()
         todo = self._todo(parts, today)
         with self.lock:
             mine = bool(todo) and not (self.reading and self.reading.is_alive())
@@ -388,7 +410,8 @@ class WorkTags:
         alone only when Plex serves another file in the same round (one of `todo`, or `probe`, a file read
         before): otherwise the music's drive is more likely away than the files gone."""
         deadline = None if budget is None else time.monotonic() + budget
-        failed, done, left = 0, 0, []
+        failed, missing, done, left = 0, 0, 0, []  # Plex failing, files refused, in a row; files read
+        saved = time.monotonic()
         # Files refused often enough to leave alone, once the music's surely there.
         gone: list[tuple[str, dict]] = []
         read_one = False
@@ -397,6 +420,9 @@ class WorkTags:
             if deadline is not None and time.monotonic() >= deadline:
                 left = todo[i:]
                 break
+            with self.lock:
+                if (got := self.known.get(track)) and got["stamp"] == part["stamp"] and "gone" not in got:
+                    continue  # read meanwhile (by `booth index`, say)
             try:
                 got = read_file(client, part, deadline)
             except OutOfTime:
@@ -411,8 +437,8 @@ class WorkTags:
                     if tries >= TRIES:
                         gone.append((track, part))
                     # Many in a row: more likely the music's drive is away than all those files gone.
-                    failed += 1
-                    if failed >= GIVE_UP * 4:
+                    missing += 1
+                    if missing >= GIVE_UP * 4:
                         break
                     continue
                 if deadline is not None and time.monotonic() >= deadline:
@@ -424,11 +450,12 @@ class WorkTags:
                 continue
             except Exception:  # a damaged or odd file: no work tags, and not read again until it changes
                 got = {}
-            failed, read_one = 0, True
+            failed, missing, read_one = 0, 0, True
             self._keep(track, part, got, today)
             done += 1
-            if done % SAVE_EVERY == 0:
+            if time.monotonic() - saved >= SAVE_S:
                 self.save()
+                saved = time.monotonic()
         if gone and not read_one and probe is not None:
             try:
                 read_file(client, probe)

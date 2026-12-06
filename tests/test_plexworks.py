@@ -486,3 +486,40 @@ def test_a_reply_cut_short_on_the_way_is_plex_trouble_not_the_file():
         with pytest.raises(plex.PlexError) as e:
             client.read_range("/library/parts/1/1/file.flac", 0, 9)
         assert not isinstance(e.value, plexworks.FileTrouble)
+
+
+def test_a_file_here_that_cant_be_opened_is_read_through_plex(tmp_path, monkeypatch):
+    from radiobooth.sources import tags
+
+    p = flac(tmp_path / "1.flac", 2)
+    part = {"key": "/library/parts/1/1/file.flac", "size": p.stat().st_size, "file": str(p)}
+    real = tags.read
+
+    def refused(path):
+        if isinstance(path, str):
+            raise tags.Unreadable("Permission denied")
+        return real(path)
+
+    monkeypatch.setattr(tags, "read", refused)
+    client = Files({part["key"]: p})
+    assert plexworks.read_file(client, part)["movement_number"] == 2 and client.asked
+
+
+def test_what_booth_index_read_is_taken_in_and_a_deleted_file_starts_over(tmp_path, home):
+    files, client, tracks = symphony(tmp_path, 2)
+    running = plexworks.shared()
+    plexworks.WorkTags(home / "work-tags.json").annotate(tracks, plexworks.wanted(files), client, budget=None)
+    client.asked.clear()
+    assert running.annotate(tracks, plexworks.wanted(files), client, budget=None) == 0
+    assert client.asked == []  # nothing read twice
+    (home / "work-tags.json").unlink()
+    running._load()
+    assert running.known == {}
+
+
+def test_a_shorter_range_said_by_plex_is_the_files():
+    reply = b"HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-3/4\r\nContent-Length: 4\r\n"
+    reply += b"Connection: close\r\n\r\nabcd"
+    with serve(reply) as server:
+        client = plex.PlexClient(f"http://127.0.0.1:{server.server_address[1]}", "t", timeout=5)
+        assert client.read_range("/library/parts/1/1/file.flac", 0, 9) == b"abcd"

@@ -244,7 +244,8 @@ def index(args: argparse.Namespace) -> int:
         client = PlexClient(url, token)
         state: dict = {}
         catalog, skipped = build_catalog(client, library, exclude=exclude, during_scan=True, state=state)
-        # Every work tag not read yet, read now (a show's catalog waits only a little for them).
+        # Every work tag not read yet, read now (a show's catalog doesn't wait for them: they're read in the
+        # background, and this reads them all at once).
         plexworks.annotate(
             catalog,
             state.get("files", {}),

@@ -128,7 +128,13 @@ class PlexClient:
             with urllib.request.urlopen(req, timeout=timeout or self.timeout) as resp:
                 if resp.status != 206:  # the whole file is coming: not that
                     raise PlexError("Plex sent a whole file when asked for part of it")
-                return resp.read(end - start + 1)
+                data = resp.read(end - start + 1)
+                # Short of what Plex said it would send: cut off on the way (a file shorter than asked
+                # for comes with a shorter length, and is the caller's to judge).
+                said = resp.headers.get("Content-Length")
+                if said and said.isdigit() and len(data) < min(int(said), end - start + 1):
+                    raise PlexError("Plex stopped sending part of a song's file")
+                return data
         except urllib.error.HTTPError as e:
             if e.code == 401:
                 raise PlexAuthError() from None

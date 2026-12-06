@@ -31,8 +31,9 @@ from radiobooth.sources.plex import PlexAuthError, PlexError
 FIELDS = ("work", "movement", "movement_number", "movement_count")
 READ_S = 0.0  # seconds of reading a show's catalog waits for: none, it's all read in the background
 REQUEST_S = 20.0  # the longest one request through Plex may take
-TRIES = 3  # rounds in which Plex refuses one file (gone, say) before it's left alone until it changes
-SAVE_EVERY = 50  # files read between saves, so a stop loses little
+TRIES = 3  # rounds in which Plex refuses one file (gone, say) before it's left alone for a while...
+RETRY = timedelta(days=7)  # ... this long, in case it was on a drive that's back
+SAVE_EVERY = 10  # files read between saves, so a stop (an update, say) loses little
 GIVE_UP = 5  # failures in a row (Plex not answering, or cut off) that end a round of reading
 BLOCK = 64 * 1024
 MAX_BYTES = 32 << 20  # read from one file at most: past this, it isn't tags (FLAC art is skipped)
@@ -232,11 +233,6 @@ def read_file(client, part: dict, deadline: float | None = None) -> dict:
         f.close()
 
 
-def _part(stamp: str) -> str:
-    """The Part id in a stamp ("/library/parts/<id>/<time>/file.flac|<size>"), the same across retagging."""
-    return stamp.split("/")[3] if stamp.startswith("/library/parts/") else stamp
-
-
 def path() -> Path:
     return config.path().with_name("work-tags.json")
 
@@ -271,6 +267,8 @@ def _entries(text: str) -> dict[str, dict]:
         fields = v.get("fields") if isinstance(v.get("fields"), dict) else {}
         fields = {f: x for f, x in fields.items() if f in kinds and type(x) is kinds[f]}
         out[k] = {"stamp": v["stamp"], "seen": v["seen"], "fields": fields}
+        if isinstance(v.get("gone"), str):
+            out[k]["gone"] = v["gone"]
     return out
 
 
@@ -331,7 +329,12 @@ class WorkTags:
                 self.reading = threading.current_thread()  # no background reading starts meanwhile
             # A file read before, to tell files gone from the music's drive being away (see _read).
             probe = next(
-                (p for k, p in parts.items() if self.known.get(k, {}).get("stamp") == p["stamp"]), None
+                (
+                    p
+                    for k, p in parts.items()
+                    if (g := self.known.get(k, {})).get("stamp") == p["stamp"] and "gone" not in g
+                ),
+                None,
             )
         if mine:
             left: list = []
@@ -349,29 +352,32 @@ class WorkTags:
                         self.reading.start()
         with self.lock:
             for t in tracks:
-                # What was read before, even from the same Part's file changed since (until it's read
-                # again): a retagged file's old work tags are likelier right than none. Never another
-                # Part's: after a move to another Plex server, the same track id is another song.
+                # Only what was read from this very file: after a move to another Plex server, the same
+                # track and part ids can be another song's.
                 got = self.known.get(t["id"])
-                if t["id"] in parts and got and _part(got["stamp"]) == _part(parts[t["id"]]["stamp"]):
+                if t["id"] in parts and got and got["stamp"] == parts[t["id"]]["stamp"]:
                     t.update(got["fields"])
             return sum(self.known.get(k, {}).get("stamp") != p["stamp"] for k, p in parts.items())
 
     def _todo(self, parts: dict[str, dict], today: str) -> list[tuple[str, dict]]:
-        """The files not read yet, any that Plex refused before last, so they never hold the rest up."""
+        """The files not read yet (or left alone as gone for RETRY), any that Plex refused before last, so
+        they never hold the rest up."""
+        retry = (datetime.fromisoformat(today) - RETRY).date().isoformat()
         with self.lock:
             todo = []
             for track, part in parts.items():
                 got = self.known.get(track)
-                if got and got.get("stamp") == part["stamp"]:
+                if got and got.get("stamp") == part["stamp"] and got.get("gone", today) > retry:
                     got["seen"] = today
                 else:
                     todo.append((track, part))
             return sorted(todo, key=lambda item: self.failed.get(item[0], 0))
 
-    def _keep(self, track: str, part: dict, fields: dict, today: str) -> None:
+    def _keep(self, track: str, part: dict, fields: dict, today: str, gone: bool = False) -> None:
         with self.lock:
             self.known[track] = {"stamp": part["stamp"], "seen": today, "fields": fields}
+            if gone:
+                self.known[track]["gone"] = today  # tried again after RETRY
             self.failed.pop(track, None)
 
     def _read(
@@ -383,9 +389,8 @@ class WorkTags:
         before): otherwise the music's drive is more likely away than the files gone."""
         deadline = None if budget is None else time.monotonic() + budget
         failed, done, left = 0, 0, []
-        gone: list[
-            tuple[str, dict]
-        ] = []  # refused often enough to leave alone, once the music's surely there
+        # Files refused often enough to leave alone, once the music's surely there.
+        gone: list[tuple[str, dict]] = []
         read_one = False
         today = datetime.now(UTC).date().isoformat()
         for i, (track, part) in enumerate(todo):
@@ -432,7 +437,7 @@ class WorkTags:
                 pass
         if read_one:  # Plex served other files this round: the refused ones are left alone until they change
             for track, part in gone:
-                self._keep(track, part, {}, today)
+                self._keep(track, part, {}, today, gone=True)
                 done += 1
         if done:
             self.save()

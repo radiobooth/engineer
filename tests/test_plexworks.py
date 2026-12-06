@@ -442,3 +442,47 @@ def test_scores_are_classical_and_a_title_in_a_hurry_is_not_a_work():
     assert plexworks.classical("Orchestral Score") and not plexworks.classical("Metalcore")
     assert not plexworks.WORKISH.search("Serenade in a Hurry")
     assert plexworks.WORKISH.search("Serenade in B-flat major") and plexworks.WORKISH.search("Suite No. 2")
+
+
+def test_a_damaged_flac_comment_count_stops_at_the_block():
+    import io
+
+    vendor = b"v"
+    comment = b"WORK=W"
+    block = len(vendor).to_bytes(4, "little") + vendor + (0xFFFFFFFF).to_bytes(4, "little")
+    block += len(comment).to_bytes(4, "little") + comment
+    data = b"fLaC" + bytes([0x84]) + len(block).to_bytes(3, "big") + block
+    started = time.monotonic()
+    assert tags_of(io.BytesIO(data)) == {"work": "W"} and time.monotonic() - started < 1
+
+
+def tags_of(f):
+    from radiobooth.sources import tags
+
+    return tags.flac_fields(f)
+
+
+def test_files_left_alone_as_gone_are_tried_again_after_a_while(tmp_path, home):
+    files, client, tracks = symphony(tmp_path, 2)
+    client.gone = {"/library/parts/1/1/file.flac"}  # on a drive that's unplugged; track 2's is here
+    for _ in range(plexworks.TRIES):
+        plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    kept = json.loads((home / "work-tags.json").read_text())
+    assert kept["1"]["fields"] == {} and "gone" in kept["1"]
+    client.gone = set()
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    assert "work" not in tracks[0]  # left alone for now
+    kept["1"]["gone"] = "2026-01-01"
+    (home / "work-tags.json").write_text(json.dumps(kept))
+    plexworks._shared.clear()
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    assert tracks[0]["movement_number"] == 1
+
+
+def test_a_reply_cut_short_on_the_way_is_plex_trouble_not_the_file():
+    reply = b"HTTP/1.1 206 Partial Content\r\nContent-Length: 10\r\nConnection: close\r\n\r\nabcd"
+    with serve(reply) as server:
+        client = plex.PlexClient(f"http://127.0.0.1:{server.server_address[1]}", "t", timeout=5)
+        with pytest.raises(plex.PlexError) as e:
+            client.read_range("/library/parts/1/1/file.flac", 0, 9)
+        assert not isinstance(e.value, plexworks.FileTrouble)

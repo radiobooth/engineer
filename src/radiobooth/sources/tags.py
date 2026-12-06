@@ -381,8 +381,10 @@ def flac_fields(f) -> dict | None:
             block = f.read(size)
             pairs, at = [], 4 + int.from_bytes(block[:4], "little")
             count, at = int.from_bytes(block[at : at + 4], "little"), at + 4
-            for _ in range(count):
+            for _ in range(count):  # a damaged count stops where the block does
                 n = int.from_bytes(block[at : at + 4], "little")
+                if at + 4 + n > len(block):
+                    break
                 key, _, value = block[at + 4 : at + 4 + n].decode("utf-8", "replace").partition("=")
                 pairs.append((key, value))
                 at += 4 + n

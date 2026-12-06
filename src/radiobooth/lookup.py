@@ -282,7 +282,9 @@ class Looking:
 
     index: Index | None = None
     read_at: float = 0.0
+    source: object = None  # the Station the index was read with (settings change: a new one)
     thread: threading.Thread | None = None
+    round: int = -1  # the stop_all round the thread listens in
     lock: threading.Lock = field(default_factory=threading.Lock)  # one catalog read at a time
 
 
@@ -311,15 +313,19 @@ def answer(station, state: Looking, ask, clock: Callable[[], float] = time.monot
     `station.look` (no show history noted: nothing is sent), or the show's catalog read where a station
     has no look of its own."""
     with state.lock:
-        if state.index is None or clock() - state.read_at > FRESH_S:
+        if state.index is None or state.source is not station or clock() - state.read_at > FRESH_S:
+            round_ = _round[0]
             try:
-                state.index = Index((station.look or station.catalog)())
-                state.read_at = clock()
+                index = Index((station.look or station.catalog)())
+                if round_ == _round[0]:  # not if Booth stopped meanwhile: stop_all let go of it
+                    state.index, state.source, state.read_at = index, station, clock()
             except Exception as e:  # noqa: BLE001 - the reason stays here; Booth DJ gets a code
                 if getattr(e, "waiting", None):
                     return {"error": "busy"}
                 station.log(f"Couldn't read the library to check your collection: {e}")
                 return {"error": "unreadable"}
+            else:
+                return fit(search(index, ask))
         index = state.index
     return fit(search(index, ask))
 
@@ -390,7 +396,9 @@ def listen(
                 return
             if not got["listen"]:
                 return
-            sleep(max(0.0, GAP_S - (clock() - started)))
+            # Booth DJ's busy: wait as long as it asks (check-ins hand questions over meanwhile)
+            pause = got.get("wait_s") or 0.0
+            sleep(max(pause, GAP_S - (clock() - started)))
     finally:
         with state.lock:
             state.index = None  # lookups are over: the library goes from memory too
@@ -416,13 +424,19 @@ def start(link, station, reply: dict, round_: int | None = None) -> threading.Th
             round_ = _round[0]
         elif round_ != _round[0]:
             return None  # Booth was stopped (or restarted) while this check-in was on its way
-        listening = state.thread is not None and state.thread.is_alive()
+        # A thread from before Booth restarted ends after its wait: it doesn't count.
+        listening = state.thread is not None and state.thread.is_alive() and state.round == round_
 
         def run() -> None:
             with contextlib.suppress(Exception):  # network trouble: Booth DJ hands them over again
                 handle(link, station, items, state)
             if listening:
-                return  # (the listening thread goes on)
+                with _looking_lock:
+                    over = not (state.thread and state.thread.is_alive())
+                if over:  # the listening thread ended meanwhile: the library goes from memory too
+                    with state.lock:
+                        state.index = None
+                return
             if reply.get("listen") is True:
                 listen(link, station, state, round_)
             else:
@@ -433,6 +447,6 @@ def start(link, station, reply: dict, round_: int | None = None) -> threading.Th
             return None
         thread = threading.Thread(target=run, name="booth-lookups", daemon=True)
         if not listening:
-            state.thread = thread
+            state.thread, state.round = thread, round_
         thread.start()
         return thread

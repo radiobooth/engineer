@@ -184,8 +184,11 @@ class Link:
         """Questions from the listener's assistant, waiting up to Booth DJ's hold for one:
         {"lookups": [...], "listen": bool}."""
         _, data = self.post("/v0/lookups/wait", {})
-        items = data.get("lookups", [])
-        return {"lookups": items if isinstance(items, list) else [], "listen": data.get("listen") is True}
+        items, wait = data.get("lookups", []), data.get("wait_s")
+        out = {"lookups": items if isinstance(items, list) else [], "listen": data.get("listen") is True}
+        if isinstance(wait, int | float) and not isinstance(wait, bool) and 0 < wait <= 300:
+            out["wait_s"] = float(wait)
+        return out
 
     def answer_lookup(self, lookup_id: str, found: dict) -> None:
         self.post(f"/v0/lookups/{urllib.parse.quote(lookup_id, safe='')}", found)

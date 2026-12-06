@@ -194,7 +194,8 @@ and punctuation aside; "the", "and" and "&" may be left out).
 While it says `listen`, Booth Engineer also waits for questions on a thread of its own, so an answer takes a
 second or two rather than a check-in's minute: `POST /v0/lookups/wait` `{}`, which Booth DJ holds up to 25
 seconds, → `{"lookups": [...], "listen": true}` (the same items, as soon as there are any, or none). It asks
-again, at most once a second, until `listen` is false, then goes back to check-ins only; it stops too when
+again, at most once a second (or after `wait_s` seconds, when the reply has it: Booth DJ is busy and holds
+nothing, and check-ins hand questions over meanwhile), until `listen` is false, then goes back to check-ins only; it stops too when
 Booth is switched off. A question handed over and not answered within 20 seconds is handed over again.
 
 Booth Engineer answers each with `POST /v0/lookups/{id}` → `204`, or `404` once the question is gone (it waited

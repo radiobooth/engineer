@@ -115,8 +115,8 @@ delivers them as usual. See
 
 When you ask for a show, and only then, Radio Booth sends your library's details (titles, artists, albums,
 years, genres and the like) so the DJ can pick songs and talk about them. When your own AI assistant asks
-whether you have a record, Radio Booth sends only what answers it: the matching albums and songs, and that
-artist's other albums. Your music files stay home, with
+whether you have a record, Radio Booth sends only what answers it: the matching albums and songs, that
+artist's other albums, or for a misspelled name, similar artist names. Your music files stay home, with
 one exception you ask for: downloading a show on your phone sends that one show, mixed into one MP3, and
 Radio Booth deletes it soon after.
 

@@ -317,7 +317,7 @@ def folder_station(
             raise FolderBusy("Radio Booth is still reading your music folder.")
         mark(True)
         try:
-            return read_folder(settings)
+            return read_folder(settings, on_scan)
         finally:
             mark(False)
 
@@ -846,6 +846,7 @@ class Engine:
                 if people:
                     names = ", ".join(p["name"] for p in people)
                     self.log(f"Also making shows for {names}.")
+                lookup.stop_all()  # listening for collection checks from earlier desks ends: these take over
                 run_desks(found_desks, sleep=sleep, unpaired=unpaired)
             except _Stopped:
                 break

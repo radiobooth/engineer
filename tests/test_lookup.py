@@ -359,6 +359,7 @@ def test_questions_while_listening_are_answered_at_once():
     link, state = FakeLink([]), lookup.looking("be_busy")
     gate = threading.Event()
     state.thread = threading.Thread(target=gate.wait)  # listening (in a held wait)
+    state.round = lookup.current_round()
     state.thread.start()
     try:
         reply = {"lookups": [{"id": "lk_1", "ask": {"artist": "Beatles"}}], "listen": True}
@@ -381,3 +382,32 @@ def test_a_reply_after_booth_stopped_starts_nothing():
     reply = {"lookups": [{"id": "lk_1", "ask": {"artist": "x"}}], "listen": True}
     link = FakeLink([], token="be_stopped")
     assert lookup.start(link, make_station([]), reply, round_) is None and link.answers == []
+
+
+def test_a_new_station_reads_its_own_library():
+    reads, state = [], lookup.Looking()
+    lookup.answer(make_station([], reads=reads), state, {"artist": "x"})
+    lookup.answer(make_station([], reads=reads), state, {"artist": "x"})  # settings changed: a new station
+    assert len(reads) == 2
+
+
+def test_after_a_restart_a_new_listener_starts_beside_the_old_one():
+    link = FakeLink([{"lookups": [], "listen": False}], token="be_restart")
+    state = lookup.looking("be_restart")
+    gate = threading.Event()
+    state.thread, state.round = threading.Thread(target=gate.wait), lookup.current_round()
+    state.thread.start()
+    try:
+        lookup.stop_all()  # Booth restarted: the old thread ends after its wait
+        thread = lookup.start(link, make_station([]), {"listen": True}, lookup.current_round())
+        assert thread is not None and state.thread is thread
+        thread.join(5)
+    finally:
+        gate.set()
+
+
+def test_a_busy_booth_dj_says_when_to_ask_again():
+    slept = []
+    link = FakeLink([{"lookups": [], "listen": True, "wait_s": 10.0}, {"lookups": [], "listen": False}])
+    lookup.listen(link, make_station([]), lookup.Looking(), sleep=slept.append)
+    assert slept == [10.0]

@@ -329,3 +329,55 @@ def test_answers_fit_what_booth_dj_takes():
     out = lookup.fit(lookup.search(idx, {"artist": "a", "title": "\u4e00"}))
     assert len(json.dumps(out).encode()) <= lookup.MAX_ANSWER_BYTES
     assert out["matches"] and out["more"] + len(out["matches"]) == 60
+
+
+def test_same_named_albums_stay_apart():
+    idx = lookup.Index(
+        {
+            "tracks": [
+                t(1, "Castle on the Hill", "Ed Sheeran", "÷", year=2017),
+                t(2, "Sing", "Ed Sheeran", "×", year=2014),
+                t(3, "Buddy Holly", "Weezer", "Weezer", year=1994, musicbrainz_release_group_id="b"),
+                t(4, "Island in the Sun", "Weezer", "Weezer", year=2001, musicbrainz_release_group_id="g"),
+            ]
+        }
+    )
+    out = lookup.search(idx, {"artist": "Ed Sheeran", "album": "÷"})
+    assert [m["album"] for m in out["matches"]] == ["÷"] and out["matches"][0]["tracks"] == 1
+    assert [m["year"] for m in lookup.search(idx, {"artist": "weezer"})["matches"]] == [1994, 2001]
+
+
+def test_a_look_reads_without_history():
+    log, looks = [], []
+    st = make_station(log)
+    st.look = lambda: looks.append(1) or {"tracks": TRACKS}
+    lookup.answer(st, lookup.Looking(), {"artist": "x"})
+    assert looks == [1]
+
+
+def test_questions_while_listening_are_answered_at_once():
+    link, state = FakeLink([]), lookup.looking("be_busy")
+    gate = threading.Event()
+    state.thread = threading.Thread(target=gate.wait)  # listening (in a held wait)
+    state.thread.start()
+    try:
+        reply = {"lookups": [{"id": "lk_1", "ask": {"artist": "Beatles"}}], "listen": True}
+        thread = lookup.start(link_with("be_busy", link), make_station([]), reply)
+        thread.join(5)
+        assert [a[0] for a in link.answers] == ["lk_1"]
+        assert lookup.start(link_with("be_busy", link), make_station([]), {"listen": True}) is None
+    finally:
+        gate.set()
+
+
+def link_with(token, link):
+    link.token = token
+    return link
+
+
+def test_a_reply_after_booth_stopped_starts_nothing():
+    round_ = lookup.current_round()
+    lookup.stop_all()
+    reply = {"lookups": [{"id": "lk_1", "ask": {"artist": "x"}}], "listen": True}
+    link = FakeLink([], token="be_stopped")
+    assert lookup.start(link, make_station([]), reply, round_) is None and link.answers == []

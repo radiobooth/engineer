@@ -111,6 +111,9 @@ class Words:
         return 2
 
 
+Key = tuple[str, str, str]  # an album: (album artist, title, release group id), folded
+
+
 def _both(text: str) -> tuple[str, str]:
     return fold(text), loose(text)
 
@@ -131,8 +134,8 @@ class Index:
     def __init__(self, catalog: dict):
         self.tracks: list[dict] = [t for t in catalog.get("tracks", []) if isinstance(t, dict)]
         self.fields: list[dict[str, list[tuple[str, str]]]] = []
-        self.albums: dict[tuple[str, str], list[int]] = {}
-        self.album_of: list[tuple[str, str]] = []
+        self.albums: dict[Key, list[int]] = {}
+        self.album_of: list[Key] = []
         for i, t in enumerate(self.tracks):
             names = [t.get("artist", ""), *t.get("artists", []), t.get("album_artist", "")]
             names += t.get("composers", [])
@@ -145,20 +148,26 @@ class Index:
             self.fields.append(
                 {"artist": names, "album": album, "title": title, "query": names + album + title + label}
             )
-            key = (loose(album_artist(t)), loose(t.get("album") or ""))
+            # Folded, not loose: "+" and "÷" are two albums. A release group id, where tags have one,
+            # tells apart albums with one name (Weezer's).
+            key = (
+                fold(album_artist(t)),
+                fold(t.get("album") or ""),
+                t.get("musicbrainz_release_group_id") or "",
+            )
             self.album_of.append(key)
             self.albums.setdefault(key, []).append(i)
 
     def __len__(self) -> int:
         return len(self.tracks)
 
-    def first_year(self, key: tuple[str, str]) -> int:
+    def first_year(self, key: Key) -> int:
         return min((self.tracks[i].get("year") or 9999 for i in self.albums[key]), default=9999)
 
     def matching(self, asked: dict[str, Words]) -> list[int]:
         return [i for i, f in enumerate(self.fields) if all(w.found_in(f[key]) for key, w in asked.items())]
 
-    def album(self, key: tuple[str, str], matched: list[int] | None = None) -> dict:
+    def album(self, key: Key, matched: list[int] | None = None) -> dict:
         """What's said about one album: its name, artist, year, label, how many of its songs are here, and,
         when only some matched, which."""
         rows = [self.tracks[i] for i in self.albums[key]]
@@ -218,14 +227,14 @@ def search(index: Index, ask) -> dict:
     if asked is None:
         return {"error": "bad_ask"}
     hits = index.matching(asked)
-    by_album: dict[tuple[str, str], list[int]] = {}
+    by_album: dict[Key, list[int]] = {}
     for i in hits:
         by_album.setdefault(index.album_of[i], []).append(i)
 
-    def rank(key: tuple[str, str]) -> tuple:
+    def rank(key: Key) -> tuple:
         rows = by_album[key]
         f = index.fields[rows[0]]
-        name = (fold(album_artist(index.tracks[rows[0]])), key[0])
+        name = _both(album_artist(index.tracks[rows[0]]))
         album = f["album"][0] if f["album"] else ("", "")
         artist = asked["artist"].same(name) if "artist" in asked else 2
         alb = asked["album"].same(album) if "album" in asked else 2
@@ -298,11 +307,13 @@ def looking(token: str) -> Looking:
 
 def answer(station, state: Looking, ask, clock: Callable[[], float] = time.monotonic) -> dict:
     """Search this computer's library for one question. A library being read for the first time, or one
-    that can't be read, says so with a code (the reason stays in the local log)."""
+    that can't be read, says so with a code (the reason stays in the local log). The library is read with
+    `station.look` (no show history noted: nothing is sent), or the show's catalog read where a station
+    has no look of its own."""
     with state.lock:
         if state.index is None or clock() - state.read_at > FRESH_S:
             try:
-                state.index = Index(station.catalog())
+                state.index = Index((station.look or station.catalog)())
                 state.read_at = clock()
             except Exception as e:  # noqa: BLE001 - the reason stays here; Booth DJ gets a code
                 if getattr(e, "waiting", None):
@@ -385,29 +396,43 @@ def listen(
             state.index = None  # lookups are over: the library goes from memory too
 
 
-def start(link, station, reply: dict) -> threading.Thread | None:
+def current_round() -> int:
+    """Read before a check-in is sent, and handed to `start` with its reply, so a reply that comes back
+    after Booth was stopped starts nothing (see stop_all)."""
+    return _round[0]
+
+
+def start(link, station, reply: dict, round_: int | None = None) -> threading.Thread | None:
     """What a check-in reply says about lookups: answer the questions it carries, and if Booth DJ says
     `listen`, wait on it for more on a thread of its own (unless one already does). The check-in goes on
-    meanwhile. Returns the thread started, if any."""
+    meanwhile. `round_`: current_round() from before the check-in was sent. Returns the thread started, if
+    any."""
     items = reply.get("lookups") if isinstance(reply.get("lookups"), list) else []
     if not items and reply.get("listen") is not True:
         return None
     state = looking(getattr(link, "token", None) or "")
     with _looking_lock:
-        round_ = _round[0]
-        if state.thread is not None and state.thread.is_alive():
-            # Already listening: Booth DJ hands any question that thread hasn't answered over to it again.
-            return None
+        if round_ is None:
+            round_ = _round[0]
+        elif round_ != _round[0]:
+            return None  # Booth was stopped (or restarted) while this check-in was on its way
+        listening = state.thread is not None and state.thread.is_alive()
 
         def run() -> None:
             with contextlib.suppress(Exception):  # network trouble: Booth DJ hands them over again
                 handle(link, station, items, state)
+            if listening:
+                return  # (the listening thread goes on)
             if reply.get("listen") is True:
                 listen(link, station, state, round_)
             else:
                 with state.lock:
                     state.index = None
 
-        state.thread = threading.Thread(target=run, name="booth-lookups", daemon=True)
-        state.thread.start()
-        return state.thread
+        if listening and not items:
+            return None
+        thread = threading.Thread(target=run, name="booth-lookups", daemon=True)
+        if not listening:
+            state.thread = thread
+        thread.start()
+        return thread

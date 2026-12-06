@@ -203,7 +203,7 @@ too long). The answer, at most 200 KB:
 ```json
 {"matches": [{"album": "OK Computer", "artist": "Radiohead", "year": 1997, "original_year": 1997,
               "label": "Parlophone", "tracks": 12,
-              "matched_tracks": 1, "matched": [{"title": "Airbag", "track_number": 1}]}],
+              "matched_tracks": 1, "matched": [{"title": "Airbag", "disc_number": 1, "track_number": 1}]}],
  "more": 0,
  "artist_albums": [{"album": "Kid A", "artist": "Radiohead", "year": 2000, "tracks": 10}],
  "artist_albums_more": 0,
@@ -212,7 +212,9 @@ too long). The answer, at most 200 KB:
 
 `matches`: up to 20 albums with what matched, best first (`more`: how many more matched). `artist` is the
 album artist ("Various Artists" for a compilation without one); `tracks` is how many of the album's songs
-are in the library; `matched` lists up to 10 of the songs that matched, only when some of the album didn't.
+are in the library; `discs` how many discs they're on, when more than one; `compilation` is there (true) for a
+various-artists album; `matched` lists up to 10 of the songs that matched, only when some of the album
+didn't, each with its title, its artist when that isn't the album's, and its disc and track number.
 Optional fields are left out when the tags don't have them; a song with no album is an entry without
 `album`. With an `artist` and something more, `artist_albums` lists up to 50 of that artist's other albums
 here, oldest first. With an `artist` nobody in the library matches, `close_artists` names up to 5 that are

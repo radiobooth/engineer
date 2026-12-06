@@ -302,6 +302,9 @@ class Station:
     # Booth DJ says it (and when, by time.time(), that check-in was sent), so a rename on the phone page shows
     # here too.
     named: Callable[[str, float], None] | None = None
+    # The library's tracks for a collection check (lookup.py): the catalog as a show would read it, but
+    # without noting any history (the look sends nothing of it). None: `catalog` is used.
+    look: Callable[[], dict] | None = None
 
 
 # Shows being sent as one file, across restarts of the check-in loop (which make new Stations).
@@ -508,14 +511,14 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
     """One check-in and whatever it asks for. Returns how long to wait before the next one, and the backoff
     to carry: on network trouble it doubles, 10 s up to 5 minutes. Only a 401 (not paired) raises."""
     try:
-        sent = time.time()
+        sent, round_ = time.time(), lookup.current_round()
         reply = link.checkin(waiting=dict(station.waiting))
         if station.named and isinstance(reply.get("name"), str) and reply["name"].strip():
             try:
                 station.named(reply["name"], sent)
             except (OSError, ValueError, TypeError) as e:  # the settings couldn't be saved (or are damaged)
                 station.log(f"Couldn't save this computer's new name ({e}).")
-        lookup.start(link, station, reply)  # on a thread of its own: questions from the listener's assistant
+        lookup.start(link, station, reply, round_)  # questions from the listener's assistant, on a thread
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}
         for show_id in set(station.waiting_since) - asked:  # made elsewhere, removed, or timed out
             forget(station, show_id)

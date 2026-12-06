@@ -20,7 +20,6 @@ from __future__ import annotations
 import re
 import unicodedata
 from dataclasses import dataclass, field
-from pathlib import Path
 
 import mutagen
 from mutagen.aiff import AIFF
@@ -119,6 +118,8 @@ _ID3_TEXT = {
     "TCOM": "composer",
     "TPUB": "label",
     "TCMP": "compilation",
+    "MVNM": "movementname",
+    "MVIN": "movement",  # "2/4": the second of four
 }
 _TXXX = {
     "ARTISTS": "artists",
@@ -128,6 +129,10 @@ _TXXX = {
     "MUSICBRAINZ RELEASE GROUP ID": "mb_releasegroup",
     "MUSICBRAINZ ARTIST ID": "mb_artist",
     "MUSICBRAINZ ALBUM ID": "mb_release",
+    "WORK": "work",
+    "MOVEMENTNAME": "movementname",
+    "MOVEMENT": "movement",
+    "MOVEMENTTOTAL": "movementtotal",
 }
 
 
@@ -156,6 +161,11 @@ def _id3(tags: ID3, out: Tags) -> Bag:
             add(key, frame.text, latin1)
         elif fid == "UFID" and frame.owner == "http://musicbrainz.org":
             add("mb_recording", [frame.data.decode("ascii", "replace")])
+    # TIT1 is a work only beside its movements (MVNM, MVIN), as iTunes writes them; elsewhere TIT1 is a
+    # grouping or content group (any label the listener likes).
+    ids = {f.FrameID for f in tags.values()}
+    if ids & {"MVNM", "MVIN"} and "work" not in bag and (tit1 := tags.getall("TIT1")):
+        add("work", tit1[0].text, getattr(tit1[0], "encoding", None) == Encoding.LATIN1)
     return bag
 
 
@@ -177,6 +187,10 @@ _VORBIS = {
     "ORGANIZATION": "label",
     "PUBLISHER": "label",
     "COMPILATION": "compilation",
+    "WORK": "work",
+    "MOVEMENTNAME": "movementname",
+    "MOVEMENT": "movement",
+    "MOVEMENTTOTAL": "movementtotal",
     "MUSICBRAINZ_TRACKID": "mb_recording",
     "MUSICBRAINZ_RELEASEGROUPID": "mb_releasegroup",
     "MUSICBRAINZ_ARTISTID": "mb_artist",
@@ -200,6 +214,10 @@ _MP4 = {
     "©day": "date",
     "©gen": "genre",
     "©wrt": "composer",
+    "©wrk": "work",
+    "©mvn": "movementname",
+    "©mvi": "movement",
+    "©mvc": "movementtotal",
 }
 _MP4_FREEFORM = {
     "ARTISTS": "artists",
@@ -279,6 +297,20 @@ def _number(items: list[str]) -> int | None:
     return None
 
 
+def _movement(bag: Bag) -> tuple[int | None, int | None]:
+    """(which movement, of how many), from "2", "2/4" or "2 of 4" and a separate total."""
+    number = total = None
+    for v in bag.get("movement", []):
+        if m := re.fullmatch(r"\s*0*(\d{1,4})\s*(?:(?:/|of)\s*0*(\d{1,4}))?\s*", v, re.I):
+            number = int(m.group(1)) or None
+            total = int(m.group(2)) if m.group(2) else None
+            break
+    total = _number(bag.get("movementtotal", [])) or total or None
+    if number and total and total < number:
+        total = None
+    return number, total
+
+
 def _flag(items: list[str]) -> bool:
     return any(v.strip().lower() in ("1", "true", "yes") for v in items)
 
@@ -304,6 +336,7 @@ def to_fields(bag: Bag) -> dict:
     artists = get("artists") or (credited if len(credited) > 1 else [])
     album_artist = (get("albumartist") or [None])[0]
     year, original = _year(get("date")), _year(get("originaldate"))
+    number, total = _movement(bag)
     fields = {
         "title": (get("title") or [None])[0],
         "artist": artist,
@@ -318,6 +351,10 @@ def to_fields(bag: Bag) -> dict:
         "genres": get("genre") or None,
         "composers": get("composer") or None,
         "label": (get("label") or [None])[0],
+        "work": (get("work") or [None])[0],
+        "movement": (get("movementname") or [None])[0],
+        "movement_number": number,
+        "movement_count": total,
         "musicbrainz_id": _mbid(get("mb_recording")),
         "musicbrainz_release_group_id": _mbid(get("mb_releasegroup")),
         "musicbrainz_artist_id": _mbid(get("mb_artist")),
@@ -331,9 +368,39 @@ def to_fields(bag: Bag) -> dict:
     return {k: v for k, v in fields.items() if v is not None}
 
 
-def read(path: str | Path) -> Tags:
-    """One file's tags. Raises Unreadable for a file that isn't audio Booth reads; other exceptions mean a
-    damaged file."""
+def flac_fields(f) -> dict | None:
+    """A FLAC file's tag fields (no length), from its Vorbis comment block alone, skipping the rest (cover
+    art can be megabytes, and through Plex every byte is fetched); None when it isn't plain FLAC."""
+    if f.read(4) != b"fLaC":
+        return None
+    while header := f.read(4):
+        if len(header) < 4:
+            return None
+        kind, size = header[0] & 0x7F, int.from_bytes(header[1:], "big")
+        if kind == 4:  # VORBIS_COMMENT, little-endian lengths
+            block = f.read(size)
+            pairs, at = [], 4 + int.from_bytes(block[:4], "little")
+            count, at = int.from_bytes(block[at : at + 4], "little"), at + 4
+            for _ in range(count):  # a damaged count stops where the block does
+                n = int.from_bytes(block[at : at + 4], "little")
+                if at + 4 + n > len(block):
+                    break
+                key, _, value = block[at + 4 : at + 4 + n].decode("utf-8", "replace").partition("=")
+                pairs.append((key, value))
+                at += 4 + n
+            fields = to_fields(_vorbis(pairs))
+            fields.pop("_release", None)
+            fields.pop("_seen", None)
+            return fields
+        if header[0] & 0x80:  # the last block, and no comments
+            return {}
+        f.seek(size, 1)
+    return None
+
+
+def read(path) -> Tags:
+    """One file's tags, from its path or a file object (with a name, as plexworks.RangeFile). Raises
+    Unreadable for a file that isn't audio Booth reads; other exceptions mean a damaged file."""
     try:
         f = mutagen.File(path, options=FORMATS)
     except mutagen.MutagenError as e:

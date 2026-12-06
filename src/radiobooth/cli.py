@@ -231,6 +231,7 @@ def remember(show_dir: Path, log) -> None:
 def index(args: argparse.Namespace) -> int:
     from radiobooth import catalog as catalogs
     from radiobooth import history
+    from radiobooth.sources import plexworks
     from radiobooth.sources.plex import PlexClient, PlexError, build_catalog, music_sections, scanning
 
     url, token = plex_login()
@@ -241,7 +242,19 @@ def index(args: argparse.Namespace) -> int:
         exclude = setting("BOOTH_BREAKS_LIBRARY", "breaks_library")
         library = args.library or setting("BOOTH_MUSIC_LIBRARY", "music_library")
         client = PlexClient(url, token)
-        catalog, skipped = build_catalog(client, library, exclude=exclude, during_scan=True)
+        state: dict = {}
+        catalog, skipped = build_catalog(client, library, exclude=exclude, during_scan=True, state=state)
+        # Every work tag not read yet, read now (a show's catalog doesn't wait for them: they're read in the
+        # background, and this reads them all at once).
+        plexworks.annotate(
+            catalog,
+            state.get("files", {}),
+            client,
+            budget=None,
+            progress=lambda n: print(
+                f"Reading classical work tags from {n} files (once; they're kept)...", file=sys.stderr
+            ),
+        )
         name = catalog["source"]["library"]
         if any(s.get("title") == name and scanning(s) for s in music_sections(client)):
             print(

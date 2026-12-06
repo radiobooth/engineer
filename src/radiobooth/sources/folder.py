@@ -48,7 +48,7 @@ READERS = 8  # files read at once
 # Folder names stand in for missing tags only where at least this share of the tagged files (and at least
 # LAYOUT_MIN of them) sit in Artist/Album folders that match their tags.
 LAYOUT_SHARE, LAYOUT_MIN = 0.6, 5
-READER = 2  # bump when tags.py reads differently, so the index reads every file again
+READER = 3  # bump when tags.py reads differently, so the index reads every file again
 
 # What each piece of coverage gives the DJ, for the tag report. Keys are tagreader Bag names.
 COVERAGE = {

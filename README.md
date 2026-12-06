@@ -183,8 +183,11 @@ your shows"), Radio Booth keeps these next to its config file (normally `~/.conf
   shows.
 - `library-seen.json`: when tracks first turned up in your library, as Radio Booth saw it (music already there
   when you started never gets a date).
+- `work-tags.json` (with Plex): the work and movement tags Radio Booth read from your classical albums' files,
+  since Plex doesn't keep them, so each file is read once.
 
-Neither leaves your machine except inside a show's catalog. Delete a file to start it over.
+None of them leaves your machine except inside a show's catalog. Delete a file to start it over (for
+`work-tags.json`, the files are read again).
 
 ### Settings by hand
 

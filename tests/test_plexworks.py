@@ -99,8 +99,17 @@ def test_work_tags_come_through_plex_by_range_and_are_kept(tmp_path, home):
 def test_a_changed_file_is_read_again(tmp_path):
     files, client, tracks = symphony(tmp_path, 1)
     plexworks.annotate({"tracks": tracks}, files, client)
+    # A metadata refresh in Plex changes the track's updatedAt, not its file: nothing to read again.
+    files["tracks"][0]["updatedAt"] = 2
+    client.asked.clear()
+    plexworks.annotate({"tracks": tracks}, files, client)
+    assert client.asked == [] and tracks[0]["work"] == WORK
+    # A retagged file gets a new Part key from Plex.
     flac(tmp_path / "1.flac", 1, work="Symphony No. 4")
-    files["tracks"][0] = meta(1, tmp_path / "1.flac", updatedAt=2)
+    client.files["/library/parts/1/2/file.flac"] = tmp_path / "1.flac"
+    files["tracks"][0] = meta(1, tmp_path / "1.flac") | {"Media": [{"Part": [{
+        "key": "/library/parts/1/2/file.flac", "size": (tmp_path / "1.flac").stat().st_size, "file": ""
+    }]}]}  # fmt: skip
     plexworks.annotate({"tracks": tracks}, files, client)
     assert tracks[0]["work"] == "Symphony No. 4"
 
@@ -320,3 +329,45 @@ def test_saving_keeps_what_another_radio_booth_wrote_meanwhile(tmp_path, home):
     other.annotate(tracks[1:], plexworks.wanted({**files, "tracks": files["tracks"][1:]}), client)
     plexworks.shared().save()
     assert set(json.loads((home / "work-tags.json").read_text())) == {"1", "2"}
+
+
+def test_plex_busy_or_refusing_is_never_taken_for_files_gone(tmp_path):
+    files, client, tracks = symphony(tmp_path, 3)
+    good = client.read_range
+
+    def busy(key, a, b, timeout=None):
+        client.asked.append((key, a, b))
+        raise plex.PlexError("HTTP 503", 503)
+
+    client.read_range = busy
+    for _ in range(plexworks.TRIES + 1):
+        assert plexworks.annotate({"tracks": tracks}, files, client) == 3
+    client.read_range = good
+    plexworks.annotate({"tracks": tracks}, files, client)
+    assert [t["movement_number"] for t in tracks] == [1, 2, 3]
+
+
+def test_a_file_shorter_than_plex_says_goes_last(tmp_path):
+    files, client, tracks = symphony(tmp_path, 7)
+    for m in files["tracks"][:5]:  # retagged smaller, and Plex hasn't scanned them again yet
+        m["Media"][0]["Part"][0]["size"] += 100_000
+    plexworks.annotate({"tracks": tracks}, files, client)
+    assert [t.get("movement_number") for t in tracks[5:]] == [6, 7]
+
+
+def test_damaged_details_in_the_kept_file_are_left_out(tmp_path, home):
+    files, client, tracks = symphony(tmp_path, 2)
+    stamp = plexworks.wanted(files)["1"]["stamp"]
+    home.mkdir(parents=True)
+    kept = {
+        "1": {
+            "stamp": stamp,
+            "seen": "2026-12-06",
+            "fields": {"title": "X", "work": "W", "movement_number": "2"},
+        }
+    }
+    kept["2"] = {"stamp": stamp, "seen": 5, "fields": {}}
+    (home / "work-tags.json").write_text(json.dumps(kept))
+    plexworks.annotate({"tracks": tracks}, files, client)
+    assert tracks[0]["title"] == "Allegro" and tracks[0]["work"] == "W" and "movement_number" not in tracks[0]
+    assert tracks[1]["movement_number"] == 2

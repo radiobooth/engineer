@@ -68,6 +68,13 @@ class TooMuch(Exception):
     """A file asked to read far more than its tags take."""
 
 
+class FileTrouble(PlexError):
+    """Plex answered, but about this one file: it's gone, or not what Plex says it is (shorter, say)."""
+
+
+GONE = {404, 410, 416}  # Plex's answers about a file itself, not about Plex
+
+
 class OutOfTime(Exception):
     """The catalog's time for reading ran out partway through a file."""
 
@@ -117,7 +124,7 @@ class RangeFile:
                     raise OutOfTime()
                 data = self.fetch(start, end)
                 if len(data) != end - start + 1:
-                    raise PlexError(f"Plex sent {len(data)} bytes of {end - start + 1} asked for")
+                    raise FileTrouble(f"Plex sent {len(data)} bytes of {end - start + 1} asked for")
             except (PlexError, OutOfTime) as e:
                 self.error = self.error or e
                 raise
@@ -157,11 +164,13 @@ def part_of(meta: dict) -> dict | None:
                 and size > 0
             ):
                 file = str(part.get("file") or "")
+                # Not the track's updatedAt, which a metadata refresh changes too: a Part's key changes
+                # with its file (Plex puts the file's time in it), and so may its size.
                 return {
                     "key": key,
                     "file": file,
                     "size": size,
-                    "stamp": f"{key}|{size}|{meta.get('updatedAt')}",
+                    "stamp": f"{key}|{size}",
                 }
     return None
 
@@ -242,11 +251,15 @@ def _entries(text: str) -> dict[str, dict]:
         return {}
     if not isinstance(known, dict):
         return {}
-    return {
-        k: v
-        for k, v in known.items()
-        if isinstance(v, dict) and isinstance(v.get("stamp"), str) and isinstance(v.get("fields", {}), dict)
-    }
+    kinds = {"work": str, "movement": str, "movement_number": int, "movement_count": int}
+    out = {}
+    for k, v in known.items():
+        if not (isinstance(v, dict) and isinstance(v.get("stamp"), str) and isinstance(v.get("seen"), str)):
+            continue
+        fields = v.get("fields") if isinstance(v.get("fields"), dict) else {}
+        fields = {f: x for f, x in fields.items() if f in kinds and type(x) is kinds[f]}
+        out[k] = {"stamp": v["stamp"], "seen": v["seen"], "fields": fields}
+    return out
 
 
 class WorkTags:
@@ -320,9 +333,10 @@ class WorkTags:
                         self.reading.start()
         with self.lock:
             for t in tracks:
-                got = self.known.get(t["id"], {})
-                if t["id"] in parts and got.get("stamp") == parts[t["id"]]["stamp"]:
-                    t.update(got.get("fields", {}))
+                # What was read before, even from a file changed since (until it's read again): a
+                # retagged file's old work tags are likelier right than none.
+                if t["id"] in parts and (got := self.known.get(t["id"])):
+                    t.update(got["fields"])
             return sum(self.known.get(k, {}).get("stamp") != p["stamp"] for k, p in parts.items())
 
     def _todo(self, parts: dict[str, dict], today: str) -> list[tuple[str, dict]]:
@@ -360,14 +374,17 @@ class WorkTags:
             except PlexAuthError:
                 break  # signing in to Plex again fixes this, not reading on
             except PlexError as e:
-                if e.status is not None:  # Plex answered, about this file: it may be gone
+                if isinstance(e, FileTrouble) or e.status in GONE:  # about this file: it may be gone
                     with self.lock:
                         self.failed[track] = tries = self.failed.get(track, 0) + 1
                     if tries >= TRIES:
                         self._keep(track, part, {}, today)  # left alone until it changes
                         done += 1
                     continue
-                failed += 1  # Plex itself not answering, or cut off: after a few, it's not this file
+                if deadline is not None and time.monotonic() >= deadline:
+                    left = todo[i:]  # most likely cut short by the time left: read in the background
+                    break
+                failed += 1  # Plex not answering, busy or refusing: after a few, it's not about this file
                 if failed >= GIVE_UP:
                     break
                 continue

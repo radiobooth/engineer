@@ -80,7 +80,7 @@ def home(tmp_path, monkeypatch):
 
 def test_work_tags_come_through_plex_by_range_and_are_kept(tmp_path, home):
     files, client, tracks = symphony(tmp_path)
-    assert plexworks.annotate({"tracks": tracks}, files, client) == 0
+    assert plexworks.annotate({"tracks": tracks}, files, client, budget=None) == 0
     assert [(t["work"], t["movement_number"], t["movement"]) for t in tracks] == [
         (WORK, i, f"Movement {i}") for i in range(1, 5)
     ]
@@ -92,17 +92,17 @@ def test_work_tags_come_through_plex_by_range_and_are_kept(tmp_path, home):
     client.asked.clear()
     plexworks._shared.clear()
     again = [{"id": "2", "title": "Allegro", "artist": "O", "duration_ms": 1}]
-    plexworks.annotate({"tracks": again}, files, client)
+    plexworks.annotate({"tracks": again}, files, client, budget=None)
     assert again[0]["movement_number"] == 2 and client.asked == []
 
 
 def test_a_changed_file_is_read_again(tmp_path):
     files, client, tracks = symphony(tmp_path, 1)
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     # A metadata refresh in Plex changes the track's updatedAt, not its file: nothing to read again.
     files["tracks"][0]["updatedAt"] = 2
     client.asked.clear()
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert client.asked == [] and tracks[0]["work"] == WORK
     # A retagged file gets a new Part key from Plex.
     flac(tmp_path / "1.flac", 1, work="Symphony No. 4")
@@ -110,7 +110,7 @@ def test_a_changed_file_is_read_again(tmp_path):
     files["tracks"][0] = meta(1, tmp_path / "1.flac") | {"Media": [{"Part": [{
         "key": "/library/parts/1/2/file.flac", "size": (tmp_path / "1.flac").stat().st_size, "file": ""
     }]}]}  # fmt: skip
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert tracks[0]["work"] == "Symphony No. 4"
 
 
@@ -119,7 +119,7 @@ def test_files_this_computer_sees_are_read_from_disk(tmp_path):
     files = {"tracks": [meta(1, p, file=str(p))], "album_genres": {"900": ["Classical"]}}
     client = Files({})
     tracks = [{"id": "1", "title": "Allegro", "artist": "O", "duration_ms": 1}]
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert tracks[0]["movement_number"] == 3 and client.asked == []
 
 
@@ -167,12 +167,12 @@ def test_a_catalog_waits_only_so_long_and_the_rest_is_read_after(tmp_path, monke
 def test_plex_failing_never_stops_the_catalog_and_is_tried_again(tmp_path, home, fail):
     files, client, tracks = symphony(tmp_path, 8)
     client.fail = fail
-    assert plexworks.annotate({"tracks": tracks}, files, client) == 8
+    assert plexworks.annotate({"tracks": tracks}, files, client, budget=None) == 8
     assert len(client.asked) == (plexworks.GIVE_UP if fail is plex.PlexError else 1)
     assert plexworks.shared().reading is None  # nothing left reading in the background
     assert not (home / "work-tags.json").exists()
     client.fail = None
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert all(t["work"] == WORK for t in tracks)
 
 
@@ -182,9 +182,9 @@ def test_a_damaged_file_is_left_without_work_tags_until_it_changes(tmp_path):
     files = {"tracks": [meta(1, p)], "album_genres": {"900": ["Classical"]}}
     client = Files({"/library/parts/1/1/file.flac": p})
     tracks = [{"id": "1", "title": "Allegro", "artist": "O", "duration_ms": 1}]
-    assert plexworks.annotate({"tracks": tracks}, files, client) == 0
+    assert plexworks.annotate({"tracks": tracks}, files, client, budget=None) == 0
     asked = len(client.asked)
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert "work" not in tracks[0] and len(client.asked) == asked
 
 
@@ -284,10 +284,10 @@ def test_files_plex_refuses_go_last_and_are_left_alone_after_a_few_tries(tmp_pat
     files, client, tracks = symphony(tmp_path, 8)
     client.gone = {f"/library/parts/{i}/1/file.flac" for i in range(1, 6)}  # moved away: Plex says 404
     for _ in range(plexworks.TRIES):
-        plexworks.annotate({"tracks": tracks}, files, client)
+        plexworks.annotate({"tracks": tracks}, files, client, budget=None)
         assert [t.get("movement_number") for t in tracks[5:]] == [6, 7, 8]  # never held up by the gone ones
     client.asked.clear()
-    assert plexworks.annotate({"tracks": tracks}, files, client) == 0 and client.asked == []
+    assert plexworks.annotate({"tracks": tracks}, files, client, budget=None) == 0 and client.asked == []
 
 
 def test_plex_failing_partway_through_an_m4a_is_not_a_damaged_file(tmp_path, monkeypatch):
@@ -318,15 +318,17 @@ def test_a_damaged_entry_in_the_kept_file_is_read_again(tmp_path, home):
     files, client, tracks = symphony(tmp_path, 2)
     home.mkdir(parents=True)
     (home / "work-tags.json").write_text(json.dumps({"1": [], "2": {"stamp": 5}}))
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert [t["movement_number"] for t in tracks] == [1, 2]
 
 
 def test_saving_keeps_what_another_radio_booth_wrote_meanwhile(tmp_path, home):
     files, client, tracks = symphony(tmp_path, 2)
-    plexworks.annotate({"tracks": tracks[:1]}, {**files, "tracks": files["tracks"][:1]}, client)
+    plexworks.annotate({"tracks": tracks[:1]}, {**files, "tracks": files["tracks"][:1]}, client, budget=None)
     other = plexworks.WorkTags(home / "work-tags.json")  # `booth index`, say
-    other.annotate(tracks[1:], plexworks.wanted({**files, "tracks": files["tracks"][1:]}), client)
+    other.annotate(
+        tracks[1:], plexworks.wanted({**files, "tracks": files["tracks"][1:]}), client, budget=None
+    )
     plexworks.shared().save()
     assert set(json.loads((home / "work-tags.json").read_text())) == {"1", "2"}
 
@@ -341,9 +343,9 @@ def test_plex_busy_or_refusing_is_never_taken_for_files_gone(tmp_path):
 
     client.read_range = busy
     for _ in range(plexworks.TRIES + 1):
-        assert plexworks.annotate({"tracks": tracks}, files, client) == 3
+        assert plexworks.annotate({"tracks": tracks}, files, client, budget=None) == 3
     client.read_range = good
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert [t["movement_number"] for t in tracks] == [1, 2, 3]
 
 
@@ -351,7 +353,7 @@ def test_a_file_shorter_than_plex_says_goes_last(tmp_path):
     files, client, tracks = symphony(tmp_path, 7)
     for m in files["tracks"][:5]:  # retagged smaller, and Plex hasn't scanned them again yet
         m["Media"][0]["Part"][0]["size"] += 100_000
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert [t.get("movement_number") for t in tracks[5:]] == [6, 7]
 
 
@@ -368,6 +370,75 @@ def test_damaged_details_in_the_kept_file_are_left_out(tmp_path, home):
     }
     kept["2"] = {"stamp": stamp, "seen": 5, "fields": {}}
     (home / "work-tags.json").write_text(json.dumps(kept))
-    plexworks.annotate({"tracks": tracks}, files, client)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert tracks[0]["title"] == "Allegro" and tracks[0]["work"] == "W" and "movement_number" not in tracks[0]
     assert tracks[1]["movement_number"] == 2
+
+
+def test_a_shows_catalog_never_waits_for_reading(tmp_path):
+    files, client, tracks = symphony(tmp_path)
+    assert (
+        plexworks.annotate({"tracks": tracks}, files, client) == 4
+    )  # nothing read yet: all in the background
+    assert not any("work" in t for t in tracks)
+    plexworks.shared().reading.join(10)
+    assert plexworks.annotate({"tracks": tracks}, files, client) == 0
+    assert all(t["work"] == WORK for t in tracks)
+
+
+def test_a_music_drive_away_is_not_files_gone(tmp_path):
+    files, client, tracks = symphony(tmp_path, 3)
+    client.gone = set(client.files)  # Plex answers 404 for every file while the drive is away
+    for _ in range(plexworks.TRIES + 1):
+        plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    client.gone = set()
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    assert [t["movement_number"] for t in tracks] == [1, 2, 3]
+
+
+def test_another_servers_track_by_the_same_id_never_gets_these_tags(tmp_path):
+    files, client, tracks = symphony(tmp_path, 1)
+    plexworks.annotate({"tracks": tracks}, files, client, budget=None)
+    other = [{"id": "1", "title": "Song", "artist": "X", "duration_ms": 1}]
+    moved = {**files, "tracks": [files["tracks"][0] | {"Media": [{"Part": [{
+        "key": "/library/parts/77/1/file.flac", "size": 5, "file": ""}]}]}]}  # fmt: skip
+    plexworks.annotate({"tracks": other}, moved, Files({}, fail=plex.PlexUnreachable), budget=None)
+    assert "work" not in other[0]
+
+
+def test_flac_art_is_never_fetched(tmp_path):
+    from mutagen.flac import Picture
+
+    p = flac(tmp_path / "1.flac", 2)
+    f = FLAC(p)
+    pic = Picture()
+    pic.data, pic.type, pic.mime = b"\0" * 3_000_000, 3, "image/jpeg"
+    f.add_picture(pic)
+    f.save()
+    part = {"key": "/library/parts/1/1/file.flac", "size": p.stat().st_size, "file": "/x/1.flac"}
+    client = Files({part["key"]: p})
+    assert plexworks.read_file(client, part)["movement_number"] == 2
+    assert sum(b - a + 1 for _, a, b in client.asked) < 1_000_000
+
+
+def test_mp3_tit1_is_a_work_only_beside_movements(tmp_path):
+    from mutagen.id3 import GRP1, TIT1
+
+    mp3 = tmp_path / "a.mp3"
+    shutil.copy(AUDIO / "blank.mp3", mp3)
+    t = ID3()
+    for frame in (
+        TIT2(encoding=3, text="T"),
+        TIT1(encoding=3, text="Live set"),
+        GRP1(encoding=3, text="Favs"),
+    ):
+        t.add(frame)
+    t.save(mp3)
+    part = {"key": "/library/parts/1/1/file", "size": mp3.stat().st_size, "file": "/x/a.mp3"}
+    assert plexworks.read_file(Files({part["key"]: mp3}), part) == {}
+
+
+def test_scores_are_classical_and_a_title_in_a_hurry_is_not_a_work():
+    assert plexworks.classical("Orchestral Score") and not plexworks.classical("Metalcore")
+    assert not plexworks.WORKISH.search("Serenade in a Hurry")
+    assert plexworks.WORKISH.search("Serenade in B-flat major") and plexworks.WORKISH.search("Suite No. 2")

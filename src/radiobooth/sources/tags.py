@@ -161,11 +161,10 @@ def _id3(tags: ID3, out: Tags) -> Bag:
             add(key, frame.text, latin1)
         elif fid == "UFID" and frame.owner == "http://musicbrainz.org":
             add("mb_recording", [frame.data.decode("ascii", "replace")])
-    # TIT1 is a work only in the iTunes layout, where grouping has its own frame (GRP1) and a work its
-    # movements (MVNM, MVIN), as iTunes and MusicBrainz Picard write them; elsewhere TIT1 is the grouping
-    # (any label the listener likes).
+    # TIT1 is a work only beside its movements (MVNM, MVIN), as iTunes writes them; elsewhere TIT1 is a
+    # grouping or content group (any label the listener likes).
     ids = {f.FrameID for f in tags.values()}
-    if ids & {"GRP1", "MVNM", "MVIN"} and "work" not in bag and (tit1 := tags.getall("TIT1")):
+    if ids & {"MVNM", "MVIN"} and "work" not in bag and (tit1 := tags.getall("TIT1")):
         add("work", tit1[0].text, getattr(tit1[0], "encoding", None) == Encoding.LATIN1)
     return bag
 
@@ -367,6 +366,34 @@ def to_fields(bag: Bag) -> dict:
     have["mb_recording"] = fields["musicbrainz_id"]
     fields["_seen"] = sorted(k for k, v in have.items() if v)
     return {k: v for k, v in fields.items() if v is not None}
+
+
+def flac_fields(f) -> dict | None:
+    """A FLAC file's tag fields (no length), from its Vorbis comment block alone, skipping the rest (cover
+    art can be megabytes, and through Plex every byte is fetched); None when it isn't plain FLAC."""
+    if f.read(4) != b"fLaC":
+        return None
+    while header := f.read(4):
+        if len(header) < 4:
+            return None
+        kind, size = header[0] & 0x7F, int.from_bytes(header[1:], "big")
+        if kind == 4:  # VORBIS_COMMENT, little-endian lengths
+            block = f.read(size)
+            pairs, at = [], 4 + int.from_bytes(block[:4], "little")
+            count, at = int.from_bytes(block[at : at + 4], "little"), at + 4
+            for _ in range(count):
+                n = int.from_bytes(block[at : at + 4], "little")
+                key, _, value = block[at + 4 : at + 4 + n].decode("utf-8", "replace").partition("=")
+                pairs.append((key, value))
+                at += 4 + n
+            fields = to_fields(_vorbis(pairs))
+            fields.pop("_release", None)
+            fields.pop("_seen", None)
+            return fields
+        if header[0] & 0x80:  # the last block, and no comments
+            return {}
+        f.seek(size, 1)
+    return None
 
 
 def read(path) -> Tags:

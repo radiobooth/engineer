@@ -455,12 +455,12 @@ def test_work_tags_from_id3(tmp_path):
     assert (f["movement_number"], f["movement_count"]) == (2, 4)
 
 
-def test_tit1_is_a_work_only_beside_an_itunes_grouping(tmp_path):
+def test_tit1_is_a_work_only_beside_its_movements(tmp_path):
     p = put(tmp_path, "a.mp3", "blank.mp3")
     id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text="Road trip"))
     assert "work" not in tags.read(p).fields  # a grouping, not a work
-    id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text=WORK), GRP1(encoding=3, text="Road trip"))
-    assert tags.read(p).fields["work"] == WORK
+    id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text="Live set"), GRP1(encoding=3, text="Road trip"))
+    assert "work" not in tags.read(p).fields  # Mp3tag's content group beside its grouping
     id3(p, TIT2(encoding=3, text="T"), TIT1(encoding=3, text=WORK), MVIN(encoding=3, text="1/4"))
     assert tags.read(p).fields["work"] == WORK  # iTunes: a work and its movement, no grouping
 

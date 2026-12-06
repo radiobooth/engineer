@@ -8,8 +8,8 @@ computer), else through Plex, a few blocks of each file (where its tags are; nev
 
 Only the four catalog fields come out of here; files and their paths never leave this computer. What's read
 is kept in work-tags.json beside the settings, so each file is read once, and again only when Plex says it
-changed. A catalog waits for at most READ_S seconds of reading; the rest goes on in the background and is in
-the next show's catalog. Work tags are a bonus: nothing here ever stops a catalog.
+changed. Reading goes on in the background, so a show's catalog never waits for it: what's been read by then
+is in it, and the rest is in later shows' catalogs. Work tags are a bonus: nothing here ever stops a catalog.
 """
 
 from __future__ import annotations
@@ -29,13 +29,13 @@ from radiobooth.sources import tags as tagreader
 from radiobooth.sources.plex import PlexAuthError, PlexError
 
 FIELDS = ("work", "movement", "movement_number", "movement_count")
-READ_S = 15.0  # seconds of reading a catalog waits for; the rest is read in the background
+READ_S = 0.0  # seconds of reading a show's catalog waits for: none, it's all read in the background
 REQUEST_S = 20.0  # the longest one request through Plex may take
 TRIES = 3  # rounds in which Plex refuses one file (gone, say) before it's left alone until it changes
 SAVE_EVERY = 50  # files read between saves, so a stop loses little
 GIVE_UP = 5  # failures in a row (Plex not answering, or cut off) that end a round of reading
 BLOCK = 64 * 1024
-MAX_BYTES = 16 << 20  # read from one file at most: past this, it isn't tags being read
+MAX_BYTES = 32 << 20  # read from one file at most: past this, it isn't tags (FLAC art is skipped)
 FORGET = timedelta(days=90)  # a track not in any catalog this long is gone from the library
 
 # What makes an album worth reading: a classical genre, or a title that names a work or a movement. Plex's
@@ -47,14 +47,16 @@ CLASSICAL = re.compile(
     re.IGNORECASE,
 )
 NOT_CLASSICAL = re.compile(
-    r"pop|rock|metal|punk|indie|jazz|hip.?hop|rap\b|electr|soul|folk|core\b", re.IGNORECASE
+    r"pop|rock|metal|punk|indie|jazz|hip.?hop|rap\b|electr|soul|folk|hardcore|metalcore|deathcore",
+    re.IGNORECASE,
 )
 # A catalogue number, a kind of work with a number or key ("Symphony No. 5", "Suite in D"), or a movement
 # numbered in roman numerals or as "Mvt. 2": a "Suite" or "Movement" alone in a song's title isn't one.
 WORKISH = re.compile(
     r"\b(?:op|opus|bwv|kv?|hob|rv|hwv|woo|sz)\.?\s*\d"
     r"|(?:symphon|concert[oi]|konzert|sonat[ae]|\bsuite|quartet|quintet|\bmass\b|requiem|cantata|partita"
-    r"|serenade|variation).*?(?:\bno\.?\s*\d|\bnr\.?\s*\d|\bin\s+[a-g]\b)"
+    r"|serenade|variation).*?(?:\bno\.?\s*\d|\bnr\.?\s*\d"
+    r"|\bin\s+[a-g](?:[- ]?(?:flat|sharp|♭|♯))?\s+(?:major|minor|dur|moll)\b)"
     r"|^\s*[IVXL]+[.)]\s|:\s+[IVXL]+[.)]\s|\b(?:mvt|movement)\.?\s*\d",
     re.IGNORECASE,
 )
@@ -209,6 +211,8 @@ def read_file(client, part: dict, deadline: float | None = None) -> dict:
             return fields_of(tagreader.read(file))
     except OSError:
         pass  # not on this computer (or not readable here): through Plex instead
+    if deadline is not None and time.monotonic() >= deadline:
+        raise OutOfTime()
 
     def fetch(a: int, b: int) -> bytes:
         wait = REQUEST_S if deadline is None else max(1.0, min(REQUEST_S, deadline - time.monotonic()))
@@ -216,6 +220,9 @@ def read_file(client, part: dict, deadline: float | None = None) -> dict:
 
     f = RangeFile(fetch, part["size"], _name(file) or "track", deadline)
     try:
+        if (fields := tagreader.flac_fields(f)) is not None:  # FLAC: only its comments, never its art
+            return {k: fields[k] for k in FIELDS if k in fields}
+        f.seek(0)
         return fields_of(tagreader.read(f))
     except Exception:
         if f.error:
@@ -223,6 +230,11 @@ def read_file(client, part: dict, deadline: float | None = None) -> dict:
         raise
     finally:
         f.close()
+
+
+def _part(stamp: str) -> str:
+    """The Part id in a stamp ("/library/parts/<id>/<time>/file.flac|<size>"), the same across retagging."""
+    return stamp.split("/")[3] if stamp.startswith("/library/parts/") else stamp
 
 
 def path() -> Path:
@@ -317,25 +329,31 @@ class WorkTags:
             mine = bool(todo) and not (self.reading and self.reading.is_alive())
             if mine:
                 self.reading = threading.current_thread()  # no background reading starts meanwhile
+            # A file read before, to tell files gone from the music's drive being away (see _read).
+            probe = next(
+                (p for k, p in parts.items() if self.known.get(k, {}).get("stamp") == p["stamp"]), None
+            )
         if mine:
             left: list = []
             try:
                 if progress:
                     progress(len(todo))
-                left = self._read(client, todo, budget)
+                left = self._read(client, todo, budget, probe)
             finally:
                 with self.lock:
                     self.reading = None
                     if left:
                         self.reading = threading.Thread(
-                            target=self._read, args=(client, left, None), daemon=True
+                            target=self._read, args=(client, left, None, probe), daemon=True
                         )
                         self.reading.start()
         with self.lock:
             for t in tracks:
-                # What was read before, even from a file changed since (until it's read again): a
-                # retagged file's old work tags are likelier right than none.
-                if t["id"] in parts and (got := self.known.get(t["id"])):
+                # What was read before, even from the same Part's file changed since (until it's read
+                # again): a retagged file's old work tags are likelier right than none. Never another
+                # Part's: after a move to another Plex server, the same track id is another song.
+                got = self.known.get(t["id"])
+                if t["id"] in parts and got and _part(got["stamp"]) == _part(parts[t["id"]]["stamp"]):
                     t.update(got["fields"])
             return sum(self.known.get(k, {}).get("stamp") != p["stamp"] for k, p in parts.items())
 
@@ -356,11 +374,19 @@ class WorkTags:
             self.known[track] = {"stamp": part["stamp"], "seen": today, "fields": fields}
             self.failed.pop(track, None)
 
-    def _read(self, client, todo: list[tuple[str, dict]], budget: float | None) -> list[tuple[str, dict]]:
+    def _read(
+        self, client, todo: list[tuple[str, dict]], budget: float | None, probe: dict | None = None
+    ) -> list[tuple[str, dict]]:
         """Read `todo` in order until done, out of time or Plex keeps failing; what's left when time ran out
-        (nothing when Plex failed: the next catalog tries again)."""
+        (nothing when Plex failed: the next catalog tries again). Files Plex refused TRIES times are left
+        alone only when Plex serves another file in the same round (one of `todo`, or `probe`, a file read
+        before): otherwise the music's drive is more likely away than the files gone."""
         deadline = None if budget is None else time.monotonic() + budget
         failed, done, left = 0, 0, []
+        gone: list[
+            tuple[str, dict]
+        ] = []  # refused often enough to leave alone, once the music's surely there
+        read_one = False
         today = datetime.now(UTC).date().isoformat()
         for i, (track, part) in enumerate(todo):
             if deadline is not None and time.monotonic() >= deadline:
@@ -378,8 +404,11 @@ class WorkTags:
                     with self.lock:
                         self.failed[track] = tries = self.failed.get(track, 0) + 1
                     if tries >= TRIES:
-                        self._keep(track, part, {}, today)  # left alone until it changes
-                        done += 1
+                        gone.append((track, part))
+                    # Many in a row: more likely the music's drive is away than all those files gone.
+                    failed += 1
+                    if failed >= GIVE_UP * 4:
+                        break
                     continue
                 if deadline is not None and time.monotonic() >= deadline:
                     left = todo[i:]  # most likely cut short by the time left: read in the background
@@ -390,11 +419,21 @@ class WorkTags:
                 continue
             except Exception:  # a damaged or odd file: no work tags, and not read again until it changes
                 got = {}
-            failed = 0
+            failed, read_one = 0, True
             self._keep(track, part, got, today)
             done += 1
             if done % SAVE_EVERY == 0:
                 self.save()
+        if gone and not read_one and probe is not None:
+            try:
+                read_file(client, probe)
+                read_one = True
+            except Exception:
+                pass
+        if read_one:  # Plex served other files this round: the refused ones are left alone until they change
+            for track, part in gone:
+                self._keep(track, part, {}, today)
+                done += 1
         if done:
             self.save()
         return left

@@ -737,6 +737,9 @@ class App:
         """What a button on the page asks for. SetupError: something to tell the person."""
         if action == "plex":
             return {"url": self.setup.start_plex()}
+        if action == "library":
+            self.setup.change_library()
+            return {}
         if action == "cancel":
             self.setup.cancel()
         elif action == "choose":

@@ -8,6 +8,7 @@ only setup can fix.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import sys
@@ -157,15 +158,27 @@ def station(
             log("Plex refused the sign-in Radio Booth started with; using the one saved by setup.")
             return step()
 
-    def catalog(during_scan: bool = False) -> dict:
+    def catalog(during_scan: bool = False, library_asked: str | None = None) -> dict:
         mark(True)
         try:
             state: dict = {}
-            read = signed_in(
-                lambda: plex_source.build_catalog(
-                    plex, music, exclude=library, during_scan=during_scan, state=state
+
+            def read_from(name: str | None):
+                return signed_in(
+                    lambda: plex_source.build_catalog(
+                        plex, name, exclude=library, during_scan=during_scan, state=state
+                    )
                 )
-            )
+
+            if library_asked and library_asked != library and library_asked != music:
+                try:
+                    read = read_from(library_asked)
+                except plex_source.NoSuchLibrary:
+                    # Renamed or removed since the phone page offered it: the usual library will do.
+                    log(f"No Plex music library named {library_asked!r} any more; using {music!r}.")
+                    read = read_from(music)
+            else:
+                read = read_from(music)
             # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
             plexworks.annotate(read[0], state.get("files", {}), plex)
             # A library Plex is still reading isn't a whole read: its arrivals wait for the next one.
@@ -233,6 +246,11 @@ def station(
             return playlist_target.phone_copy(made, into)
         return signed_in(lambda: plex_target.one_file(plex, dest.expanduser(), into, show_id, title)).path
 
+    def libraries() -> dict | None:
+        """The music libraries shows can be made from, and the usual one, for check-ins (see `Libraries`)."""
+        names = signed_in(lambda: plex_source.library_names(plex, exclude=library))
+        return {"libraries": names, "library": music} if names else None
+
     return Station(
         scratch=lambda: copies_folder(settings),
         catalog=catalog,
@@ -241,7 +259,38 @@ def station(
         one_file=one_file,
         busy=mark,
         mixing=playlist_target.MIXING,
+        libraries=Libraries(libraries),
     )
+
+
+class Libraries:
+    """What a check-in says about the music libraries this computer can make shows from (protocol/api.md).
+    Read from the music server now and then, on a thread of its own so a slow or switched-off server never
+    holds a check-in up, and the last one read kept while the server can't be reached, so the phone page's
+    choice doesn't come and go. A check-in before the first read says nothing about them."""
+
+    EVERY_S = 600
+
+    def __init__(self, read: Callable[[], dict | None], clock: Callable[[], float] = time.monotonic):
+        self.read, self.clock = read, clock
+        self.said: dict | None = None
+        self.at: float | None = None
+        self._reading: threading.Thread | None = None
+
+    def __call__(self) -> dict | None:
+        now = self.clock()
+        if (self.at is None or now - self.at >= self.EVERY_S) and not (
+            self._reading and self._reading.is_alive()
+        ):
+            self.at = now
+            self._reading = threading.Thread(target=self._read, name="booth-libraries", daemon=True)
+            self._reading.start()
+        return self.said
+
+    def _read(self) -> None:
+        # Plex off, say: check-ins go on with what was read before
+        with contextlib.suppress(Exception):
+            self.said = self.read()
 
 
 def archived(show_id: str) -> bool:
@@ -585,8 +634,8 @@ class _WatchedLink(Link):
         super().__init__(server, token)
         self._on_checkin = on_checkin
 
-    def checkin(self, waiting: dict[str, str] | None = None) -> dict:
-        reply = super().checkin(waiting)
+    def checkin(self, waiting: dict[str, str] | None = None, libraries: dict | None = None) -> dict:
+        reply = super().checkin(waiting, **({"libraries": libraries} if libraries else {}))
         self._on_checkin()
         return reply
 

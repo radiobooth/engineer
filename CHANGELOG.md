@@ -4,6 +4,14 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.18
+
+- **Pick a music library for each show.** If your music is split across several Plex libraries (jazz in one,
+  classical in another), your phone's new-show form now asks which one a show should come from, and your AI
+  assistant can pick one too, so there's no more switching Radio Booth over between shows. Radio Booth's page
+  also always shows which library it uses unless told otherwise, under Settings, and changing it no longer
+  means signing in to Plex again. Only the libraries' names leave this computer, never what's in them.
+
 ## 0.5.17
 
 - **Symphonies and other classical works stay whole, more reliably.** If your classical files have work and

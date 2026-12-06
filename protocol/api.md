@@ -73,6 +73,11 @@ missing from `waiting` isn't held back (or the Engineer is older than 0.5.7, whi
 }
 ```
 
+A `send_catalog` entry may also carry `library`: the name of the music library the show asked for, one of
+the `libraries` this computer listed. Booth Engineer reads that library for this show only (the one picked in
+setup stays the usual one); if it's gone (renamed or removed since), it reads the usual one instead and says
+so in its log. The catalog's `source.library` says which one was read.
+
 A `send_catalog` entry may also carry `waited_s`: how long, in seconds, the show has waited for its catalog
 on Booth DJ's clock: since its turn came, leaving out any time the computer was asleep, off or offline (Booth
 DJ gives up on it after an hour of that). Booth Engineer counts its own waits below from it, so they carry on
@@ -81,6 +86,14 @@ when Booth restarts or the computer sleeps.
 The reply also carries `"name"`: this computer's name as the listener's phone page lists it. Booth
 Engineer keeps it for its own page (for its own account only; a person sharing it is under "NAME (shared)").
 Booth DJ before December 2026 doesn't send it.
+
+A computer whose music is in a music server with several music libraries (Plex) also says which ones a show
+can be made from, by name, and which one it uses unless a show asks for another (the one picked in setup):
+`"libraries": ["Music- Jazz", "Music- Classical"], "library": "Music- Classical"`. That's the libraries'
+names only, never what's in them, and never the library that holds the DJ's breaks. Booth Engineer reads them
+from the server every 10 minutes or so, and leaves them out until it first has. Booth DJ keeps the latest for
+each computer so your phone's Booth page and your AI assistant can offer a choice; a computer with music in a
+folder says nothing about libraries. Versions before 0.5.18 never send them.
 
 `next_checkin_s` is 60 when nothing is going on and 10 while a show is in progress. The Engineer keeps it between 5 and 3600 s, and treats a reply whose `shows` isn't a list of objects with a `show_id` as a failed check-in.
 

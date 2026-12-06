@@ -204,6 +204,7 @@ HTML = f"""<!doctype html>
         <h2>Your music</h2>
         <p id="plex-text">Is your music in Plex, or in a folder of music files?</p>
         <div class="actions" id="plex-actions"><button id="plex-go">It's in Plex</button>
+          <button class="quiet hidden" id="plex-signin">Sign in to Plex again</button>
           <button id="files-go">It's in a folder</button></div>
         <form class="hidden" id="files-form">
           <label for="music-path">Your music folder</label>
@@ -273,6 +274,11 @@ HTML = f"""<!doctype html>
 
   <section id="settings">
     <p class="label">Settings</p>
+    <div class="row hidden" id="row-music">
+      <div><b>Your music</b>
+        <p class="muted" id="music-text"></p></div>
+      <button class="quiet" id="music-change">Change</button>
+    </div>
     <div class="row" id="row-autostart">
       <div><b>Start when I sign in</b>
         <p class="muted">So shows arrive without opening anything. Recommended.</p></div>
@@ -501,6 +507,8 @@ function render(s) {
   $("files-go").textContent = s.music.ready && files ? "Change folders" : s.music.ready ? "Use a folder instead" : "It's in a folder";
   show($("plex-actions"), (st.step === "idle" || st.step === "done") && !filesOpen);
   show($("plex-go"), !plexDone || changing);
+  // With Plex set up, Change Plex library picks another with the saved sign-in; this one signs in afresh
+  show($("plex-signin"), plexDone && !files && changing);
   show($("files-go"), !plexDone || changing);
   show($("files-form"), filesOpen);
   show($("plex-wait"), st.step === "plex_wait");
@@ -512,7 +520,8 @@ function render(s) {
     choices.dataset.for = st.step + st.choices.join("|");
     choices.replaceChildren(...st.choices.map((c, i) => {
       const li = document.createElement("li");
-      li.append(button(c, () => post("choose", {index: i}).then(refresh).catch((x) => error("plex-error", x.message))));
+      const label = st.step === "library" && st.current && c === st.current ? c + " (in use now)" : c;
+      li.append(button(label, () => post("choose", {index: i}).then(refresh).catch((x) => error("plex-error", x.message))));
       return li;
     }));
   }
@@ -635,6 +644,10 @@ function render(s) {
     ? "Until you open Radio Booth again, or next time you sign in."
     : "Until you open Radio Booth again.";
   $("change").textContent = changing ? "Done" : "Change";
+  // Which music shows come from, always in sight (not only while setup is open)
+  show($("row-music"), s.music.ready);
+  $("music-text").textContent = files ? "The music in " + s.music.folder + "."
+    : "Your Plex library " + JSON.stringify(s.plex.music) + ". On your phone you can pick another for a show.";
 
   $("log").textContent = e.log.join("\n") || "Nothing yet.";
   // Only the text changes: the link stays put, so it keeps focus and clicks across refreshes.
@@ -975,7 +988,26 @@ function wire() {
     $("person-go").disabled = false;
     refresh();
   };
-  $("plex-go").onclick = async () => {
+  const pickLibrary = async () => {
+    error("plex-error", "");
+    changing = true;
+    try { await post("library"); } catch (x) { error("plex-error", x.message); }
+    refresh();
+  };
+  $("music-change").onclick = () => {
+    if (last && last.music.kind !== "folder") return pickLibrary();
+    changing = true;
+    $("files-go").click();
+  };
+  $("plex-signin").onclick = () => signInPlex();
+  $("plex-go").onclick = () => {
+    const s = last;
+    // The button says Change Plex library then (render): Plex is set up and still takes the sign-in
+    if (s && s.music.ready && s.music.kind !== "folder" && s.engine.state !== "needs_plex" && changing)
+      return pickLibrary();
+    return signInPlex();
+  };
+  const signInPlex = async () => {
     error("plex-error", "");
     const w = window.open("about:blank", "_blank");  // opened now, while it's a click, so it isn't blocked
     try {

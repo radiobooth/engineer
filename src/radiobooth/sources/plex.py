@@ -31,6 +31,11 @@ class PlexError(RuntimeError):
         self.status = status  # the HTTP status Plex answered with, when it answered with an error
 
 
+class NoSuchLibrary(PlexError):
+    """The music library asked for by name isn't on this Plex server (renamed, removed, or another
+    server's)."""
+
+
 class PlexUnreachable(PlexError):
     """The server didn't answer at all (not a refusal of one request)."""
 
@@ -170,6 +175,16 @@ class PlexClient:
 def music_sections(client: Getter) -> list[dict]:
     sections = client.get("/library/sections")["MediaContainer"].get("Directory", [])
     return [s for s in sections if s.get("type") == "artist"]
+
+
+def library_names(client: Getter, exclude: str | None = None) -> list[str]:
+    """The names of the server's music libraries a show can be made from, as Plex lists them: every one but
+    `exclude` (the breaks library)."""
+    return [
+        s["title"]
+        for s in music_sections(client)
+        if isinstance(s.get("title"), str) and s["title"] and s["title"] != exclude
+    ]
 
 
 def scanning(section: dict) -> bool:
@@ -334,7 +349,7 @@ def build_catalog(
     if library:
         sections = [s for s in sections if s.get("title") == library]
         if not sections:
-            raise PlexError(f"No music library named {library!r} on this Plex server.")
+            raise NoSuchLibrary(f"No music library named {library!r} on this Plex server.")
     elif len(sections) > 1:
         names = ", ".join(repr(s.get("title")) for s in sections)
         raise PlexError(

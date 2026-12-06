@@ -335,8 +335,6 @@ class Server:
         if method == "search3":
             songs = self._in(list(self.songs.values()), params)
             query = params.get("query", "")
-            if query and not self.search_lists_all:
-                pass
             if query:
                 albums = [
                     a
@@ -816,3 +814,73 @@ def test_run_with_a_library_named_reads_that_library(tmp_path, monkeypatch):
     engine.station(settings, lambda m: None, music="Classical").catalog()
     engine.station(settings, lambda m: None).catalog()
     assert asked == ["Classical", "Music"]
+
+
+def test_a_password_user_on_a_form_taking_server_still_posts_the_form(server):
+    Fake.tokens = False
+    client = SubsonicClient(server, "admin", "pw")
+    client.post("createPlaylist", {"name": "Show", "songId": ["a", "b"]})
+    command, _, params = Fake.seen[-1]
+    assert command == "POST" and params["songId"] == ["a", "b"] and not client.tokens
+
+
+def test_an_unreachable_server_is_said_once(monkeypatch):
+    client = SubsonicClient("http://127.0.0.1:9", "admin", "pw", timeout=2)
+    asked = []
+    real = client.get
+    monkeypatch.setattr(
+        client, "get", lambda method, params=None: asked.append(method) or real(method, params)
+    )
+    with pytest.raises(SubsonicUnreachable):
+        client.about()
+    assert asked == ["getOpenSubsonicExtensions"]  # no second wait on ping
+
+
+def test_a_server_that_ignores_the_offset_is_read_once(monkeypatch):
+    class Stuck(Server):
+        def get(self, method, params=None):
+            if method == "search3":
+                return {"searchResult3": {"song": [self.songs[i] for i in self.songs]}}
+            return super().get(method, params)
+
+    server = Stuck(folders=[{"id": 1, "name": "Music"}])
+    for n in range(3):
+        server.add(f"s{n}", f"Song {n}")
+    monkeypatch.setattr(subsonic, "PAGE_SIZE", 3)
+    assert len(list(subsonic._songs(server, None))) == 3
+
+
+def test_a_wrong_address_isnt_taken_for_a_deleted_playlist(tmp_path, delivered):
+    server, dest, done = delivered
+
+    def gone(method, params=None):
+        raise SubsonicError("no Subsonic API", 404)
+
+    server.get = gone
+    with pytest.raises(SubsonicError):
+        target.find_show(server, dest, "show_abcdef123456")
+
+
+def test_a_breaks_folder_that_cant_take_the_note_fails_before_any_playlist(tmp_path, monkeypatch):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    server = Server(watched={dest: 1})
+    server.add("s1", "One", suffix="mp3", track=1)
+    server.add("s2", "Two", suffix="mp3", track=2)
+
+    def refuse(*a, **k):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(target, "_note", refuse)
+    with pytest.raises(SubsonicError, match="Couldn't write"):
+        target.deliver(server, make_show(tmp_path), None, dest, sleep=lambda s: None)
+    assert server.playlists == {}
+
+
+def test_a_note_without_its_playlist_id_finds_the_playlist_by_its_breaks(tmp_path, delivered):
+    server, dest, done = delivered
+    folder = done.folder
+    note = json.loads((folder / target.NOTE).read_text())
+    (folder / target.NOTE).write_text(json.dumps(note | {"playlist_key": None}))
+    found = target.find_show(server, dest, "show_abcdef123456")
+    assert found.playlist_key == done.playlist_key and len(found.items) == 4

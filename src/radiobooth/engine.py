@@ -705,6 +705,7 @@ WIRING = (
     "subsonic_url",
     "subsonic_user",
     "subsonic_password",
+    "subsonic_kind",
 )
 WATCH_S = 5  # how often a waiting Booth looks at the config file for those changes
 # Settings this Booth's own check-ins saved (breaks_dir, corrected after a delivery): already in use.

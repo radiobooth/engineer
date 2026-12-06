@@ -225,7 +225,7 @@ class SubsonicClient:
                 reply = self.get("getOpenSubsonicExtensions")
                 found = reply.get("openSubsonicExtensions") or []
                 names = {e.get("name") for e in found if isinstance(e, dict)}
-            except SubsonicAuthError:
+            except (SubsonicAuthError, SubsonicUnreachable):
                 raise
             except SubsonicError:
                 reply, names = self.get("ping"), set()
@@ -280,7 +280,7 @@ class SubsonicClient:
             if e.code != NO_TOKENS or not self.tokens:
                 raise
             self.tokens = False
-            return self.get(method, params)
+            return self.post(method, params)
 
     def download(self, song_id: str, dest: Path) -> None:
         """Save one of the server's songs (by id) to `dest`, on this computer, as it is (never transcoded):
@@ -353,10 +353,19 @@ def scanning(client: SubsonicClient) -> bool:
     return bool(isinstance(status, dict) and status.get("scanning"))
 
 
+def _new_page(found: list, seen: set) -> bool:
+    """Whether a page brings anything not seen on the ones before: a server that ignores the offset sends
+    the same page again and again, and reading would never end."""
+    ids = {str(x.get("id")) for x in found if isinstance(x, dict)}
+    fresh = bool(ids - seen)
+    seen |= ids
+    return fresh
+
+
 def _songs(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
     """Every song in one music folder (or all, `folder` None), a page at a time, from search3 with an empty
     query: what OpenSubsonic servers (Navidrome, gonic) answer with all their songs."""
-    offset = 0
+    offset, seen = 0, set()
     while True:
         params = {
             "query": "",
@@ -367,6 +376,8 @@ def _songs(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
         }
         reply = client.get("search3", params | {"musicFolderId": folder})
         found = (reply.get("searchResult3") or {}).get("song") or []
+        if not _new_page(found, seen):
+            return
         yield from (s for s in found if isinstance(s, dict))
         offset += len(found)
         if len(found) < PAGE_SIZE:
@@ -374,11 +385,13 @@ def _songs(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
 
 
 def _albums(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
-    offset = 0
+    offset, seen = 0, set()
     while True:
         params = {"type": "alphabeticalByName", "size": PAGE_SIZE, "offset": offset}
         reply = client.get("getAlbumList2", params | {"musicFolderId": folder})
         found = (reply.get("albumList2") or {}).get("album") or []
+        if not _new_page(found, seen):
+            return
         yield from (a for a in found if isinstance(a, dict))
         offset += len(found)
         if len(found) < PAGE_SIZE:

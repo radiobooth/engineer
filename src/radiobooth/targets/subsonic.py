@@ -251,6 +251,13 @@ def deliver(
         )
 
     ids = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
+    breaks = {found[bid]: names[bid] for bid in names}
+    # The note first: it's how the show is found again (to copy, archive or remove it), so a breaks folder
+    # that can't take it fails the delivery before there's a playlist to leave behind.
+    try:
+        _note(dest_root / folder, package["show_id"], None, title, breaks)
+    except OSError as e:
+        raise SubsonicError(f"Couldn't write in {dest_root / folder}: {e.strerror or e}") from None
     reply = client.post("createPlaylist", {"name": title, "songId": ids})
     playlist = reply.get("playlist") if isinstance(reply.get("playlist"), dict) else None
     if playlist is None or not playlist.get("id"):  # older servers answer with nothing: look for it
@@ -263,8 +270,8 @@ def deliver(
         # public it stays in the account Radio Booth signs in as, for them to find there.
         with contextlib.suppress(SubsonicError):
             client.get("updatePlaylist", {"playlistId": key, "public": "true"})
-    breaks = {found[bid]: names[bid] for bid in names}
-    _note(dest_root / folder, package["show_id"], key, str(playlist.get("name") or title), breaks)
+    with contextlib.suppress(OSError):  # without its id the playlist is found by name and breaks
+        _note(dest_root / folder, package["show_id"], key, str(playlist.get("name") or title), breaks)
     return Delivery(
         playlist_key=key,
         title=str(playlist.get("name") or title),
@@ -280,13 +287,22 @@ def _newest_named(client: SubsonicClient, name: str) -> dict | None:
     return max(named, key=lambda p: str(p.get("created") or ""), default=None)
 
 
-def _note(folder: Path, show_id: str, playlist_id: str, title: str, breaks: dict[str, str]) -> None:
+def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, breaks: dict[str, str]) -> None:
     """Note beside the breaks which show and playlist they are, and the server's ids for them."""
-    try:
-        note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
-        (folder / NOTE).write_text(json.dumps(note), encoding="utf-8")
-    except OSError:
-        pass
+    note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
+    (folder / NOTE).write_text(json.dumps(note), encoding="utf-8")
+
+
+def _playing(client: SubsonicClient, title: str, breaks: dict) -> tuple[str | None, list[dict] | None]:
+    """The playlist named `title` that plays all of these breaks (ids no other show has), newest first:
+    for a show whose note never got its playlist's id."""
+    found = (client.get("getPlaylists").get("playlists") or {}).get("playlist") or []
+    named = [p for p in found if isinstance(p, dict) and p.get("name") == title and p.get("id")]
+    for p in sorted(named, key=lambda p: str(p.get("created") or ""), reverse=True):
+        items = _entries(client, str(p["id"]))
+        if items is not None and set(breaks) <= {str(s.get("id")) for s in items}:
+            return str(p["id"]), items
+    return None, None
 
 
 @dataclass
@@ -305,7 +321,7 @@ def _entries(client: SubsonicClient, playlist_id: str) -> list[dict] | None:
     try:
         reply = client.get("getPlaylist", {"id": playlist_id}).get("playlist") or {}
     except SubsonicError as e:
-        if e.code == NOT_FOUND or e.status == 404:
+        if e.code == NOT_FOUND:  # never HTTP 404: that's a wrong address, not a deleted playlist
             return None
         raise
     return [s for s in reply.get("entry") or [] if isinstance(s, dict)]
@@ -322,7 +338,12 @@ def find_show(
     note = _read_note(folder)
     breaks = note.get("breaks") if isinstance(note.get("breaks"), dict) else {}
     key = note.get("playlist_key")
-    items = _entries(client, str(key)) if key else None
+    if key:
+        items = _entries(client, str(key))
+    elif breaks and note.get("title"):
+        key, items = _playing(client, str(note["title"]), breaks)
+    else:
+        items = None
     played = {str(s.get("id")) for s in items or []}
     if items is None or not breaks or not set(breaks) <= played:
         # Deleted, or no longer the show (its breaks taken out): never looked for elsewhere, so a playlist of
@@ -411,7 +432,7 @@ def remove_found(client, dest_root: Path, library: str | None, show: SubsonicSho
         try:
             client.get("deletePlaylist", {"id": show.playlist_key})
         except SubsonicError as e:
-            if e.code != NOT_FOUND and e.status != 404:  # deleted on the server since: its breaks still go
+            if e.code != NOT_FOUND:  # deleted on the server since: its breaks still go
                 raise
     shutil.rmtree(show.folder)
     try:  # so the server drops the breaks

@@ -203,7 +203,7 @@ def station(
     if folder_mode(settings):
         return folder_station(settings, log, busy, on_delivered, who, prefix, on_scan, reading)
     if subsonic_mode(settings):
-        return subsonic_station(settings, log, on_plex_refused, busy, on_delivered, who, prefix)
+        return subsonic_station(settings, log, on_plex_refused, busy, on_delivered, who, prefix, music)
     share_with = person.get("plex_user") if person else None
     found, _ = delivery_settings(settings)
     plex = PlexClient(found["url"], found["token"])
@@ -347,16 +347,24 @@ def break_sizes(dest: Path) -> set[int]:
 
     sizes = set()
     try:
-        for show in dest.iterdir():
-            if show.name.startswith(".") or not (
-                plex_target.SHOW_FOLDER.match(show.name) or show.name == ARCHIVE
-            ):
-                continue
-            for f in show.iterdir():
-                if f.suffix.lower() in EXTENSIONS and not f.name.startswith("."):
-                    sizes.add(f.stat().st_size)
+        shows = list(dest.iterdir())
     except OSError:
-        pass  # a folder that can't be read: its breaks, if any, stay in (as songs by the DJ)
+        return sizes  # the folder can't be read: its breaks, if any, stay in (as songs by the DJ)
+    for show in shows:
+        if show.name.startswith(".") or not (
+            plex_target.SHOW_FOLDER.match(show.name) or show.name == ARCHIVE
+        ):
+            continue
+        try:
+            files = list(show.iterdir())
+        except OSError:
+            continue  # one folder that can't be read (or a file named like one) doesn't hide the others
+        for f in files:
+            if f.suffix.lower() in EXTENSIONS and not f.name.startswith("."):
+                try:
+                    sizes.add(f.stat().st_size)
+                except OSError:
+                    continue
     return sizes
 
 
@@ -368,6 +376,7 @@ def subsonic_station(
     on_delivered: Callable[[str], None] | None,
     who: str | None,
     prefix: str,
+    music: str | None = None,
 ) -> Station:
     """`station` for music in Navidrome or another Subsonic-API server, delivered as playlists there. Each
     other person sharing this Booth gets their playlists in the one account Radio Booth signs in as, their
@@ -403,7 +412,7 @@ def subsonic_station(
             state: dict = {}
             read = signed_in(
                 lambda: subsonic_source.build_catalog(
-                    client, found["music"], found["library"], lambda: break_sizes(dest), state=state
+                    client, music or found["music"], found["library"], lambda: break_sizes(dest), state=state
                 )
             )
             return history.annotate(

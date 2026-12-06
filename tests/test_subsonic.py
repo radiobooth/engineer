@@ -213,7 +213,7 @@ class Fake(BaseHTTPRequestHandler):
 
 @pytest.fixture
 def server():
-    Fake.seen, Fake.tokens, Fake.form_post = [], True, True
+    Fake.seen, Fake.tokens, Fake.form_post, Fake.users = [], True, True, {"admin": "pw"}
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}"
@@ -747,3 +747,72 @@ def test_the_page_says_where_shows_go_and_never_the_password(navidrome, tmp_path
     assert "pw" not in json.dumps(app.music(config.load()))
     with pytest.raises(SetupError, match="only for Plex"):
         app.plex_users()
+
+
+def test_one_unreadable_show_folder_doesnt_hide_the_other_breaks(tmp_path):
+    (tmp_path / "2026-11-01-stray-file").write_bytes(b"x")  # a file named like a show folder
+    for n, name in enumerate(("2026-11-02-a-abc123", "2026-11-03-b-def456"), 1):
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "01.mp3").write_bytes(b"x" * 10 * n)
+    assert engine.break_sizes(tmp_path) == {10, 20}
+
+
+def test_a_shared_show_whose_playlist_cant_be_made_public_is_still_delivered(tmp_path):
+    class Offline(Server):
+        def get(self, method, params=None):
+            if method == "updatePlaylist":
+                raise SubsonicUnreachable("dropped")
+            return super().get(method, params)
+
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    server = Offline(watched={dest: 1})
+    server.add("s1", "One", suffix="mp3", track=1)
+    server.add("s2", "Two", suffix="mp3", track=2)
+    done = target.deliver(server, make_show(tmp_path), None, dest, sleep=lambda s: None, public=True)
+    assert list(server.playlists) == [done.playlist_key]  # one playlist, found again by its note
+    assert target.find_show(server, dest, "show_abcdef123456") is not None
+
+
+def test_booth_setup_doesnt_keep_a_password_the_server_stopped_taking(server, tmp_path, capsys):
+    Fake.users = {"thomas": "new"}
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": server,
+        "subsonic_user": "thomas",
+        "subsonic_password": "old",
+        "breaks_dir": str(tmp_path),
+    }
+    assert setup_flow.current_subsonic(settings) is None
+    assert "no longer accepts" in capsys.readouterr().out
+    assert setup_flow.current_subsonic(settings | {"subsonic_password": "new"})
+
+
+def test_run_with_a_library_named_reads_that_library(tmp_path, monkeypatch):
+    for env in (
+        "SUBSONIC_URL",
+        "SUBSONIC_USER",
+        "SUBSONIC_PASSWORD",
+        "BOOTH_BREAKS_DIR",
+        "BOOTH_MUSIC_LIBRARY",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    asked = []
+
+    def build(client, music, library, sizes, state):
+        asked.append(music)
+        return {"tracks": []}, {}
+
+    monkeypatch.setattr(engine.subsonic_source, "build_catalog", build)
+    monkeypatch.setattr(engine.history, "annotate", lambda catalog, *a, **k: catalog)
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": "http://nash:4533",
+        "subsonic_user": "thomas",
+        "subsonic_password": "pw",
+        "music_library": "Music",
+        "breaks_dir": str(tmp_path),
+    }
+    engine.station(settings, lambda m: None, music="Classical").catalog()
+    engine.station(settings, lambda m: None).catalog()
+    assert asked == ["Classical", "Music"]

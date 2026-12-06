@@ -9,6 +9,7 @@ from pathlib import Path
 from radiobooth import autostart, config, engine, onboard
 from radiobooth.link import Link, LinkError
 from radiobooth.onboard import SetupError
+from radiobooth.sources import subsonic as subsonic_source
 from radiobooth.sources.plex import PlexAuthError, PlexClient, PlexError, music_sections
 from radiobooth.sources.subsonic import SubsonicClient
 from radiobooth.targets.plex import watched_folder
@@ -234,7 +235,9 @@ def current_subsonic(settings: dict) -> str | None:
         return None
     name = engine.server_name(settings)
     try:
-        SubsonicClient(found["url"], found["user"], found["password"], timeout=10).about()
+        subsonic_source.music_folders(
+            SubsonicClient(found["url"], found["user"], found["password"], timeout=10)
+        )
     except PlexAuthError:
         say(f"{name} no longer accepts Radio Booth's saved user name and password, so let's sign in again.")
         return None

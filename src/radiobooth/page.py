@@ -471,7 +471,7 @@ function render(s) {
   show($("status"), ready);
   const [title, text] = STATUS[e.state] || ["Radio Booth", ""];
   $("status-title").textContent = title.replace("{folder}", files ? "your music or shows folder" : "the breaks folder")
-    .replace("{server}", serverName());
+    .replace("{server}", serverName()).replace(/^your/, "Your");
   $("status-text").textContent = text.replace("{where}", arrives()).replace("{server}", serverName());
   const meta = [];
   if (e.last_checkin) meta.push("Checked in " + ago(e.last_checkin));

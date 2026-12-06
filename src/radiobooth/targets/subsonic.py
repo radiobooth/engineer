@@ -15,6 +15,7 @@ nothing goes anywhere else.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import shutil
 import time
@@ -258,12 +259,10 @@ def deliver(
         raise SubsonicError(f"{client.name} made no playlist for {title!r}.")
     key = str(playlist["id"])
     if public:
-        try:
+        # The playlist is made: failing now would make a second one on the retry. If it can't be made
+        # public it stays in the account Radio Booth signs in as, for them to find there.
+        with contextlib.suppress(SubsonicError):
             client.get("updatePlaylist", {"playlistId": key, "public": "true"})
-        except (SubsonicAuthError, SubsonicUnreachable):
-            raise
-        except SubsonicError:
-            pass  # in the account Radio Booth signs in as, for them to find there
     breaks = {found[bid]: names[bid] for bid in names}
     _note(dest_root / folder, package["show_id"], key, str(playlist.get("name") or title), breaks)
     return Delivery(

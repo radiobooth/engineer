@@ -647,7 +647,7 @@ function render(s) {
   // Which music shows come from, always in sight (not only while setup is open)
   show($("row-music"), s.music.ready);
   $("music-text").textContent = files ? "The music in " + s.music.folder + "."
-    : "Your Plex library " + JSON.stringify(s.plex.music) + ". On your phone you can pick another for a show.";
+    : "Your Plex library " + JSON.stringify(s.plex.music) + ". If you have several, your phone can pick one for each show.";
 
   $("log").textContent = e.log.join("\n") || "Nothing yet.";
   // Only the text changes: the link stays put, so it keeps focus and clicks across refreshes.

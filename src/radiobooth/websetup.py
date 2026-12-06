@@ -8,6 +8,7 @@ the phone. What's done is saved straight away, like `booth setup`.
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -159,10 +160,16 @@ class WebSetup:
         with self._lock:
             self.reset()
             settings = config.load()
-            url, token = settings.get("plex_url"), settings.get("plex_token")
+            found, _ = engine.delivery_settings(settings)  # the environment wins, as it does for shows
+            url, token = found["url"], found["token"]
             if engine.folder_mode(settings) or not url or not token:
                 raise SetupError("Radio Booth isn't set up with Plex yet: choose It's in Plex.")
-            breaks = settings.get("breaks_library") or self._ob.BREAKS_LIBRARY
+            if os.environ.get("BOOTH_MUSIC_LIBRARY"):
+                raise SetupError(
+                    "BOOTH_MUSIC_LIBRARY is set where Radio Booth runs, and wins over this page: change the"
+                    " library there."
+                )
+            breaks = found["library"] or self._ob.BREAKS_LIBRARY
             self.step = "working"
             self._background(lambda: self._list_libraries(url, token, breaks, settings.get("music_library")))
 

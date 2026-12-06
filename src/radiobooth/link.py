@@ -295,7 +295,7 @@ class Station:
     # here too.
     named: Callable[[str, float], None] | None = None
     # The music libraries shows can be made from, said at each check-in so the phone page can offer a choice:
-    # {"libraries": [names], "library": the usual one, or None}, or None when there's no choice to offer.
+    # {"libraries": [names], "library": the usual one, or None}, or None while not known yet (nothing said).
     # Never raises. `catalog` then takes `library_asked`, the one a show asked for.
     libraries: Callable[[], dict | None] | None = None
 

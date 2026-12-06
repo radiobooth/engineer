@@ -175,7 +175,8 @@ def station(
                     read = read_from(library_asked)
                 except plex_source.NoSuchLibrary:
                     # Renamed or removed since the phone page offered it: the usual library will do.
-                    log(f"No Plex music library named {library_asked!r} any more; using {music!r}.")
+                    usual = repr(music) if music else "the usual one"
+                    log(f"No Plex music library named {library_asked!r} any more; using {usual}.")
                     read = read_from(music)
             else:
                 read = read_from(music)
@@ -248,8 +249,9 @@ def station(
 
     def libraries() -> dict | None:
         """The music libraries shows can be made from, and the usual one, for check-ins (see `Libraries`)."""
+        # Said even when there's no choice (one library, or none), so Booth DJ forgets an earlier choice.
         names = signed_in(lambda: plex_source.library_names(plex, exclude=library))
-        return {"libraries": names, "library": music} if names else None
+        return {"libraries": names, "library": music}
 
     return Station(
         scratch=lambda: copies_folder(settings),

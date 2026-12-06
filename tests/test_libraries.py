@@ -207,3 +207,29 @@ def test_changing_the_library_needs_plex_set_up(plex_home):  # noqa: F811
     setup = websetup.WebSetup(lambda: "https://booth.example", "pc", on_saved=lambda: None)
     with pytest.raises(onboard.SetupError, match="isn't set up with Plex"):
         setup.change_library()
+
+
+def test_changing_the_library_follows_the_environment(plex_home, monkeypatch):  # noqa: F811
+    tmp_path, plex, signed = plex_home
+    plex.sections[:] = [{"title": "A", "type": "artist"}, {"title": "B", "type": "artist"}]
+    config.save({"breaks_library": "Radio Booth", "breaks_dir": str(tmp_path)})
+    monkeypatch.setenv("PLEX_URL", "http://plex:32400")
+    monkeypatch.setenv("PLEX_TOKEN", "from-env")
+    setup = websetup.WebSetup(lambda: "https://booth.example", "pc", on_saved=lambda: None)
+    setup.change_library()  # a Docker setup: the sign-in is in the environment
+    wait_for(lambda: setup.step == "library")
+    assert setup.choices == ["A", "B"]
+    monkeypatch.setenv("BOOTH_MUSIC_LIBRARY", "A")
+    with pytest.raises(onboard.SetupError, match="BOOTH_MUSIC_LIBRARY is set"):
+        setup.change_library()
+
+
+def test_a_plex_station_with_one_library_still_says_so(plex_setup, monkeypatch):
+    monkeypatch.setattr(plex_source, "library_names", lambda client, exclude=None: ["Music"])
+    st = engine.station(plex_setup, lambda m: None)
+    st.libraries()
+    wait_for(lambda: st.libraries.said is not None)
+    assert st.libraries() == {
+        "libraries": ["Music"],
+        "library": "Music- Classical",
+    }  # Booth DJ forgets a choice

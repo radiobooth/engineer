@@ -495,7 +495,7 @@ function render(s) {
   $("step-plex").classList.toggle("done", plexDone);
   $("plex-text").textContent = filesOpen ? "Where's your music?"
     : plexDone && files ? "Using the music in " + s.music.folder + ". Shows go to " + s.music.shows_folder + "."
-    : plexDone ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "."
+    : plexDone ? (s.plex.music ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "." : "Using your Plex music library.")
     : st.step === "working" ? "Looking at your Plex server..."
     : st.step === "server" ? "Which Plex server has your music?"
     : st.step === "library" ? "Which Plex library is your music in?"
@@ -647,7 +647,8 @@ function render(s) {
   // Which music shows come from, always in sight (not only while setup is open)
   show($("row-music"), s.music.ready);
   $("music-text").textContent = files ? "The music in " + s.music.folder + "."
-    : "Your Plex library " + JSON.stringify(s.plex.music) + ". If you have several, your phone can pick one for each show.";
+    : (s.plex.music ? "Your Plex library " + JSON.stringify(s.plex.music) + "." : "Your Plex music library.") +
+      " If you have several, your phone can pick one for each show.";
 
   $("log").textContent = e.log.join("\n") || "Nothing yet.";
   // Only the text changes: the link stays put, so it keeps focus and clicks across refreshes.

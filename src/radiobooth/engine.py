@@ -416,7 +416,12 @@ def subsonic_station(
             state: dict = {}
             read = signed_in(
                 lambda: subsonic_source.build_catalog(
-                    client, music or found["music"], found["library"], lambda: break_sizes(dest), state=state
+                    client,
+                    music or found["music"],
+                    found["library"],
+                    lambda: break_sizes(dest),
+                    state=state,
+                    during_scan=during_scan,
                 )
             )
             return history.annotate(

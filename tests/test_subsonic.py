@@ -277,7 +277,9 @@ class Server:
         self.watched = watched or {}  # folder on disk -> music folder id, read at each scan
         self.admin, self.kind = admin, kind
         self.scanning, self.calls = False, []
+        self.last_scan = "2026-12-01T05:00:00Z"  # None: never finished one (a new library)
         self.search_lists_all = True
+        self.page_cap = None  # most songs a search sends, whatever's asked
         self.name = subsonic.server_name(kind)
         self.base_url = "http://nash:4533"
         self.fetched: list[str] = []
@@ -326,7 +328,7 @@ class Server:
         if method == "getMusicFolders":
             return {"musicFolders": {"musicFolder": self.folders}}
         if method == "getScanStatus":
-            return {"scanStatus": {"scanning": self.scanning}}
+            return {"scanStatus": {"scanning": self.scanning, "lastScan": self.last_scan}}
         if method == "startScan":
             if not self.admin:
                 raise SubsonicError("not allowed", code=50)
@@ -345,6 +347,7 @@ class Server:
             if not self.search_lists_all:
                 return {"searchResult3": {}}
             start, n = params.get("songOffset", 0), params.get("songCount", 20)
+            n = min(n, self.page_cap or n)
             return {"searchResult3": {"song": songs[start : start + n]}}
         if method == "getAlbumList2":
             albums = self._in(list(self.albums.values()), params)
@@ -801,7 +804,7 @@ def test_run_with_a_library_named_reads_that_library(tmp_path, monkeypatch):
         monkeypatch.delenv(env, raising=False)
     asked = []
 
-    def build(client, music, library, sizes, state):
+    def build(client, music, library, sizes, state, during_scan):
         asked.append(music)
         return {"tracks": []}, {}
 
@@ -948,3 +951,53 @@ def test_booth_deliver_sends_a_show_to_navidrome(tmp_path, monkeypatch, capsys):
     args = cli.argparse.Namespace(show=str(make_show(tmp_path)), library=None, dest=None)
     assert cli.deliver(args) == 0
     assert len(server.playlists) == 1 and "is in Navidrome" in capsys.readouterr().err
+
+
+def test_a_new_librarys_first_scan_holds_the_show_until_its_waited_long_enough():
+    server = Server()
+    server.add("s1", "One")
+    server.scanning, server.last_scan = True, None
+    with pytest.raises(SubsonicScanning, match="still reading your music library"):
+        subsonic.build_catalog(server)
+    assert len(subsonic.build_catalog(server, during_scan=True)[0]["tracks"]) == 1
+    server.last_scan = "2026-12-01T05:00:00Z"  # a later scan: what's there already is the library
+    assert len(subsonic.build_catalog(server)[0]["tracks"]) == 1
+
+
+def test_a_server_sending_fewer_songs_than_asked_is_read_to_the_end(monkeypatch):
+    server = Server()
+    for n in range(7):
+        server.add(f"s{n}", f"Song {n}")
+    server.page_cap = 2
+    assert len(subsonic.build_catalog(server)[0]["tracks"]) == 7
+
+
+def test_booth_deliver_stops_when_the_breaks_folder_isnt_there(tmp_path, monkeypatch, capsys):
+    from radiobooth import cli
+
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": "http://nash:4533",
+        "subsonic_user": "thomas",
+        "subsonic_password": "pw",
+        "breaks_dir": str(tmp_path / "share" / "Radio Booth"),
+    }
+    for env in ("SUBSONIC_URL", "SUBSONIC_USER", "SUBSONIC_PASSWORD", "BOOTH_BREAKS_DIR", "BOOTH_SOURCE"):
+        monkeypatch.delenv(env, raising=False)
+    monkeypatch.setattr(config, "load", lambda: settings)
+    args = cli.argparse.Namespace(show=str(tmp_path / "show"), library=None, dest=None)
+    assert cli.deliver(args) == 1
+    assert "is the share mounted" in capsys.readouterr().err and not (tmp_path / "share").exists()
+
+
+def test_sharing_with_a_plex_user_is_refused_on_navidrome(monkeypatch, capsys):
+    from radiobooth import commands
+
+    settings = {"music_source": "subsonic", "subsonic_kind": "navidrome"}
+    monkeypatch.delenv("BOOTH_SOURCE", raising=False)
+    monkeypatch.setattr(config, "load", lambda: settings)
+    monkeypatch.setattr(commands, "make_app", lambda: object())
+    monkeypatch.setattr(commands, "person_for", lambda name: ("p1", "Sam"))
+    args = commands.argparse.Namespace(action="plex", name="Sam", user="Jen", nobody=False)
+    assert commands.people(args) == 1
+    assert "public, for everyone with an account there" in capsys.readouterr().out

@@ -483,6 +483,18 @@ def people(args: argparse.Namespace) -> int:
                 " they are."
             )
             return 0
+        settings = config.load()
+        if engine.folder_mode(settings) or engine.subsonic_mode(settings):
+            say(
+                "Sharing playlists with someone's own user is only for Plex."
+                + (
+                    f" In {engine.server_name(settings)}, {name}'s playlists are public, for everyone with an"
+                    " account there."
+                    if engine.subsonic_mode(settings)
+                    else ""
+                )
+            )
+            return 1
         return plex_user(app, who, name, args.user, args.nobody)
     except SetupError as e:
         return fail("people", str(e))

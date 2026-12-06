@@ -20,8 +20,8 @@ NEEDS_SETUP, NEEDS_PAIRING, ALREADY_RUNNING = 3, 4, 5
 
 COMMANDS = {
     "setup": (
-        "Set up Radio Booth step by step: choose your music (in Plex or in a folder), connect to your Radio"
-        " Booth account."
+        "Set up Radio Booth step by step: choose your music (in Plex, Navidrome or a folder), connect to"
+        " your Radio Booth account."
     ),
     "index": "Read your music library and write a catalog file (nothing leaves this machine).",
     "scan": (
@@ -129,7 +129,9 @@ def build_parser() -> argparse.ArgumentParser:
                 help="your music is in Navidrome or another Subsonic server (gonic, Airsonic...)",
             )
             where.add_argument(
-                "--folder", metavar="MUSIC", help="your music is in this folder of music files (not in Plex)"
+                "--folder",
+                metavar="MUSIC",
+                help="your music is in this folder of music files (not in a music server)",
             )
             p.add_argument("--shows", metavar="FOLDER", help="with --folder: the folder your shows go into")
         if name == "status":
@@ -405,6 +407,9 @@ def deliver(args: argparse.Namespace) -> int:
             return 1
         server = engine.music_server(saved)
         dest = Path(args.dest or found["dest"]).expanduser()
+        if not dest.is_dir():
+            print(f"booth deliver: {dest} isn't a folder here (is the share mounted?).", file=sys.stderr)
+            return 1
         try:
             result = server.target.deliver(
                 server.client, Path(args.show), args.library or server.library, dest

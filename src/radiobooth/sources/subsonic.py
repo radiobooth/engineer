@@ -347,15 +347,27 @@ def music_folders(client: SubsonicClient) -> list[dict]:
     ]
 
 
-def scanning(client: SubsonicClient) -> bool:
-    """Whether the server is scanning for new music now. A server that won't say counts as not scanning."""
+def scan_status(client: SubsonicClient) -> dict:
+    """The server's getScanStatus ({"scanning": bool, "lastScan": ...}); {} from a server that won't say."""
     try:
         status = client.get("getScanStatus").get("scanStatus") or {}
     except SubsonicAuthError:
         raise
     except SubsonicError:
-        return False
-    return bool(isinstance(status, dict) and status.get("scanning"))
+        return {}
+    return status if isinstance(status, dict) else {}
+
+
+def scanning(client: SubsonicClient) -> bool:
+    """Whether the server is scanning for new music now. A server that won't say counts as not scanning."""
+    return bool(scan_status(client).get("scanning"))
+
+
+def first_scan(status: dict) -> bool:
+    """Whether a scan under way may be the library's first: no finished scan to its name (Navidrome says
+    when its last one finished; servers that never say count too), so its songs are still coming in."""
+    last = str(status.get("lastScan") or "")
+    return bool(status.get("scanning")) and (not last or last.startswith("0001-"))
 
 
 def _new_page(found: list, seen: set) -> bool:
@@ -384,9 +396,7 @@ def _songs(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
         if not _new_page(found, seen):
             return
         yield from (s for s in found if isinstance(s, dict))
-        offset += len(found)
-        if len(found) < PAGE_SIZE:
-            return
+        offset += len(found)  # on to the next page, until an empty one: some servers send fewer than asked
 
 
 def _albums(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
@@ -398,9 +408,7 @@ def _albums(client: SubsonicClient, folder: str | None) -> Iterator[dict]:
         if not _new_page(found, seen):
             return
         yield from (a for a in found if isinstance(a, dict))
-        offset += len(found)
-        if len(found) < PAGE_SIZE:
-            return
+        offset += len(found)  # on to the next page, until an empty one: some servers send fewer than asked
 
 
 def _album_songs(client: SubsonicClient, albums: Iterable[dict]) -> Iterator[dict]:
@@ -580,16 +588,23 @@ def build_catalog(
     breaks: str | None = None,
     break_sizes: Callable[[], Iterable[int]] | None = None,
     state: dict | None = None,
+    during_scan: bool = False,
 ) -> tuple[dict, int]:
     """The catalog for one music library (by name; None: all but `breaks`, the library that holds Radio
     Booth's breaks), and the skipped-track count. `break_sizes()`: the sizes of the break files in the breaks
     folder, asked for only when the music read may hold breaks too (one library for both), to leave them
-    out. While the server scans, a library with
-    no usable songs yet raises SubsonicScanning (the show waits). `state`, when given, gets "scanning"
-    (whether the server was scanning, so this read may be partial) and "unused": the ids of songs that
-    can't be used."""
+    out. While the server scans, a library with no usable songs yet raises SubsonicScanning (the show waits),
+    and so does what may be the library's first scan, without `during_scan` (as for Plex). `state`, when
+    given, gets "scanning" (whether the server was scanning, so this read may be partial) and "unused": the
+    ids of songs that can't be used."""
     about = client.about()
-    busy = scanning(client)
+    status = scan_status(client)
+    busy = bool(status.get("scanning"))
+    if busy and first_scan(status) and not during_scan:
+        raise SubsonicScanning(
+            f"{leading(server_name(about['type']))} is still reading your music library; Radio Booth gives it"
+            " a few minutes."
+        )
     if state is not None:
         state["scanning"] = busy
     folders = music_folders(client)
@@ -624,8 +639,8 @@ def build_catalog(
                 tracks.append(track)
     if busy and not check({"tracks": tracks})[0]["tracks"]:
         raise SubsonicScanning(
-            f"{server_name(about['type'])} is still reading your music and has no songs Radio Booth can use"
-            " yet; Radio Booth gives it a few minutes."
+            f"{leading(server_name(about['type']))} is still reading your music and has no songs Radio Booth"
+            " can use yet; Radio Booth gives it a few minutes."
         )
     catalog = {
         "protocol": "radiobooth/catalog@0",

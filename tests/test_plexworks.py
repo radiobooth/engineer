@@ -86,7 +86,7 @@ def test_work_tags_come_through_plex_by_range_and_are_kept(tmp_path, home):
     ]
     # Only blocks of each file, never more than its tags take (these files are small: all of them).
     assert all(end - start < plexworks.MAX_BYTES for _, start, end in client.asked)
-    saved = json.loads((home / "work-tags.json").read_text())
+    saved = json.loads((home / "work-tags.json").read_text(encoding="utf-8"))
     assert saved["1"]["fields"]["work"] == WORK and str(tmp_path) not in json.dumps(saved)
     # Read once: the next catalog has them without asking Plex again.
     client.asked.clear()
@@ -317,7 +317,7 @@ def test_time_running_out_partway_through_a_file_stops_there(tmp_path):
 def test_a_damaged_entry_in_the_kept_file_is_read_again(tmp_path, home):
     files, client, tracks = symphony(tmp_path, 2)
     home.mkdir(parents=True)
-    (home / "work-tags.json").write_text(json.dumps({"1": [], "2": {"stamp": 5}}))
+    (home / "work-tags.json").write_text(json.dumps({"1": [], "2": {"stamp": 5}}), encoding="utf-8")
     plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert [t["movement_number"] for t in tracks] == [1, 2]
 
@@ -330,7 +330,7 @@ def test_saving_keeps_what_another_radio_booth_wrote_meanwhile(tmp_path, home):
         tracks[1:], plexworks.wanted({**files, "tracks": files["tracks"][1:]}), client, budget=None
     )
     plexworks.shared().save()
-    assert set(json.loads((home / "work-tags.json").read_text())) == {"1", "2"}
+    assert set(json.loads((home / "work-tags.json").read_text(encoding="utf-8"))) == {"1", "2"}
 
 
 def test_plex_busy_or_refusing_is_never_taken_for_files_gone(tmp_path):
@@ -369,7 +369,7 @@ def test_damaged_details_in_the_kept_file_are_left_out(tmp_path, home):
         }
     }
     kept["2"] = {"stamp": stamp, "seen": 5, "fields": {}}
-    (home / "work-tags.json").write_text(json.dumps(kept))
+    (home / "work-tags.json").write_text(json.dumps(kept), encoding="utf-8")
     plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert tracks[0]["title"] == "Allegro" and tracks[0]["work"] == "W" and "movement_number" not in tracks[0]
     assert tracks[1]["movement_number"] == 2
@@ -467,13 +467,13 @@ def test_files_left_alone_as_gone_are_tried_again_after_a_while(tmp_path, home):
     client.gone = {"/library/parts/1/1/file.flac"}  # on a drive that's unplugged; track 2's is here
     for _ in range(plexworks.TRIES):
         plexworks.annotate({"tracks": tracks}, files, client, budget=None)
-    kept = json.loads((home / "work-tags.json").read_text())
+    kept = json.loads((home / "work-tags.json").read_text(encoding="utf-8"))
     assert kept["1"]["fields"] == {} and "gone" in kept["1"]
     client.gone = set()
     plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert "work" not in tracks[0]  # left alone for now
     kept["1"]["gone"] = "2026-01-01"
-    (home / "work-tags.json").write_text(json.dumps(kept))
+    (home / "work-tags.json").write_text(json.dumps(kept), encoding="utf-8")
     plexworks._shared.clear()
     plexworks.annotate({"tracks": tracks}, files, client, budget=None)
     assert tracks[0]["movement_number"] == 1

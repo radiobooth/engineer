@@ -220,7 +220,8 @@ Optional fields are left out when the tags don't have them; a song with no album
 `album`. With an `artist` and something more, `artist_albums` lists up to 50 of that artist's other albums
 here, oldest first. With an `artist` nobody in the library matches, `close_artists` names up to 5 that are
 close (a misspelling). Or, instead: `{"error": "busy"}` while the library is still being read for the first
-time, or `{"error": "unreadable"}` when it can't be read (the reason stays in Booth Engineer's log).
+time, `{"error": "unreadable"}` when it can't be read (the reason stays in Booth Engineer's log), or
+`{"error": "bad_ask"}` for a question with nothing to look for in it.
 
 ## What Booth DJ does with the rest
 

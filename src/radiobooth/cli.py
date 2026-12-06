@@ -427,10 +427,11 @@ def pair(args: argparse.Namespace) -> int:
 
 
 def run(args: argparse.Namespace) -> int:
-    from radiobooth import config, engine
+    from radiobooth import config, engine, lookup
     from radiobooth.link import Link, LinkError, wait_sending
     from radiobooth.link import run_all as run_desks
 
+    lookup.ANSWERING = not args.once  # one check-in and out: no time to answer a collection check
     settings = config.load()
     if not settings.get("device_token"):
         print("booth run: not paired yet. Run `booth pair` first.", file=sys.stderr)
@@ -488,6 +489,7 @@ def run(args: argparse.Namespace) -> int:
                 log(f"This computer was removed from {people[i - 1]['name']}'s Radio Booth.")
 
             sleep = None if args.once else engine.watched_sleep(settings, nap)
+            lookup.stop_all()  # listening for collection checks from earlier desks ends: these take over
             try:
                 run_desks(desks, once=args.once, unpaired=unpaired, sleep=sleep)
             except engine.SettingsChanged:

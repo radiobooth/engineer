@@ -30,6 +30,9 @@ MAX_MATCHED = 10  # matching songs listed for an album where only some of it mat
 MAX_TEXT = 300  # characters of any name or title sent back
 MAX_ANSWER_BYTES = 200_000  # what Booth DJ takes (protocol/api.md); an answer past it drops its tail
 FRESH_S = 10 * 60  # a catalog read for lookups is used this long, then read again
+# False for `booth run --once`, which exits right after its check-in: it doesn't offer to answer, so Booth DJ
+# tells the assistant this computer can't, rather than wait for an answer that never comes.
+ANSWERING = True
 GAP_S = 1.0  # at least this long between two waits on Booth DJ, whatever it answers
 # Words a question may carry that a tag often doesn't ("The Beatles" for "Beatles", "Simon and Garfunkel"
 # for "Simon & Garfunkel"): left out of a question that has other words.
@@ -400,8 +403,9 @@ def listen(
             pause = got.get("wait_s") or 0.0
             sleep(max(pause, GAP_S - (clock() - started)))
     finally:
-        with state.lock:
-            state.index = None  # lookups are over: the library goes from memory too
+        if state.round == round_ or round_ is None:  # (not if a listener after a restart took over)
+            with state.lock:
+                state.index = None  # lookups are over: the library goes from memory too
 
 
 def current_round() -> int:

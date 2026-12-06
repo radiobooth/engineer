@@ -45,6 +45,11 @@ TRACKS = [
 ]
 
 
+@pytest.fixture(autouse=True)
+def answering(monkeypatch):
+    monkeypatch.setattr(lookup, "ANSWERING", True)  # (a `booth run --once` test may have set it off)
+
+
 @pytest.fixture
 def index():
     return lookup.Index({"tracks": TRACKS})
@@ -411,3 +416,23 @@ def test_a_busy_booth_dj_says_when_to_ask_again():
     link = FakeLink([{"lookups": [], "listen": True, "wait_s": 10.0}, {"lookups": [], "listen": False}])
     lookup.listen(link, make_station([]), lookup.Looking(), sleep=slept.append)
     assert slept == [10.0]
+
+
+def test_damaged_tags_still_send(monkeypatch):
+    dj = LookupDJ({"next_checkin_s": 60, "shows": []}, [])
+    try:
+        found = {"matches": [{"album": "bad \udc80 tag", "artist": "x"}]}
+        Link(dj.url, "be_secret").answer_lookup("lk_1", found)
+        assert dj.answers[0][1]["matches"][0]["album"].startswith("bad ")
+    finally:
+        dj.server.shutdown()
+
+
+def test_once_doesnt_offer_to_answer(monkeypatch):
+    dj = LookupDJ({"next_checkin_s": 60, "shows": []}, [])
+    try:
+        monkeypatch.setattr(lookup, "ANSWERING", False)
+        Link(dj.url, "be_secret").checkin()
+        assert "lookups" not in dj.checkins[0]
+    finally:
+        dj.server.shutdown()

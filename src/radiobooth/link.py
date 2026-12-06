@@ -165,7 +165,9 @@ class Link:
     def checkin(self, waiting: dict[str, str] | None = None) -> dict:
         """{"next_checkin_s": 5..3600, "shows": [entries with a show_id]}; anything else is a LinkError.
         `waiting`: why shows asked for are held back on this computer, by show id (see check_in)."""
-        said: dict = {"version": __version__, "lookups": 1}  # answers collection checks (lookup.py)
+        said: dict = {"version": __version__}
+        if lookup.ANSWERING:  # answers collection checks (lookup.py)
+            said["lookups"] = 1
         if self.delivers_to:
             said["delivers_to"] = self.delivers_to
         if waiting:
@@ -191,7 +193,10 @@ class Link:
         return out
 
     def answer_lookup(self, lookup_id: str, found: dict) -> None:
-        self.post(f"/v0/lookups/{urllib.parse.quote(lookup_id, safe='')}", found)
+        # "replace": a lone surrogate (Plex can send one, escaped, in a damaged tag) has no UTF-8 form.
+        body = json.dumps(found, ensure_ascii=False).encode("utf-8", "replace")
+        path = f"/v0/lookups/{urllib.parse.quote(lookup_id, safe='')}"
+        self._call("POST", path, body, {"Content-Type": "application/json"})
 
     def send_catalog(self, url: str, catalog: dict) -> None:
         # "replace": a lone surrogate (Plex can send one, escaped, in a damaged tag) has no UTF-8 form.

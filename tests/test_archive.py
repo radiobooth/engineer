@@ -7,7 +7,7 @@ from mutagen.mp3 import MP3
 from test_plex_shows import FOLDER, SHOW, TITLE, PlexWithPlaylists
 from test_render import tone
 
-from radiobooth import archive, config
+from radiobooth import archive, config, engine
 from radiobooth.targets import playlist
 from radiobooth.targets import plex as target
 
@@ -322,7 +322,7 @@ def test_a_relabelled_plex_archive_is_scanned_again(plex_show, monkeypatch):
         "breaks_dir": str(dest),
         "breaks_library": "Radio Booth",
     }
-    monkeypatch.setattr(archive, "PlexClient", lambda url, token: plex)
+    monkeypatch.setattr(engine, "PlexClient", lambda url, token: plex)
     assert archive.relabel(settings, print) == 1
     assert ("GET", "/library/sections/7/refresh", None) in plex.calls
     assert archive.labelled(old)

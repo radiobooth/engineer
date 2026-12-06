@@ -1,5 +1,5 @@
 """Booth Engineer's work, the same for `booth run` and the app: check in with Booth DJ, read the library
-when a show asks for it, deliver finished shows into Plex.
+when a show asks for it, deliver finished shows into Plex, Navidrome (or another Subsonic server) or a folder.
 
 `station` builds what the link loop needs from the saved settings. `Engine` runs that loop in the background
 for the app, and keeps what its Booth page shows: whether Booth is connected, what it did lately, and what
@@ -15,7 +15,9 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
+from types import ModuleType
 
 from radiobooth import config, history, plexshare
 from radiobooth.link import Link, LinkError, Station, shared_name
@@ -24,9 +26,12 @@ from radiobooth.link import sending as link_sending
 from radiobooth.sources import folder as folder_source
 from radiobooth.sources import plex as plex_source
 from radiobooth.sources import plexworks
+from radiobooth.sources import subsonic as subsonic_source
 from radiobooth.sources.plex import PlexAuthError, PlexClient
+from radiobooth.sources.subsonic import SubsonicClient
 from radiobooth.targets import playlist as playlist_target
 from radiobooth.targets import plex as plex_target
+from radiobooth.targets import subsonic as subsonic_target
 
 
 def setting(settings: dict, env: str, key: str) -> str | None:
@@ -66,13 +71,83 @@ def folder_settings(settings: dict) -> tuple[dict, list[str]]:
     return found, [names[k] for k, v in found.items() if not v]
 
 
+def subsonic_mode(settings: dict) -> bool:
+    """Music in Navidrome or another Subsonic-API server, shows as playlists there."""
+    return setting(settings, "BOOTH_SOURCE", "music_source") == "subsonic"
+
+
+def subsonic_settings(settings: dict) -> tuple[dict, list[str]]:
+    """What making shows from a Subsonic server needs, and the names of what's missing. The libraries are
+    optional: `music` None reads every library but the breaks one; `library` (the breaks library) None when
+    breaks and music share one."""
+    found = {
+        "url": setting(settings, "SUBSONIC_URL", "subsonic_url"),
+        "user": setting(settings, "SUBSONIC_USER", "subsonic_user"),
+        "password": setting(settings, "SUBSONIC_PASSWORD", "subsonic_password"),
+        "dest": setting(settings, "BOOTH_BREAKS_DIR", "breaks_dir"),
+    }
+    names = {
+        "url": "SUBSONIC_URL",
+        "user": "SUBSONIC_USER",
+        "password": "SUBSONIC_PASSWORD",
+        "dest": "BOOTH_BREAKS_DIR",
+    }
+    missing = [names[k] for k, v in found.items() if not v]
+    found["music"] = setting(settings, "BOOTH_MUSIC_LIBRARY", "music_library")
+    found["library"] = setting(settings, "BOOTH_BREAKS_LIBRARY", "breaks_library")
+    found["kind"] = settings.get("subsonic_kind")
+    return found, missing
+
+
 def needs(settings: dict) -> tuple[dict, list[str], list[str]]:
     """For whichever kind of setup this is: its settings, what's missing, and the folders it needs."""
     if folder_mode(settings):
         found, missing = folder_settings(settings)
         return found, missing, [found["music"], found["shows"]]
+    if subsonic_mode(settings):
+        found, missing = subsonic_settings(settings)
+        return found, missing, [found["dest"]]
     found, missing = delivery_settings(settings)
     return found, missing, [found["dest"]]
+
+
+@dataclass
+class Server:
+    """The music server shows are delivered into (Plex, or a Subsonic server such as Navidrome): how to reach
+    it, the target module that delivers to it (targets/plex.py or targets/subsonic.py, which work alike),
+    the breaks folder as seen from here, and the breaks library's name (None for a Subsonic server whose
+    breaks share the music's library)."""
+
+    client: PlexClient | SubsonicClient
+    target: ModuleType
+    dest: Path
+    library: str | None
+    name: str  # what the listener calls it: "Plex", "Navidrome"...
+
+
+def music_server(settings: dict) -> Server | None:
+    """This setup's music server, or None for music in a folder, or a setup missing something."""
+    if folder_mode(settings):
+        return None
+    if subsonic_mode(settings):
+        found, missing = subsonic_settings(settings)
+        if missing:
+            return None
+        client = SubsonicClient(found["url"], found["user"], found["password"], kind=found["kind"])
+        dest = Path(found["dest"]).expanduser()
+        return Server(client, subsonic_target, dest, found["library"], client.name)
+    found, missing = delivery_settings(settings)
+    if missing:
+        return None
+    client = PlexClient(found["url"], found["token"])
+    return Server(client, plex_target, Path(found["dest"]).expanduser(), found["library"], "Plex")
+
+
+def server_name(settings: dict) -> str:
+    """What the listener calls where shows go, for messages: Plex, Navidrome (or "your music server")..."""
+    if subsonic_mode(settings):
+        return subsonic_source.server_name(settings.get("subsonic_kind"))
+    return "Plex"
 
 
 def read_folder(settings: dict, on_scan: Callable | None = None, ids: list | None = None) -> dict:
@@ -127,6 +202,8 @@ def station(
     prefix = f"{person['name']}: " if person else ""
     if folder_mode(settings):
         return folder_station(settings, log, busy, on_delivered, who, prefix, on_scan, reading)
+    if subsonic_mode(settings):
+        return subsonic_station(settings, log, on_plex_refused, busy, on_delivered, who, prefix)
     share_with = person.get("plex_user") if person else None
     found, _ = delivery_settings(settings)
     plex = PlexClient(found["url"], found["token"])
@@ -255,11 +332,126 @@ def archived(show_id: str) -> bool:
 
 
 def copies_folder(settings: dict) -> Path:
-    """Where copies and one-file shows of Plex shows go: Copies/ in the Booth shows folder."""
+    """Where copies and one-file shows of a music server's shows go: Copies/ in the Booth shows folder."""
     from radiobooth.websetup import default_shows_folder
 
     shows = setting(settings, "BOOTH_SHOWS_FOLDER", "shows_folder")
     return (Path(shows) if shows else default_shows_folder()).expanduser() / playlist_target.COPIES
+
+
+def break_sizes(dest: Path) -> set[int]:
+    """The sizes of the files in the breaks folder (a folder per show, and the archived shows), to tell
+    them from music in a library that holds both."""
+    from radiobooth.archive import ARCHIVE
+    from radiobooth.sources.tags import EXTENSIONS
+
+    sizes = set()
+    try:
+        for show in dest.iterdir():
+            if show.name.startswith(".") or not (
+                plex_target.SHOW_FOLDER.match(show.name) or show.name == ARCHIVE
+            ):
+                continue
+            for f in show.iterdir():
+                if f.suffix.lower() in EXTENSIONS and not f.name.startswith("."):
+                    sizes.add(f.stat().st_size)
+    except OSError:
+        pass  # a folder that can't be read: its breaks, if any, stay in (as songs by the DJ)
+    return sizes
+
+
+def subsonic_station(
+    settings: dict,
+    log: Callable[[str], None],
+    on_refused: Callable[[], None] | None,
+    busy: Callable[[bool], None] | None,
+    on_delivered: Callable[[str], None] | None,
+    who: str | None,
+    prefix: str,
+) -> Station:
+    """`station` for music in Navidrome or another Subsonic-API server, delivered as playlists there. Each
+    other person sharing this Booth gets their playlists in the one account Radio Booth signs in as, their
+    name before each title, made public so they see them in their own account."""
+    found, _ = subsonic_settings(settings)
+    client = SubsonicClient(found["url"], found["user"], found["password"], kind=found["kind"])
+    dest = Path(found["dest"]).expanduser()
+    mark = busy or (lambda on: None)
+
+    def signed_in(step):
+        """`step()`, and if the server refuses the sign-in, once more with a newer one saved since Booth
+        started (setup run again in another window). Without one, the refusal stands."""
+        try:
+            return step()
+        except PlexAuthError:
+            saved = subsonic_settings(config.load())[0]
+            fresh = (saved["url"], saved["user"], saved["password"])
+            if not all(fresh) or (
+                subsonic_source.base_url(fresh[0]),
+                fresh[1],
+                fresh[2],
+            ) == (client.base_url, client.user, client.password):
+                if on_refused:
+                    on_refused()
+                raise
+            client.base_url, client.user, client.password = subsonic_source.base_url(fresh[0]), *fresh[1:]
+            log(f"{client.name} refused the sign-in Radio Booth started with; using the one saved by setup.")
+            return step()
+
+    def catalog(during_scan: bool = False) -> dict:
+        mark(True)
+        try:
+            state: dict = {}
+            read = signed_in(
+                lambda: subsonic_source.build_catalog(
+                    client, found["music"], found["library"], lambda: break_sizes(dest), state=state
+                )
+            )
+            return history.annotate(
+                read[0],
+                who,
+                fresh=not state.get("scanning"),
+                where=client.base_url,
+                also=state.get("unused", ()),
+            )
+        finally:
+            mark(False)
+
+    def deliver_show(show_dir: Path) -> str:
+        mark(True)
+        try:
+            done = signed_in(
+                lambda: subsonic_target.deliver(
+                    client, show_dir, found["library"], dest, prefix=prefix, public=who is not None
+                )
+            )
+            remember(show_dir, log, who)
+            if on_delivered:
+                on_delivered(done.title)
+            return done.title
+        finally:
+            mark(False)
+
+    def one_file(show_id: str, title: str, into: Path) -> Path:
+        """The show as one MP3 in `into`, for the listener's phone (see `station`). The caller holds
+        MIXING."""
+        from radiobooth.archive import ARCHIVE
+
+        made = playlist_target.made_file(copies_folder(settings), show_id)
+        if (made is None or playlist_target.marked_missing(made)) and archived(show_id):
+            made = playlist_target.made_file(dest / ARCHIVE, show_id) or made
+        if made is not None:
+            return playlist_target.phone_copy(made, into)
+        return signed_in(lambda: subsonic_target.one_file(client, dest, into, show_id, title)).path
+
+    return Station(
+        scratch=lambda: copies_folder(settings),
+        catalog=catalog,
+        deliver=deliver_show,
+        log=log,
+        one_file=one_file,
+        busy=mark,
+        mixing=playlist_target.MIXING,
+    )
 
 
 class FolderBusy(Exception):
@@ -466,11 +658,11 @@ def desks(
         log(f"Couldn't look at the archived shows ({e}).")
     people = [p for p in config.people(settings) if p["id"] not in skip]
     server = settings["server"]
-    delivers_to = "playlist" if folder_mode(settings) else "plex"
+    delivers_to = "playlist" if folder_mode(settings) else "subsonic" if subsonic_mode(settings) else "plex"
 
     def link(token: str) -> Link:
         out = link_for(server, token)
-        if isinstance(out, Link):  # so Booth DJ says where shows go: Plex, or the Booth shows folder
+        if isinstance(out, Link):  # so Booth DJ says where shows go: Plex, Navidrome..., or the shows folder
             out.delivers_to = delivers_to
         return out
 
@@ -501,6 +693,9 @@ WIRING = (
     "music_library",
     "breaks_library",
     "breaks_dir",
+    "subsonic_url",
+    "subsonic_user",
+    "subsonic_password",
 )
 WATCH_S = 5  # how often a waiting Booth looks at the config file for those changes
 # Settings this Booth's own check-ins saved (breaks_dir, corrected after a delivery): already in use.

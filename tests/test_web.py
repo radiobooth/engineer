@@ -824,6 +824,7 @@ def test_music_in_a_folder_set_up_listed_and_removed_on_the_page(booth, monkeypa
         "ready": True,
         "folder": str(music.resolve()),
         "shows_folder": str(shows.resolve()),
+        "server_name": None,
         "suggest": None,
     }
     wait_for(lambda: app.engine.report is not None)  # read straight after setup, before pairing
@@ -910,7 +911,7 @@ def test_plex_shows_can_be_copied_and_removed_on_the_page(booth, monkeypatch, tm
     tone(dest / FOLDER / "02.mp3", "libmp3lame", 2, 330, 0.3, rate=24000)
     song = tone(tmp_path / "1.flac", "flac", 3, 440, 0.3)
     plex = PlexWithPlaylists({"/library/parts/1/1/file.flac": song})
-    monkeypatch.setattr(web, "PlexClient", lambda url, token: plex)
+    monkeypatch.setattr(engine, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(web, "default_shows_folder", lambda: tmp_path / "Booth shows")
     monkeypatch.setattr(web.onboard, "in_container", lambda: True)
     config.update(
@@ -973,8 +974,7 @@ def test_plex_shows_can_be_archived_on_the_page(booth, monkeypatch, tmp_path):
     }
     plex = PlexWithPlaylists(files)
     plex.playlists["5555"].pop()  # every song on the server
-    monkeypatch.setattr(web, "PlexClient", lambda url, token: plex)
-    monkeypatch.setattr(archive, "PlexClient", lambda url, token: plex)
+    monkeypatch.setattr(engine, "PlexClient", lambda url, token: plex)
     monkeypatch.setattr(web, "default_shows_folder", lambda: tmp_path / "Booth shows")
     # archive.where finds Copies through engine.copies_folder, which asks websetup: never the real home's
     monkeypatch.setattr("radiobooth.websetup.default_shows_folder", lambda: tmp_path / "Booth shows")

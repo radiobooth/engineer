@@ -120,6 +120,18 @@ docker run -it --rm -v booth-config:/config \
 
 Then start it for good as in step 3, with those two `-v` options instead of the `/breaks` one.
 
+**Music in Navidrome instead of Plex?** Give the container the folder of your `Radio Booth` library in
+Navidrome (see [With Navidrome](getting-started.md#with-navidrome-or-another-subsonic-server)) as `/breaks`,
+and choose Navidrome in setup:
+
+```sh
+docker run -it --rm -v booth-config:/config -v "/volume1/audio/radiobooth:/breaks" \
+  ghcr.io/radiobooth/engineer setup --navidrome
+```
+
+Give Navidrome's address as the container reaches it (with host networking, `http://127.0.0.1:4533` when
+Navidrome runs on the same NAS), and `/breaks` as the breaks folder. Then start it for good as in step 3.
+
 **Everything else runs in the container that's already going**, with `docker exec`: for example
 `docker exec booth booth status`, or `docker exec -it booth booth people add` (`-it` when it asks you
 something). See [Without a browser](#without-a-browser).
@@ -238,7 +250,8 @@ Updates and starting at sign-in are for the Windows and Mac apps: as a command, 
   unless Radio Booth runs on the Plex computer itself.
 - **Making the `Radio Booth` library from another computer.** Setup only makes it automatically when Plex
   runs on the same computer. Otherwise you make it in Plex, as above.
-- **Music servers other than Plex.** Not yet.
+- **Music servers other than Plex and Subsonic ones.** Jellyfin and Emby don't speak the Subsonic API by
+  themselves, so they don't work yet.
 - **A double-click app for Linux.** Install the `booth` command with uv instead, as above.
 
 Stuck? Ask in the [Radio Booth Discord](https://discord.gg/aN2bNKB74y), or get in touch with the person who

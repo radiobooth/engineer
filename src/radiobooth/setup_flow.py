@@ -10,6 +10,7 @@ from radiobooth import autostart, config, engine, onboard
 from radiobooth.link import Link, LinkError
 from radiobooth.onboard import SetupError
 from radiobooth.sources.plex import PlexAuthError, PlexClient, PlexError, music_sections
+from radiobooth.sources.subsonic import SubsonicClient
 from radiobooth.targets.plex import watched_folder
 
 
@@ -21,7 +22,11 @@ def yes(question: str, ask=input) -> bool:
     return ask(f"{question} [Y/n] ").strip().lower() in ("", "y", "yes")
 
 
-SOURCES = {"plex": "In Plex", "folder": "In a folder of music files (MP3, FLAC and the like)"}
+SOURCES = {
+    "plex": "In Plex",
+    "folder": "In a folder of music files (MP3, FLAC and the like)",
+    "subsonic": "In Navidrome, or another Subsonic server (gonic, Airsonic...)",
+}
 
 
 def guided(
@@ -34,18 +39,25 @@ def guided(
     source: str | None = None,
     music: str | None = None,
     shows: str | None = None,
+    secret=None,
 ) -> int:
     """The whole setup. keep_pairing=False when the saved pairing is known to be dead, so it isn't offered.
-    `source` ("plex" or "folder") skips asking where the music is; `music` and `shows` name the folders for
-    "folder" (asked for when left out)."""
+    `source` ("plex", "subsonic" or "folder") skips asking where the music is; `music` and `shows` name the
+    folders for "folder" (asked for when left out). `secret` asks for a password without showing it."""
     say("Radio Booth setup\n")
-    say("Radio Booth reads the titles and details of your music, in Plex or in a folder of music files,")
-    say("to plan shows, and puts each finished show where you listen: into Plex, or into a folder as a")
-    say("playlist file. Your music files never leave this computer.\n")
+    say("Radio Booth reads the titles and details of your music, in Plex, Navidrome or a folder of music")
+    say("files, to plan shows, and puts each finished show where you listen: into Plex or Navidrome, or into")
+    say("a folder as a playlist file. Your music files never leave this computer.\n")
     try:
         before = config.load()
         settings = music_step(
-            before, ask=ask, open_browser=open_browser, source=source, music=music, shows=shows
+            before,
+            ask=ask,
+            open_browser=open_browser,
+            source=source,
+            music=music,
+            shows=shows,
+            secret=secret,
         )
         save_changes(before, settings)
         before = settings  # what pairing changes, only: the running Radio Booth may have saved more since
@@ -62,7 +74,9 @@ def guided(
         return 1
     say("\nAll set.")
     folder = engine.folder_mode(settings)
-    where = "in your shows folder as a playlist" if folder else "in Plex as a playlist"
+    where = (
+        "in your shows folder as a playlist" if folder else f"in {engine.server_name(settings)} as a playlist"
+    )
     from radiobooth.cli import build_parser, run
 
     if config.is_locked(config.path().parent / "run.lock"):
@@ -111,8 +125,10 @@ def music_step(
     source: str | None = None,
     music: str | None = None,
     shows: str | None = None,
+    secret=None,
 ) -> dict:
-    """Where the music is: Plex (`plex_step`) or a folder of music files (`folder_step`)."""
+    """Where the music is: Plex (`plex_step`), a Subsonic server (`subsonic_step`) or a folder of music
+    files (`folder_step`)."""
     say("Step 1 of 3: your music")
     asked = source is None
     if asked:
@@ -124,6 +140,8 @@ def music_step(
         say("")
     if source == "folder":
         return folder_step(settings, ask=ask, music=music, shows=shows)
+    if source == "subsonic":
+        return subsonic_step(settings, ask=ask, secret=secret, offer_keep=not asked)
     # Named on the command line: a Plex setup that works can still be kept (asked here, when not named).
     return plex_step(settings, ask=ask, open_browser=open_browser, offer_keep=not asked)
 
@@ -135,6 +153,8 @@ def current_music(settings: dict) -> str | None:
         if missing or not all(Path(f).expanduser().is_dir() for f in found.values()):
             return None
         return f"Your music is set up: the folder {found['music']}, with shows going to {found['shows']}."
+    if engine.subsonic_mode(settings):
+        return current_subsonic(settings)
     keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
     if not (all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()):
         return None
@@ -205,6 +225,77 @@ def read_music(settings: dict) -> None:
         say("\nSkipped. Radio Booth reads your music when you ask for your first show.")
     except Exception as e:  # noqa: BLE001 - it's tried again for each show; say what for now
         say(f"Couldn't read your music folder ({e}). Radio Booth tries again when you ask for a show.")
+
+
+def current_subsonic(settings: dict) -> str | None:
+    """A Subsonic setup that's there and still signs in, in a few words, else None."""
+    found, missing = engine.subsonic_settings(settings)
+    if missing or not Path(found["dest"]).expanduser().is_dir():
+        return None
+    name = engine.server_name(settings)
+    try:
+        SubsonicClient(found["url"], found["user"], found["password"], timeout=10).about()
+    except PlexAuthError:
+        say(f"{name} no longer accepts Radio Booth's saved user name and password, so let's sign in again.")
+        return None
+    except PlexError:
+        return None
+    return f"{name} is already set up (music at {found['url']}, as {found['user']!r})."
+
+
+def subsonic_step(settings: dict, *, ask, secret=None, offer_keep: bool = True) -> dict:
+    """Music in Navidrome or another Subsonic server: its address, a user name and password, the music
+    library if there's a choice, and the folder for the breaks as this computer sees it."""
+    from getpass import getpass
+
+    from radiobooth import websetup
+
+    say("Step 2 of 3: Navidrome or your Subsonic server")
+    kept = offer_keep and engine.subsonic_mode(settings) and current_subsonic(settings)
+    if kept and yes(f"{kept} Keep it?", ask):
+        say("")
+        return settings
+    secret = secret or getpass
+    while True:
+        url = ask("Its address, as you open it in your browser (e.g. http://192.168.1.20:4533): ").strip()
+        user = ask("Your user name there (best an admin's, so Radio Booth can ask it to scan): ").strip()
+        password = secret("Its password (stays on this computer): ")
+        try:
+            client, folders = websetup.connect_subsonic(url, user, password)
+            break
+        except SetupError as e:
+            say(str(e))
+    name = client.name
+    say(f"Connected to {name} at {client.base_url}.\n")
+    breaks = next((f for f in folders if f["name"] == websetup.BREAKS_LIBRARY), None)
+    music = [f for f in folders if f is not breaks]
+    chosen = music[0] if music else None
+    if len(music) > 1:
+        chosen = onboard.choose(
+            "Which library is your music in?",
+            [*music, None],
+            lambda f: f["name"] if f else websetup.ALL_LIBRARIES,
+            ask,
+            say,
+        )
+    say(websetup.subsonic_breaks_hint(name, breaks))
+    while True:
+        try:
+            dest = websetup.check_breaks_dir(ask("The folder: "), existing=breaks is not None)
+            break
+        except SetupError as e:
+            say(str(e))
+    say(f"The DJ's breaks go into {dest}.\n")
+    return settings | {
+        "subsonic_url": client.base_url,
+        "subsonic_user": client.user,
+        "subsonic_password": client.password,
+        "subsonic_kind": client.about()["type"],
+        "music_library": chosen["name"] if chosen else None,
+        "breaks_library": breaks["name"] if breaks else None,
+        "breaks_dir": str(dest),
+        "music_source": "subsonic",
+    }
 
 
 def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> dict:

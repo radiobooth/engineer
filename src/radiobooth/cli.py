@@ -73,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--library",
                 default=os.environ.get("BOOTH_MUSIC_LIBRARY") or None,
-                help="Plex music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
+                help="music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
             )
         if name == "scan":
             p.add_argument(
@@ -119,6 +119,14 @@ def build_parser() -> argparse.ArgumentParser:
             where = p.add_mutually_exclusive_group()
             where.add_argument(
                 "--plex", action="store_const", const="plex", dest="source", help="your music is in Plex"
+            )
+            where.add_argument(
+                "--navidrome",
+                "--subsonic",
+                action="store_const",
+                const="subsonic",
+                dest="source",
+                help="your music is in Navidrome or another Subsonic server (gonic, Airsonic...)",
             )
             where.add_argument(
                 "--folder", metavar="MUSIC", help="your music is in this folder of music files (not in Plex)"
@@ -191,7 +199,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--library",
                 default=os.environ.get("BOOTH_MUSIC_LIBRARY") or None,
-                help="Plex music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
+                help="music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
             )
             p.add_argument("--once", action="store_true", help="check in once and exit")
         if name == "app":
@@ -230,7 +238,10 @@ def remember(show_dir: Path, log) -> None:
 
 def index(args: argparse.Namespace) -> int:
     from radiobooth import catalog as catalogs
-    from radiobooth import history
+    from radiobooth import config, engine, history
+
+    if engine.subsonic_mode(config.load()):
+        return index_subsonic(args)
     from radiobooth.sources import plexworks
     from radiobooth.sources.plex import PlexClient, PlexError, build_catalog, music_sections, scanning
 
@@ -264,6 +275,48 @@ def index(args: argparse.Namespace) -> int:
         catalog, left_out, _ = catalogs.check(history.annotate(catalog, fresh=False, where=client.base_url))
         skipped += left_out
     except PlexError as e:
+        print(f"booth index: {e}", file=sys.stderr)
+        return 1
+    out = Path(args.output)
+    out.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tracks = catalog["tracks"]
+    print(
+        f"Wrote {len(tracks)} tracks from {catalog['source']['library']!r} to {out}"
+        f" ({skipped} left out: no title, artist or length, or details the catalog can't hold).",
+        file=sys.stderr,
+    )
+    print(f"Field coverage: {coverage(tracks)}", file=sys.stderr)
+    return 0
+
+
+def index_subsonic(args: argparse.Namespace) -> int:
+    """`booth index` for music in Navidrome or another Subsonic server."""
+    from radiobooth import catalog as catalogs
+    from radiobooth import config, engine, history
+    from radiobooth.sources import subsonic
+
+    found, missing = engine.subsonic_settings(config.load())
+    if missing:
+        print(f"booth index: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+        return 1
+    try:
+        client = subsonic.SubsonicClient(found["url"], found["user"], found["password"], kind=found["kind"])
+        state: dict = {}
+        dest = Path(found["dest"]).expanduser()
+        catalog, skipped = subsonic.build_catalog(
+            client,
+            args.library or found["music"],
+            found["library"],
+            lambda: engine.break_sizes(dest),
+            state=state,
+        )
+        if state.get("scanning"):
+            print(
+                f"booth index: {client.name} is still scanning; these are the songs so far.", file=sys.stderr
+            )
+        catalog, left_out, _ = catalogs.check(history.annotate(catalog, fresh=False, where=client.base_url))
+        skipped += left_out
+    except subsonic.PlexError as e:
         print(f"booth index: {e}", file=sys.stderr)
         return 1
     out = Path(args.output)

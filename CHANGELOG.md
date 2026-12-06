@@ -4,6 +4,16 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.18
+
+- **Shows from Navidrome.** If your music is in Navidrome, choose **It's in Navidrome** on Radio Booth's page
+  (or in `booth setup`), and sign in with its address, user name and password. Radio Booth reads your library
+  from it (including classical work and movement tags, composers and your star ratings) and each show arrives
+  as a playlist there, ready in any Subsonic app on your phone. gonic, Airsonic and other Subsonic servers
+  work too. Copy, Make one file, Archive, Remove and downloading a show on your phone all work as with Plex.
+  The DJ's breaks go in a `Radio Booth` library of their own: see "With Navidrome" in the getting started
+  guide.
+
 ## 0.5.17
 
 - **Symphonies and other classical works stay whole, more reliably.** If your classical files have work and

@@ -73,6 +73,13 @@ Radio Booth then adds a small library to Plex called **Radio Booth**. The DJ's v
 mix into your own music. If Plex runs on another computer, Radio Booth asks where that library's folder is from this
 computer instead: see [Music on another computer](#music-on-another-computer).
 
+**Your music in Navidrome.** Click **It's in Navidrome** (gonic, Airsonic and other Subsonic servers work
+too). Type its address as you open it in your browser (for example `http://192.168.1.20:4533`), and the user
+name and password you sign in to it with; best an admin's, so Radio Booth can ask it to look for new files
+straight away. Shows become playlists of that user's. If your server has more than one library, click the one
+with your music. Then Radio Booth asks for the folder the DJ's breaks go into: see
+[With Navidrome](#with-navidrome-or-another-subsonic-server), which is worth reading first.
+
 **Your music in a folder.** Click **It's in a folder**. Type (or paste) the folder your music is in, and the
 folder for your shows; Radio Booth suggests both. To copy a folder's path, click the address bar in File Explorer,
 or in Finder select the folder, hold **Option** and choose **Copy as Pathname**. A shared folder on a NAS or
@@ -213,6 +220,34 @@ breaks that **Plex watches and this computer can write to**, so you set that up 
 If Radio Booth instead says to make a folder and a library, the `Radio Booth` library isn't in Plex yet (or has a
 different name). Do the Plex side above, then try again.
 
+### With Navidrome (or another Subsonic server)
+
+Radio Booth reads your library from Navidrome over the network, and makes each show a playlist there. Like
+Plex, it needs a folder for the DJ's breaks that **Navidrome reads and this computer can write to**.
+
+**On the Navidrome side** (Navidrome 0.58 or later):
+
+1. **Make a folder for the breaks**, outside your music folder: for example a `Radio Booth` folder next to
+   it on your NAS. If Navidrome runs in Docker, give its container that folder too, as it has your music
+   (for example `- /volume1/audio/radiobooth:/radiobooth:ro` under `volumes:`).
+2. **Add it as a library named exactly `Radio Booth`.** Signed in as an admin, open **Settings > Libraries**,
+   click **+**, name it `Radio Booth` and give the folder's path as Navidrome sees it (`/radiobooth` in the
+   example). Admins see every library; for any other user, open **Settings > Users**, click them and tick
+   `Radio Booth` under **Libraries**.
+
+Without a library of its own (an older Navidrome, or gonic with one music folder), Radio Booth can put the
+breaks in a `Radio Booth` folder inside your music folder instead. Shows work the same, but the DJ's breaks
+then show up among your albums, under your DJ's station name.
+
+**On the computer running Radio Booth:**
+
+1. **Connect to the shared folder and copy its path** (see [Copying a shared folder's path](#copying-a-shared-folders-path)).
+2. **Click It's in Navidrome**, sign in, and paste the path when Radio Booth asks where the breaks folder is.
+
+Navidrome notices new files in its folders by itself within seconds, so a show arrives even if Radio Booth's
+user isn't an admin; with an admin, Radio Booth also asks it to scan straight away. The people sharing your
+Radio Booth get their playlists in the same Navidrome account, made public so they see them in their own.
+
 ### With a folder
 
 1. **Connect to the shared folder your music is in, and copy its path** (see below).
@@ -291,7 +326,7 @@ and what it cost to make.
 
 Your music files never leave your computer, unless you ask to download a show on your phone: then that one
 show, mixed into one MP3, goes up to Radio Booth for your phone to fetch, and Radio Booth deletes it an hour
-after you download it (or after a day, if you don't). Radio Booth only ever connects out: to Plex, to Radio Booth, and to
+after you download it (or after a day, if you don't). Radio Booth only ever connects out: to Plex or Navidrome, to Radio Booth, and to
 GitHub to check for updates. Nothing on the internet, or on your home network, can connect in to your
 computer through it. Radio Booth's page is shown only on the computer Radio Booth runs on.
 

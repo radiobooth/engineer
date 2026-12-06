@@ -39,8 +39,12 @@ LIBRARY_GONE = (
 
 class NoSuchLibrary(PlexError):
     """The music library asked for by name isn't on this Plex server (renamed, removed, or another
-    server's). Asking again gets the same, so a show that picked it fails (see link.check_in) rather than
-    being made from another library."""
+    server's)."""
+
+
+class LibraryGone(NoSuchLibrary):
+    """The library a show picked (not the usual one) isn't there any more. Asking again gets the same, so the
+    show fails (see link.check_in), saying so, rather than being made from another library."""
 
     lasting = True
     report = LIBRARY_GONE

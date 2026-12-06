@@ -159,15 +159,20 @@ def test_the_plex_station_reads_the_library_a_show_asked_for(plex_setup, monkeyp
     # Never the breaks library, whatever is asked.
     assert st.catalog(library_asked="Radio Booth")["source"]["library"] == "Music- Classical"
     # Renamed or removed since: not another library, but a lasting problem that fails the show, saying why.
-    with pytest.raises(plex_source.NoSuchLibrary) as gone:
+    with pytest.raises(plex_source.LibraryGone) as gone:
         st.catalog(library_asked="Gone")
     assert gone.value.lasting and gone.value.report == plex_source.LIBRARY_GONE
     assert read == ["Music- Jazz", "Music- Classical", "Music- Classical", "Gone"]
+    # The usual library gone (renamed in Plex) is no pick of the listener's: retried, as before.
+    st = engine.station(plex_setup | {"music_library": "Gone"}, logs.append)
+    with pytest.raises(plex_source.NoSuchLibrary) as usual:
+        st.catalog()
+    assert not getattr(usual.value, "lasting", False)
 
 
 def test_a_show_whose_library_is_gone_fails_saying_so(dj):  # noqa: F811
     def catalog(during_scan=False, library_asked=None):
-        raise plex_source.NoSuchLibrary("No music library named 'Gone' on this Plex server.")
+        raise plex_source.LibraryGone("No music library named 'Gone' on this Plex server.")
 
     st = Station(catalog=catalog, deliver=lambda d: "x", log=lambda m: None, libraries=lambda: None)
     ask = {

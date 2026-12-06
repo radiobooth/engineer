@@ -170,11 +170,16 @@ def station(
                     )
                 )
 
-            # The library the show picked (never the breaks library). One renamed or removed since raises
-            # NoSuchLibrary, which fails the show with a sentence that says so: a show made from another
-            # library than the one picked would be a surprise.
-            asked = library_asked if library_asked and library_asked != library else None
-            read = read_from(asked or music)
+            # The library the show picked (never the breaks library). One renamed or removed since fails the
+            # show with a sentence that says so (LibraryGone): a show made from another library than the one
+            # picked would be a surprise. The usual one missing stays a problem that's retried, as before.
+            asked = library_asked if library_asked and library_asked not in (library, music) else None
+            try:
+                read = read_from(asked or music)
+            except plex_source.NoSuchLibrary as e:
+                if asked:
+                    raise plex_source.LibraryGone(str(e)) from None
+                raise
             # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
             plexworks.annotate(read[0], state.get("files", {}), plex)
             # A library Plex is still reading isn't a whole read: its arrivals wait for the next one.

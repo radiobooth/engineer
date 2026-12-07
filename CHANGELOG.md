@@ -4,6 +4,16 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.18
+
+- **Do I already own this? Ask your AI assistant.** With Radio Booth connected to Claude, ChatGPT or
+  Gemini, snap a photo of a CD or record in a shop and ask whether you have it. Your assistant asks Radio
+  Booth, and this computer looks in your music library and answers with what you have: which edition, how
+  many of its songs, and the artist's other albums if you don't have that one. Only what answers that
+  question leaves this computer: the matching albums and songs, that artist's other albums, or for a
+  misspelled name, similar artist names. The first check takes up to a minute; after that, a second or two.
+  This computer has to be on.
+
 ## 0.5.17
 
 - **Symphonies and other classical works stay whole, more reliably.** If your classical files have work and

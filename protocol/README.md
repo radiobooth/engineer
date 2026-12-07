@@ -7,12 +7,17 @@ repo so anyone can read exactly what leaves your machine. Version 0: expect chan
 | Schema | Direction | What it is |
 |---|---|---|
 | [`catalog`](catalog.schema.json) | your machine → service | Track metadata: title, artist (and every credited artist when a tag lists several), album and album artist, year and original release year, whether it's a compilation, genres, composers, a classical work and movement (name, number and how many) when the files are tagged with them, record label, length, MusicBrainz ids, when you added it (left out for tracks that came in with a bulk import, such as your server's first scan), play count and rating if your server has them, sonic analysis if your server has it, whether names came from folder and file names (no tags), and when each track was last in one of your Radio Booth shows. Never file paths: a music folder's tracks get ids that are keyed hashes of their paths. Names come from folder and file names only for a file with no title or artist tag, in a clean Artist/Album/01 Title layout, and such tracks say so (`from_path`). |
-| [`show-request`](show-request.schema.json) | you → service | The prompt, show length, DJ (personality, voice, your name for them) and your station name. |
+| [`show-request`](show-request.schema.json) | you → service | The prompt, show length, DJ (personality, voice, your name for them), your station name, and which of your music libraries to use when you pick one. |
 | [`show-package`](show-package.schema.json) | service → your machine | The running order: your track ids and the DJ breaks between them, each break with its audio file, transcript and fact sources. |
 
 The catalog is sent only when you ask for a show, and Booth DJ never keeps it: it's stored encrypted for that
 show only while the show is made (or while your own AI assistant puts it together), and deleted when the show
 is made, cancelled or times out (see [api.md](api.md#sending-the-catalog-for-a-show)).
+
+When your own AI assistant asks whether you have a record, Booth Engineer searches your library on your
+machine and sends only what answers that question (the matching albums and songs, the artist's other
+albums, or similar artist names for a misspelling), and Booth DJ keeps the answer only in
+memory, for a few minutes (see [api.md](api.md#is-this-in-my-collection)).
 
 Everything in this folder is Apache-2.0 ([LICENSE](LICENSE)), unlike the rest of Booth Engineer (GPL-3.0-or-later),
 so other clients and servers can implement the protocol under any license.
@@ -27,6 +32,9 @@ arrive later do. Both travel only inside the catalog, as each track's `in_shows`
 along with the catalog. They replace a music server's add dates and play counts, which aren't sent: those
 say when the server first scanned a track and how often that one player played it. Delete either file to
 start it over.
+
+Check-ins also name your music server's music libraries (their names only, such as "Music- Jazz"), so you can
+pick one for a show on your phone (see [api.md](api.md#check-in)).
 
 What never leaves your machine: file paths, your music server's address or token, and audio, with one
 exception: when you ask on your phone to download a show you've had delivered, Booth Engineer mixes that show

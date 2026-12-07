@@ -229,7 +229,7 @@ class App:
             "music": self.music(settings),
             "plex": {
                 "ready": plex_ready(settings),
-                "music": settings.get("music_library"),
+                "music": engine.setting(settings, "BOOTH_MUSIC_LIBRARY", "music_library"),
                 "url": settings.get("plex_url"),
                 "breaks_dir": settings.get("breaks_dir"),
             },
@@ -743,6 +743,9 @@ class App:
             self.setup.start_subsonic(
                 str(body.get("url") or ""), str(body.get("user") or ""), str(body.get("password") or "")
             )
+            return {}
+        if action == "library":
+            self.setup.change_library()
             return {}
         if action == "cancel":
             self.setup.cancel()

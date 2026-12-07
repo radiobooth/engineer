@@ -6,6 +6,18 @@ lines indented): that's what Radio Booth's page shows under "What's new".
 
 ## 0.5.18
 
+- **Do I already own this? Ask your AI assistant.** With Radio Booth connected to Claude, ChatGPT or
+  Gemini, snap a photo of a CD or record in a shop and ask whether you have it. Your assistant asks Radio
+  Booth, and this computer looks in your music library and answers with what you have: which edition, how
+  many of its songs, and the artist's other albums if you don't have that one. Only what answers that
+  question leaves this computer: the matching albums and songs, that artist's other albums, or for a
+  misspelled name, similar artist names. The first check takes up to a minute; after that, a second or two.
+  This computer has to be on.
+- **Pick a music library for each show.** If your music is split across several Plex libraries (jazz in one,
+  classical in another), your phone's new-show form now asks which one a show should come from, and your AI
+  assistant can pick one too, so there's no more switching Radio Booth over between shows. Radio Booth's page
+  also always shows which library it uses unless told otherwise, under Settings, and changing it no longer
+  means signing in to Plex again. Only the libraries' names leave this computer, never what's in them.
 - **Shows from Navidrome.** If your music is in Navidrome, choose **It's in Navidrome** on Radio Booth's page
   (or in `booth setup`), and sign in with its address, user name and password. Radio Booth reads your library
   from it (including classical work and movement tags, composers and your star ratings) and each show arrives

@@ -205,6 +205,7 @@ HTML = f"""<!doctype html>
         <p id="plex-text">Where's your music: in Plex, in Navidrome, or in a folder of music files?</p>
         <div class="actions" id="plex-actions"><button id="plex-go">It's in Plex</button>
           <button id="sub-go">It's in Navidrome</button>
+          <button class="quiet hidden" id="plex-signin">Sign in to Plex again</button>
           <button id="files-go">It's in a folder</button></div>
         <form class="hidden" id="sub-form">
           <label for="sub-url">Its address</label>
@@ -289,6 +290,11 @@ HTML = f"""<!doctype html>
 
   <section id="settings">
     <p class="label">Settings</p>
+    <div class="row hidden" id="row-music">
+      <div><b>Your music</b>
+        <p class="muted" id="music-text"></p></div>
+      <button class="quiet" id="music-change">Change</button>
+    </div>
     <div class="row" id="row-autostart">
       <div><b>Start when I sign in</b>
         <p class="muted">So shows arrive without opening anything. Recommended.</p></div>
@@ -515,7 +521,7 @@ function render(s) {
     : plexDone && files ? "Using the music in " + s.music.folder + ". Shows go to " + s.music.shows_folder + "."
     : plexDone && sub ? "Using your music in " + subName + " at " + subMusic.url + (subMusic.music ? ", library " + JSON.stringify(subMusic.music) : "")
       + ", signed in as " + JSON.stringify(subMusic.user) + ". The DJ's breaks go in " + subMusic.dest + "."
-    : plexDone ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "."
+    : plexDone ? (s.plex.music ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "." : "Using your Plex music library.")
     : st.step === "working" ? "Looking at your Plex server..."
     : st.step === "server" ? "Which Plex server has your music?"
     : st.step === "library" && st.kind === "subsonic" ? "Which library is your music in?"
@@ -531,6 +537,8 @@ function render(s) {
   show($("plex-actions"), (st.step === "idle" || st.step === "done") && !filesOpen && !subOpen);
   show($("plex-go"), !plexDone || changing);
   show($("sub-go"), !plexDone || changing);
+  // With Plex set up, Change Plex library picks another with the saved sign-in; this one signs in afresh
+  show($("plex-signin"), plexDone && !files && !sub && changing);
   show($("files-go"), !plexDone || changing);
   show($("files-form"), filesOpen);
   show($("sub-form"), subOpen);
@@ -543,7 +551,8 @@ function render(s) {
     choices.dataset.for = st.step + st.choices.join("|");
     choices.replaceChildren(...st.choices.map((c, i) => {
       const li = document.createElement("li");
-      li.append(button(c, () => post("choose", {index: i}).then(refresh).catch((x) => error("plex-error", x.message))));
+      const label = st.step === "library" && st.current && c === st.current ? c + " (in use now)" : c;
+      li.append(button(label, () => post("choose", {index: i}).then(refresh).catch((x) => error("plex-error", x.message))));
       return li;
     }));
   }
@@ -667,6 +676,11 @@ function render(s) {
     ? "Until you open Radio Booth again, or next time you sign in."
     : "Until you open Radio Booth again.";
   $("change").textContent = changing ? "Done" : "Change";
+  // Which music shows come from, always in sight (not only while setup is open)
+  show($("row-music"), s.music.ready);
+  $("music-text").textContent = files ? "The music in " + s.music.folder + "."
+    : (s.plex.music ? "Your Plex library " + JSON.stringify(s.plex.music) + "." : "Your Plex music library.") +
+      " If you have several, your phone can pick one for each show.";
 
   $("log").textContent = e.log.join("\n") || "Nothing yet.";
   // Only the text changes: the link stays put, so it keeps focus and clicks across refreshes.
@@ -1008,7 +1022,26 @@ function wire() {
     $("person-go").disabled = false;
     refresh();
   };
-  $("plex-go").onclick = async () => {
+  const pickLibrary = async () => {
+    error("plex-error", "");
+    changing = true;
+    try { await post("library"); } catch (x) { error("plex-error", x.message); }
+    refresh();
+  };
+  $("music-change").onclick = () => {
+    if (last && last.music.kind === "plex") return pickLibrary();
+    changing = true;
+    $(last && last.music.kind === "subsonic" ? "sub-go" : "files-go").click();
+  };
+  $("plex-signin").onclick = () => signInPlex();
+  $("plex-go").onclick = () => {
+    const s = last;
+    // The button says Change Plex library then (render): Plex is set up and still takes the sign-in
+    if (s && s.music.ready && s.music.kind === "plex" && s.engine.state !== "needs_plex" && changing)
+      return pickLibrary();
+    return signInPlex();
+  };
+  const signInPlex = async () => {
     error("plex-error", "");
     const w = window.open("about:blank", "_blank");  // opened now, while it's a click, so it isn't blocked
     try {

@@ -683,6 +683,7 @@ def test_setting_up_navidrome_on_the_page(navidrome, tmp_path):
         "choices": ["Music", "Jazz", "All of them"],
         "folder_hint": "",
         "kind": "subsonic",
+        "current": "",
     }
     setup.choose(0)
     assert setup.step == "folder" and "'Radio Booth' library in Navidrome" in setup.folder_hint
@@ -1073,3 +1074,28 @@ def test_setup_says_why_a_server_refused_a_sign_in_it_doesnt_take(monkeypatch):
     monkeypatch.setattr(SubsonicClient, "about", proxy)
     with pytest.raises(SetupError, match="proxy"):
         websetup.connect_subsonic("nash:4533", "thomas", "pw")
+
+
+def test_a_collection_check_reads_the_library_without_noting_history(tmp_path, monkeypatch):
+    for env in (
+        "SUBSONIC_URL",
+        "SUBSONIC_USER",
+        "SUBSONIC_PASSWORD",
+        "BOOTH_BREAKS_DIR",
+        "BOOTH_MUSIC_LIBRARY",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    server = Server()
+    server.add("s1", "One")
+    monkeypatch.setattr(engine, "SubsonicClient", lambda *a, **k: server)
+    noted = []
+    monkeypatch.setattr(engine.history, "annotate", lambda catalog, *a, **k: noted.append(1) or catalog)
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": "http://nash:4533",
+        "subsonic_user": "thomas",
+        "subsonic_password": "pw",
+        "breaks_dir": str(tmp_path),
+    }
+    station = engine.station(settings, lambda m: None)
+    assert [t["id"] for t in station.look()["tracks"]] == ["s1"] and noted == []

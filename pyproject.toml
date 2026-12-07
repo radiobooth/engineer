@@ -1,6 +1,6 @@
 [project]
 name = "radiobooth"
-version = "0.5.17"
+version = "0.5.18"
 description = "Radio Booth's home app: turns your own music library into radio shows, with an AI DJ between the songs."
 readme = "README.md"
 license = "GPL-3.0-or-later"

@@ -10,6 +10,7 @@ the phone. What's done is saved straight away, like `booth setup`.
 
 from __future__ import annotations
 
+import os
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -172,6 +173,8 @@ class WebSetup:
         self.kind = ""  # "plex" or "subsonic": what the steps under way are setting up
         self._subsonic: subsonic.SubsonicClient | None = None
         self._folders: list[dict] = []
+        self._only_library = False  # picking another music library with the Plex sign-in already saved
+        self.current = ""  # the music library in use, marked among the choices
 
     def cancel(self) -> None:
         with self._lock:
@@ -185,6 +188,7 @@ class WebSetup:
             "choices": self.choices,
             "folder_hint": self.folder_hint,
             "kind": self.kind,
+            "current": self.current,
         }
 
     def _check(self) -> None:
@@ -230,6 +234,50 @@ class WebSetup:
             self._background(wait)
             return url
 
+    def change_library(self) -> None:
+        """Pick another music library on the Plex server already set up, with its saved sign-in: no new Plex
+        sign-in, and the breaks library and folder stay as they are."""
+        with self._lock:
+            self.reset()
+            settings = config.load()
+            found, _ = engine.delivery_settings(settings)  # the environment wins, as it does for shows
+            url, token = found["url"], found["token"]
+            if engine.folder_mode(settings) or engine.subsonic_mode(settings) or not url or not token:
+                raise SetupError("Radio Booth isn't set up with Plex yet: choose It's in Plex.")
+            if os.environ.get("BOOTH_MUSIC_LIBRARY"):
+                raise SetupError(
+                    "BOOTH_MUSIC_LIBRARY is set where Radio Booth runs, and wins over this page: change the"
+                    " library there."
+                )
+            breaks = found["library"] or self._ob.BREAKS_LIBRARY
+            self.step = "working"
+            self._background(lambda: self._list_libraries(url, token, breaks, settings.get("music_library")))
+
+    def _list_libraries(self, url: str, token: str, breaks: str, current: str | None) -> None:
+        self._check()
+        try:
+            sections = music_sections(PlexClient(url, token))
+        except PlexAuthError:
+            raise SetupError(
+                "Plex no longer accepts Radio Booth's sign-in. Choose Sign in to Plex again."
+            ) from None
+        except PlexError as e:
+            raise SetupError(f"Couldn't read the libraries on your Plex server ({e}).") from None
+        self._check()
+        self._music = [s for s in sections if s.get("title") != breaks]
+        if not self._music:
+            raise SetupError("Your Plex server has no music library. Add your music to Plex, then try again.")
+        self._only_library, self.current = True, current or ""
+        self.choices = [s.get("title", "?") for s in self._music]
+        self.step = "library"
+
+    def _save_library(self, chosen: dict) -> None:
+        with self._lock:  # a cancel or a new sign-in can't slip in between the check and the save
+            self._check()
+            config.update({"music_library": chosen.get("title")})
+            self.step, self.error, self.choices, self.current = "done", "", [], ""
+        self._on_saved()
+
     def _signed_in(self, token: str) -> None:
         self._check()
         self.step = "working"
@@ -258,6 +306,9 @@ class WebSetup:
             self._background(lambda: self._use_server(self._servers[index]))
         elif step == "library" and self.kind == "subsonic":
             self._subsonic_library(index)
+        elif step == "library" and self._only_library:
+            self.step = "working"
+            self._background(lambda: self._save_library(self._music[index]))
         elif step == "library":
             self.step = "working"
             self._background(lambda: self._use_library(self._music[index]))

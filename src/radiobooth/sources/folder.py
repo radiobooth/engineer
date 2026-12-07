@@ -563,3 +563,21 @@ def build_catalog(
         "tracks": tracks_of(files, report),
     }
     return catalog, report
+
+
+def indexed_catalog(folder: str | Path, name: str, key: bytes, home: Path) -> dict:
+    """The catalog as the index has it now, without looking through the folder: for a collection check
+    (lookup.py), which mustn't hold up a show's read (or show a read on Booth's page) for a folder that the
+    app's own reads keep up to date."""
+    folder = music_root(folder)
+    index = open_index(folder, key, home)
+    try:
+        files = sorted(index.load().values(), key=lambda f: f.rel)
+    finally:
+        index.close()
+    return {
+        "protocol": "radiobooth/catalog@0",
+        "generated_at": history.stamp(),
+        "source": {"kind": "folder", "library": name},
+        "tracks": tracks_of(files, Report()),
+    }

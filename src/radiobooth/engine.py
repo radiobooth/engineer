@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
-from radiobooth import config, history, plexshare
+from radiobooth import config, history, lookup, plexshare
 from radiobooth.link import Link, LinkError, Station, shared_name
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
@@ -234,15 +234,28 @@ def station(
             log("Plex refused the sign-in Radio Booth started with; using the one saved by setup.")
             return step()
 
-    def catalog(during_scan: bool = False) -> dict:
+    def catalog(during_scan: bool = False, library_asked: str | None = None) -> dict:
         mark(True)
         try:
             state: dict = {}
-            read = signed_in(
-                lambda: plex_source.build_catalog(
-                    plex, music, exclude=library, during_scan=during_scan, state=state
+
+            def read_from(name: str | None):
+                return signed_in(
+                    lambda: plex_source.build_catalog(
+                        plex, name, exclude=library, during_scan=during_scan, state=state
+                    )
                 )
-            )
+
+            # The library the show picked (never the breaks library). One renamed or removed since fails the
+            # show with a sentence that says so (LibraryGone): a show made from another library than the one
+            # picked would be a surprise. The usual one missing stays a problem that's retried, as before.
+            asked = library_asked if library_asked and library_asked != library else None
+            try:
+                read = read_from(asked or music)
+            except plex_source.NoSuchLibrary as e:
+                if asked:  # picked, even when it's also the usual one
+                    raise plex_source.LibraryGone(str(e)) from None
+                raise
             # Work tags from the files themselves, for albums that look classical (Plex doesn't keep them).
             plexworks.annotate(read[0], state.get("files", {}), plex)
             # A library Plex is still reading isn't a whole read: its arrivals wait for the next one.
@@ -253,6 +266,15 @@ def station(
                 where=plex.base_url,
                 also=state.get("unused", ()),
             )
+        finally:
+            mark(False)
+
+    def look() -> dict:
+        """The library for a collection check (lookup.py): no history noted, and no classical work tags
+        read from files (Plex's own titles are enough to find a record)."""
+        mark(True)
+        try:
+            return signed_in(lambda: plex_source.build_catalog(plex, music, exclude=library))[0]
         finally:
             mark(False)
 
@@ -310,15 +332,56 @@ def station(
             return playlist_target.phone_copy(made, into)
         return signed_in(lambda: plex_target.one_file(plex, dest.expanduser(), into, show_id, title)).path
 
+    def libraries() -> dict | None:
+        """The music libraries shows can be made from, and the usual one, for check-ins (see `Libraries`)."""
+        # Said even when there's no choice (one library, or none), so Booth DJ forgets an earlier choice. Not
+        # through signed_in: a refusal here (Plex restarting, say) is no reason to ask for a new sign-in.
+        names = plex_source.library_names(plex, exclude=library)
+        return {"libraries": names, "library": music}
+
     return Station(
         scratch=lambda: copies_folder(settings),
         catalog=catalog,
+        look=look,
         deliver=deliver_show,
         log=log,
         one_file=one_file,
         busy=mark,
         mixing=playlist_target.MIXING,
+        libraries=Libraries(libraries),
     )
+
+
+class Libraries:
+    """What a check-in says about the music libraries this computer can make shows from (protocol/api.md).
+    Read from the music server now and then, on a thread of its own so a slow or switched-off server never
+    holds a check-in up, and the last one read kept while the server can't be reached, so the phone page's
+    choice doesn't come and go. A check-in before the first read says nothing about them."""
+
+    EVERY_S = 600
+    RETRY_S = 60  # after a read that failed
+
+    def __init__(self, read: Callable[[], dict | None], clock: Callable[[], float] = time.monotonic):
+        self.read, self.clock = read, clock
+        self.said: dict | None = None
+        self.at: float | None = None
+        self._reading: threading.Thread | None = None
+
+    def __call__(self) -> dict | None:
+        now = self.clock()
+        if (self.at is None or now - self.at >= self.EVERY_S) and not (
+            self._reading and self._reading.is_alive()
+        ):
+            self.at = now
+            self._reading = threading.Thread(target=self._read, name="booth-libraries", daemon=True)
+            self._reading.start()
+        return self.said
+
+    def _read(self) -> None:
+        try:
+            self.said = self.read()
+        except Exception:  # noqa: BLE001 - Plex off, say: check-ins go on with what was read before
+            self.at = self.clock() - self.EVERY_S + self.RETRY_S  # and it's read again sooner
 
 
 def archived(show_id: str) -> bool:
@@ -438,6 +501,22 @@ def subsonic_station(
         finally:
             mark(False)
 
+    def look() -> dict:
+        """The library for a collection check (lookup.py): no history noted."""
+        mark(True)
+        try:
+            return signed_in(
+                lambda: subsonic_source.build_catalog(
+                    client,
+                    music or found["music"],
+                    found["library"],
+                    lambda: break_sizes(dest),
+                    during_scan=True,
+                )
+            )[0]
+        finally:
+            mark(False)
+
     def deliver_show(show_dir: Path) -> str:
         mark(True)
         try:
@@ -473,6 +552,7 @@ def subsonic_station(
         one_file=one_file,
         busy=mark,
         mixing=playlist_target.MIXING,
+        look=look,
     )
 
 
@@ -515,6 +595,15 @@ def folder_station(
         finally:
             mark(False)
 
+    def look() -> dict:
+        """The library for a collection check (lookup.py), as the folder's index has it: no history noted,
+        and no read of the folder (the app's own reads keep the index up to date)."""
+        if reading and reading():
+            raise FolderBusy("Radio Booth is still reading your music folder.")
+        return folder_source.indexed_catalog(
+            found["music"], settings.get("library_name") or "Music", config.folder_key(), home
+        )
+
     def deliver_show(show_dir: Path) -> str:
         mark(True)
         try:
@@ -551,6 +640,7 @@ def folder_station(
     return Station(
         scratch=lambda: shows.resolve() / playlist_target.COPIES,
         catalog=catalog,
+        look=look,
         deliver=deliver_show,
         log=log,
         one_file=one_file,
@@ -803,8 +893,8 @@ class _WatchedLink(Link):
         super().__init__(server, token)
         self._on_checkin = on_checkin
 
-    def checkin(self, waiting: dict[str, str] | None = None) -> dict:
-        reply = super().checkin(waiting)
+    def checkin(self, waiting: dict[str, str] | None = None, libraries: dict | None = None) -> dict:
+        reply = super().checkin(waiting, **({"libraries": libraries} if libraries else {}))
         self._on_checkin()
         return reply
 
@@ -865,6 +955,7 @@ class Engine:
         with self._control:
             previous = self._thread
             self._stop.set()
+            lookup.stop_all()  # listening for collection checks starts again with the new settings
             self.state = STARTING  # settings may have changed (signed in again, paired again): look afresh
             self.unpaired = set()
             self._stop = threading.Event()
@@ -878,6 +969,7 @@ class Engine:
         with self._control:
             thread, self._thread = self._thread, None
             self._stop.set()
+            lookup.stop_all()
         if thread is not None:  # each start waits for the one before it, so the newest is the last to end
             thread.join(wait)
 
@@ -1041,6 +1133,7 @@ class Engine:
                 if people:
                     names = ", ".join(p["name"] for p in people)
                     self.log(f"Also making shows for {names}.")
+                lookup.stop_all()  # listening for collection checks from earlier desks ends: these take over
                 run_desks(found_desks, sleep=sleep, unpaired=unpaired)
             except _Stopped:
                 break

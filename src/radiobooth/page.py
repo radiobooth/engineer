@@ -678,7 +678,11 @@ function render(s) {
   $("change").textContent = changing ? "Done" : "Change";
   // Which music shows come from, always in sight (not only while setup is open)
   show($("row-music"), s.music.ready);
+  const subSet = s.music.subsonic || {};
   $("music-text").textContent = files ? "The music in " + s.music.folder + "."
+    : s.music.kind === "subsonic" ? (subSet.music ? "Your " + (s.music.server_name || "music server") + " library "
+      + JSON.stringify(subSet.music) + "." : "All your music in " + (s.music.server_name || "your music server") + ".")
+      + " If you have several libraries, your phone can pick one for each show."
     : (s.plex.music ? "Your Plex library " + JSON.stringify(s.plex.music) + "." : "Your Plex music library.") +
       " If you have several, your phone can pick one for each show.";
 

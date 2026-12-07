@@ -50,9 +50,10 @@ their Plex user on Booth's page, Booth Engineer then shares each of their new pl
 ## Check-in
 
 `POST /v0/checkin` `{"version": "0.0.1", "delivers_to": "plex"}` about once a minute: Booth Engineer's
-version, and where it puts finished shows, `"plex"` (a Plex playlist) or `"playlist"` (a playlist file in the
-Booth shows folder, for music in a plain folder), so Booth DJ's pages can say where a show arrives.
-`delivers_to` is optional; versions before 0.3.0 don't send it.
+version, and where it puts finished shows, `"plex"` (a Plex playlist), `"subsonic"` (a playlist in Navidrome
+or another Subsonic-API server, from 0.5.18) or `"playlist"` (a playlist file in the Booth shows folder, for
+music in a plain folder), so Booth DJ's pages can say where a show arrives. `delivers_to` is optional;
+versions before 0.3.0 don't send it.
 
 When a show asked for is held back on this computer, the check-in also says why, by show id:
 `"waiting": {"show_...": "library_scanning"}` while Plex is still scanning the music library, or
@@ -88,7 +89,7 @@ The reply also carries `"name"`: this computer's name as the listener's phone pa
 Engineer keeps it for its own page (for its own account only; a person sharing it is under "NAME (shared)").
 Booth DJ before December 2026 doesn't send it.
 
-A computer whose music is in a music server with several music libraries (Plex) also says which ones a show
+A computer whose music is in a music server with several music libraries (Plex, Navidrome) also says which ones a show
 can be made from, by name, and which one it uses unless a show asks for another (the one picked in setup):
 `"libraries": ["Music- Jazz", "Music- Classical"], "library": "Music- Classical"`. That's the libraries'
 names only, never what's in them, and never the library that holds the DJ's breaks. Booth Engineer reads them

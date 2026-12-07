@@ -14,8 +14,12 @@
       "required": ["kind"],
       "additionalProperties": false,
       "properties": {
-        "kind": {"enum": ["plex", "navidrome", "folder"]},
-        "library": {"type": "string", "description": "Library or section name, e.g. \"Music\"."}
+        "kind": {
+          "enum": ["plex", "navidrome", "subsonic", "folder"],
+          "description": "Plex, a Subsonic-API server (Navidrome, gonic and others; \"navidrome\" was reserved before and is never sent), or a folder of music files."
+        },
+        "library": {"type": "string", "description": "Library or section name, e.g. \"Music\"."},
+        "server": {"type": "string", "description": "For kind subsonic: what the server says it is (the type in its getOpenSubsonicExtensions reply), e.g. \"navidrome\" or \"gonic\"."}
       }
     },
     "tracks": {"type": "array", "items": {"$ref": "#/$defs/track"}},

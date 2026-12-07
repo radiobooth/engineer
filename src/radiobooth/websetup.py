@@ -2,7 +2,9 @@
 
 Each step runs in the background and the page asks for `state()` every second or two. Music first: either
 sign in on Plex's own page, pick the server and music library if there's a choice, and the breaks library is
-found or made; or name a folder of music files and the folder for Booth's shows. Then the pairing code from
+found or made; or sign in to Navidrome (or another Subsonic server) with its address, user name and
+password, pick the music library if there's a choice, and name the breaks folder; or name a folder of music
+files and the folder for Booth's shows. Then the pairing code from
 the phone. What's done is saved straight away, like `booth setup`.
 """
 
@@ -16,6 +18,7 @@ from pathlib import Path
 from radiobooth import config, engine, onboard
 from radiobooth.link import Link, LinkError
 from radiobooth.onboard import SetupError
+from radiobooth.sources import subsonic
 from radiobooth.sources.plex import PlexAuthError, PlexClient, PlexError, music_sections
 from radiobooth.targets.plex import watched_folder
 
@@ -32,10 +35,82 @@ def plex_ready(settings: dict) -> bool:
 
 
 def music_ready(settings: dict) -> bool:
-    """Booth knows where the music is and where shows go: in Plex, or in folders."""
+    """Booth knows where the music is and where shows go: in Plex, a Subsonic server, or in folders."""
     if engine.folder_mode(settings):
         return not engine.folder_settings(settings)[1]
+    if engine.subsonic_mode(settings):
+        return not engine.subsonic_settings(settings)[1]
     return plex_ready(settings)
+
+
+BREAKS_LIBRARY = onboard.BREAKS_LIBRARY  # a Subsonic server's library for the breaks is found by this name
+ALL_LIBRARIES = "All of them"
+
+
+def connect_subsonic(url: str, user: str, password: str) -> tuple[subsonic.SubsonicClient, list[dict]]:
+    """Sign in to a Subsonic server and list its music folders (libraries). SetupError says what's wrong."""
+    url, user = url.strip(), user.strip()
+    if not url:
+        raise SetupError("Type your music server's address, such as http://192.168.1.20:4533.")
+    if not user or not password:
+        raise SetupError("Type the user name and password you sign in to your music server with.")
+    client = subsonic.SubsonicClient(url, user, password, timeout=15)
+    try:
+        client.about()
+        folders = subsonic.music_folders(client)
+    except PlexAuthError as e:
+        if getattr(e, "code", None) in (None, subsonic.WRONG_SIGN_IN) and getattr(e, "status", None) != 401:
+            raise SetupError(
+                "Your music server didn't accept that user name and password. Type them as you sign in to it."
+            ) from None
+        why = (
+            "HTTP 401: something in front of it, such as a proxy, asked for a sign-in"
+            if getattr(e, "status", None) == 401
+            else str(e)
+        )
+        raise SetupError(f"Your music server refused Radio Booth's sign-in ({why}).") from None
+    except PlexError as e:
+        raise SetupError(f"Radio Booth couldn't connect to your music server ({e}).") from None
+    return client, folders
+
+
+def subsonic_breaks_hint(name: str, breaks: dict | None) -> str:
+    """What the page and `booth setup` ask about the breaks folder."""
+    if breaks:
+        return (
+            f"Radio Booth puts the DJ's breaks in the folder of your {breaks['name']!r} library in {name}."
+            " Where is that folder from this computer? (Copy its path from File Explorer or Finder; on a"
+            " NAS, the shared folder as this computer reaches it.)"
+        )
+    return (
+        f"Radio Booth puts the DJ's breaks in a folder {name} reads: best a library of its own named"
+        f" {BREAKS_LIBRARY!r}, so they stay out of your albums, else a folder inside your music folder. Where"
+        " is that folder from this computer? Radio Booth makes it if it isn't there."
+    )
+
+
+def check_breaks_dir(path: str, existing: bool) -> Path:
+    """The breaks folder typed in, made if `existing` isn't required (a folder inside the music folder)."""
+    path = path.strip().strip('"')
+    where = Path(path).expanduser()
+    if not path or not where.is_absolute():
+        raise SetupError("Type the folder's full path.")
+    if existing and not where.is_dir():
+        raise SetupError(
+            "That folder isn't reachable from here. Check it's shared and connected, then try again."
+        )
+    if not where.parent.is_dir():  # only the last folder is made: never a share that isn't connected
+        raise SetupError(
+            "That folder isn't reachable from here. Check it's shared and connected, then try again."
+        )
+    try:
+        where.mkdir(exist_ok=True)
+        probe = where / ".radiobooth-check"
+        probe.write_bytes(b"")
+        probe.unlink()
+    except OSError as e:
+        raise SetupError(f"Radio Booth can't write in {where} ({e.strerror or e}).") from None
+    return where
 
 
 SHOWS_FOLDER = "Radio Booth shows"
@@ -95,6 +170,9 @@ class WebSetup:
         self._sections: list[dict] = []
         self._breaks: dict | None = None
         self._chosen: dict | None = None
+        self.kind = ""  # "plex" or "subsonic": what the steps under way are setting up
+        self._subsonic: subsonic.SubsonicClient | None = None
+        self._folders: list[dict] = []
         self._only_library = False  # picking another music library with the Plex sign-in already saved
         self.current = ""  # the music library in use, marked among the choices
 
@@ -109,6 +187,7 @@ class WebSetup:
             "sign_in_url": self.sign_in_url,
             "choices": self.choices,
             "folder_hint": self.folder_hint,
+            "kind": self.kind,
             "current": self.current,
         }
 
@@ -141,6 +220,7 @@ class WebSetup:
         """Start a Plex sign-in; returns the Plex page for the person to sign in on."""
         with self._lock:
             self.reset()
+            self.kind = "plex"
             client_id = config.plex_client_id()
             self._client_id = client_id
             pin, url = self._ob.start_sign_in(client_id)
@@ -162,7 +242,7 @@ class WebSetup:
             settings = config.load()
             found, _ = engine.delivery_settings(settings)  # the environment wins, as it does for shows
             url, token = found["url"], found["token"]
-            if engine.folder_mode(settings) or not url or not token:
+            if engine.folder_mode(settings) or engine.subsonic_mode(settings) or not url or not token:
                 raise SetupError("Radio Booth isn't set up with Plex yet: choose It's in Plex.")
             if os.environ.get("BOOTH_MUSIC_LIBRARY"):
                 raise SetupError(
@@ -224,6 +304,8 @@ class WebSetup:
         if step == "server":
             self.step = "working"
             self._background(lambda: self._use_server(self._servers[index]))
+        elif step == "library" and self.kind == "subsonic":
+            self._subsonic_library(index)
         elif step == "library" and self._only_library:
             self.step = "working"
             self._background(lambda: self._save_library(self._music[index]))
@@ -292,6 +374,10 @@ class WebSetup:
     def use_folder(self, path: str) -> None:
         if self.step != "folder":
             raise SetupError("Radio Booth isn't asking for a folder right now.")
+        if self.kind == "subsonic":
+            client = self._subsonic
+            self._save_subsonic(check_breaks_dir(path, existing=self._breaks is not None), client)
+            return
         path = path.strip().strip('"')
         if not path or not Path(path).is_dir():
             raise SetupError(
@@ -311,6 +397,52 @@ class WebSetup:
                     "breaks_library": self._ob.BREAKS_LIBRARY,
                     "breaks_dir": breaks_dir,
                     "music_source": "plex",
+                }
+            )
+            self.step, self.error, self.choices = "done", "", []
+        self._on_saved()
+
+    # Navidrome and other Subsonic servers
+
+    def start_subsonic(self, url: str, user: str, password: str) -> None:
+        """Sign in to a Subsonic server; then the music library is picked if there's a choice, and the breaks
+        folder asked for (the server can't say where its folders are as this computer sees them)."""
+        client, folders = connect_subsonic(url, user, password)
+        with self._lock:
+            self.reset()
+            self.kind, self._subsonic, self._folders = "subsonic", client, folders
+            self._breaks = next((f for f in folders if f["name"] == BREAKS_LIBRARY), None)
+            music = [f for f in folders if f is not self._breaks]
+            self._music = music
+            if len(music) > 1:
+                self.choices = [f["name"] for f in music] + [ALL_LIBRARIES]
+                self.step = "library"
+            else:
+                self._chosen = music[0] if music else None
+                self._ask_breaks()
+
+    def _subsonic_library(self, index: int) -> None:
+        self._chosen = self._music[index] if index < len(self._music) else None  # None: all of them
+        self._ask_breaks()
+
+    def _ask_breaks(self) -> None:
+        self.folder_hint = subsonic_breaks_hint(self._subsonic.name, self._breaks)
+        self.step = "folder"
+
+    def _save_subsonic(self, breaks_dir: Path, client) -> None:
+        with self._lock:  # signed in again in another window meanwhile: that sign-in's choices aren't these
+            if self.kind != "subsonic" or client is None or self._subsonic is not client:
+                raise SetupError("Radio Booth isn't asking for a folder right now.")
+            config.update(
+                {
+                    "subsonic_url": client.base_url,
+                    "subsonic_user": client.user,
+                    "subsonic_password": client.password,
+                    "subsonic_kind": client.about()["type"],
+                    "music_library": self._chosen["name"] if self._chosen else None,
+                    "breaks_library": self._breaks["name"] if self._breaks else None,
+                    "breaks_dir": str(breaks_dir),
+                    "music_source": "subsonic",
                 }
             )
             self.step, self.error, self.choices = "done", "", []

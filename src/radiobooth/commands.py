@@ -95,6 +95,16 @@ def status(args: argparse.Namespace) -> int:
         else:
             say(f"Music: the folder {found['music']}")
             say(f"Shows go into: {found['shows']}, as playlists")
+    elif engine.subsonic_mode(settings):
+        found, missing = engine.subsonic_settings(settings)
+        name = engine.server_name(settings)
+        if missing:
+            say(f"Music: {name}, not set up yet (missing {', '.join(missing)}). Run `booth setup`.")
+        else:
+            library = f", library {found['music']!r}" if found["music"] else ""
+            say(f"Music: {name} at {found['url']} as {found['user']!r}{library}")
+            breaks = f"its {found['library']!r} library" if found["library"] else "a folder it reads"
+            say(f"Shows go into: {name}, with the DJ's breaks in {breaks} ({found['dest']})")
     else:
         found, missing = engine.delivery_settings(settings)
         library = engine.setting(settings, "BOOTH_MUSIC_LIBRARY", "music_library")
@@ -118,8 +128,9 @@ def status(args: argparse.Namespace) -> int:
     else:
         say("Account: not connected yet. Run `booth pair` with a code from your phone.")
     people = config.people(settings)
+    plex_shares = not engine.subsonic_mode(settings)
     for p in people:
-        user = p.get("plex_user")
+        user = p.get("plex_user") if plex_shares else None
         say(
             f"Also makes shows for: {p['name']}"
             + (f" (shared with Plex user {user['title']})" if user else "")
@@ -170,16 +181,19 @@ def can_act(show: dict) -> bool:
     return not show.get("for_computer") and show.get("status") == "delivered" and bool(show.get("on_disk"))
 
 
-def describe(show: dict, folder: bool) -> str:
+def describe(show: dict, folder: bool, server: str = "Plex") -> str:
+    """How a show stands, as the page says it. `server`: where shows go when not to a folder (Plex,
+    Navidrome...)."""
     here = folder and not show.get("for_computer")
     status = show.get("status")
     text = (here and FOLDER_STATUS.get(status)) or SHOW_STATUS.get(status) or str(status)
+    text = text.replace("Plex", server) if not show.get("for_computer") else text
     if show.get("waiting_for_earlier"):
         text = "Up next, after your earlier show"
     if not show.get("for_computer") and status == "delivered" and show.get("archived"):
         text = "Archived as one file, in the Archive folder"
     elif not show.get("for_computer") and status == "delivered" and show.get("on_disk") is False:
-        text = "Removed from your shows folder" if here else "Removed from Plex"
+        text = "Removed from your shows folder" if here else f"Removed from {server}"
     elif status == "delivered" and show.get("playlist"):
         text += f": {show['playlist']}"
     if status == "failed" and show.get("error"):
@@ -238,8 +252,9 @@ def pick_show(app, who: str | None, which: str, sure: bool = False) -> dict:
             # Older than the list goes: its breaks may still be here, so let the action look for them.
             return {"show_id": which, "title": "", "status": "delivered", "on_disk": True}
     if not can_act(show):
-        folder = engine.folder_mode(config.load())
-        raise SetupError(f"That show isn't here to do that with ({describe(show, folder).lower()}).")
+        settings = config.load()
+        what = describe(show, engine.folder_mode(settings), engine.server_name(settings))
+        raise SetupError(f"That show isn't here to do that with ({what[:1].lower() + what[1:]}).")
     return show
 
 
@@ -263,7 +278,8 @@ def shows(args: argparse.Namespace) -> int:
 
 
 def list_shows(app, who: str | None, whose: str, every: bool = False, person: str | None = None) -> int:
-    folder = engine.folder_mode(config.load())
+    settings = config.load()
+    folder, server = engine.folder_mode(settings), engine.server_name(settings)
     got = app.shows(who, every)
     listed = got["shows"]
     if not listed:
@@ -274,7 +290,7 @@ def list_shows(app, who: str | None, whose: str, every: bool = False, person: st
     for i, s in enumerate(listed, 1):
         say(f"{i}. {s.get('title') or s.get('prompt') or 'A show'}")
         minutes = f"{s['minutes']} min · " if s.get("minutes") else ""
-        say(f"   {describe(s, folder)}")
+        say(f"   {describe(s, folder, server)}")
         say(f"   {minutes}{ago(s.get('created_at'))} · {s.get('show_id')}")
     if any(can_act(s) for s in listed):
         say(
@@ -289,7 +305,8 @@ def list_shows(app, who: str | None, whose: str, every: bool = False, person: st
 
 
 def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) -> int:
-    where = "your shows folder" if engine.folder_mode(config.load()) else "Plex"
+    settings = config.load()
+    where = "your shows folder" if engine.folder_mode(settings) else engine.server_name(settings)
     name = show.get("playlist") or show.get("title") or show["show_id"]
     if not sure:
         if not sys.stdin.isatty():
@@ -314,7 +331,12 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
 
 
 def archive_show(app, show: dict, sure: bool = True, ask: Callable[[str], str] = input) -> int:
-    where = "your shows folder" if engine.folder_mode(config.load()) else "your Radio Booth library in Plex"
+    settings = config.load()
+    where = (
+        "your shows folder"
+        if engine.folder_mode(settings)
+        else f"your Radio Booth library in {engine.server_name(settings)}"
+    )
     name = show.get("playlist") or show.get("title") or show["show_id"]
     if not sure:
         if not sys.stdin.isatty():
@@ -462,6 +484,18 @@ def people(args: argparse.Namespace) -> int:
                 " they are."
             )
             return 0
+        settings = config.load()
+        if engine.folder_mode(settings) or engine.subsonic_mode(settings):
+            say(
+                "Sharing playlists with someone's own user is only for Plex."
+                + (
+                    f" In {engine.server_name(settings)}, {name}'s playlists are public, for everyone with an"
+                    " account there."
+                    if engine.subsonic_mode(settings)
+                    else ""
+                )
+            )
+            return 1
         return plex_user(app, who, name, args.user, args.nobody)
     except SetupError as e:
         return fail("people", str(e))
@@ -477,9 +511,12 @@ def list_people(app) -> int:
     own = settings.get("account_name")
     say(f"Radio Booth here makes shows for {own + ' (its own account)' if own else 'its own account'}")
     found = config.people(settings)
+    plex_shares = not engine.subsonic_mode(settings)
     for p in found:
-        user = p.get("plex_user")
+        user = p.get("plex_user") if plex_shares else None
         shared = f", shared with Plex user {user['title']}" if user else ""
+        if engine.subsonic_mode(settings):
+            shared = f", playlists public in {engine.server_name(settings)}"
         say(f"  and {p['name']} ({p['id']}{shared})")
     if not found:
         say("Add someone with their own Radio Booth account: booth people add, with a code from their phone.")
@@ -503,7 +540,8 @@ def add_person(app, code: str | None, ask: Callable[[str], str] = input) -> int:
     say(
         f"Radio Booth makes shows for {name} too now, from the same music, with their name before each title."
     )
-    if not engine.folder_mode(config.load()):
+    settings = config.load()
+    if not engine.folder_mode(settings) and not engine.subsonic_mode(settings):
         say(f"To share their playlists with their Plex user: booth people plex {name!r}")
     return 0
 

@@ -64,6 +64,16 @@ that user (`GET /api/servers/<server id>/shared_servers`). After each of that pe
 new playlist with them (`POST /api/v2/shared_items`), sending the user's id, your server's id, the playlist's
 id and its title, as Plex Web's "Grant Access" does.
 
+## Navidrome and other Subsonic servers
+
+With music in Navidrome (or gonic, Airsonic and other Subsonic-API servers), Booth Engineer talks only to
+that server, on your network, as a music app does: the Subsonic API with your user name and a salted hash of
+your password in each request (`t` and `s`), never the password itself, unless the server can't check those
+(an LDAP sign-in), when it sends the password hex-encoded as the API allows. The password is saved only in
+Booth Engineer's local config file. It reads song details (the catalog above, without file paths), makes and
+deletes the show playlists it delivered, asks the server to scan for new breaks, and fetches songs only to
+this computer, for a copy or one file you asked for.
+
 ## Updates
 
 The Booth app (Windows and Mac) asks GitHub every few hours for this repository's latest release:

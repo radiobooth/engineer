@@ -268,29 +268,26 @@ class App:
         folders = engine.folder_mode(settings)
         found, _ = engine.folder_settings(settings)
         music = default_music_folder()
-        return {
-            "kind": "folder" if folders else "plex",
+        out = {
+            "kind": "folder" if folders else "subsonic" if engine.subsonic_mode(settings) else "plex",
             "ready": music_ready(settings),
             "folder": found["music"] if folders else None,
             "shows_folder": found["shows"] if folders else None,
+            "server_name": None if folders else engine.server_name(settings),
             "suggest": {"music": str(music) if music else "", "shows": str(default_shows_folder())},
         }
+        if out["kind"] == "subsonic":  # never its password
+            sub, _ = engine.subsonic_settings(settings)
+            out["subsonic"] = {k: sub[k] for k in ("url", "user", "music", "library", "dest")}
+        return out
 
-    def _plex_shows(self, settings: dict) -> tuple[PlexClient, Path, str, Path] | None:
-        """For a Plex setup: its server, the breaks folder, the breaks library, and where copies go."""
-        if engine.folder_mode(settings):
+    def _plex_shows(self, settings: dict) -> tuple[engine.Server, Path] | None:
+        """For a music server's setup (Plex, Navidrome...): the server, and where copies go."""
+        server = engine.music_server(settings)  # set in the config or the environment
+        if server is None:
             return None
-        found, missing = engine.delivery_settings(settings)  # set in the config or the environment
-        if missing:
-            return None
-        copies = (
-            Path(
-                engine.setting(settings, "BOOTH_SHOWS_FOLDER", "shows_folder") or default_shows_folder()
-            ).expanduser()
-            / playlist_target.COPIES
-        )
-        client = PlexClient(found["url"], found["token"])
-        return client, Path(found["dest"]).expanduser(), found["library"], copies
+        shows = engine.setting(settings, "BOOTH_SHOWS_FOLDER", "shows_folder") or default_shows_folder()
+        return server, Path(shows).expanduser() / playlist_target.COPIES
 
     def remove_show(self, show_id: str, title: str = "") -> None:
         """Delete a show (never any music): its playlist file and breaks from the Booth shows folder, or its
@@ -301,14 +298,15 @@ class App:
             raise SetupError("Radio Booth can't remove that show here.")
         found = None
         if plex is not None:  # looking for an older show's playlist can take a while: not under the lock
-            client, dest, library, copies = plex
-            folder = plex_target.show_folder(dest, show_id, title)
+            server, copies = plex
+            client, dest, library, target = server.client, server.dest, server.library, server.target
+            folder = target.show_folder(dest, show_id, title)
             if folder is None:
                 raise SetupError("That show's breaks aren't in Radio Booth's breaks folder any more.")
             try:
-                found = plex_target.find_show(client, dest, show_id, title, folder)
+                found = target.find_show(client, dest, show_id, title, folder)
             except PlexError as e:
-                raise SetupError(f"Couldn't remove that show from Plex ({e}).") from None
+                raise SetupError(f"Couldn't remove that show from {server.name} ({e}).") from None
         # Under the copy lock, so a copy of this show can't start while it's being removed.
         with self._copy_lock:
             copying = self.copy
@@ -335,7 +333,7 @@ class App:
                     # A file an archive made before it failed would stay in the breaks library: gone before
                     # the refresh that drops the breaks.
                     playlist_target.drop_copies(dest / archive.ARCHIVE, show_id)
-                    plex_target.remove_found(client, dest, library, found)
+                    target.remove_found(client, dest, library, found)
                     gone = True
                     playlist_target.drop_copies(copies, show_id)
                     self._removed.add(show_id)
@@ -343,7 +341,7 @@ class App:
                         removed = [i for i in (config.load().get("plex_removed") or []) if i != show_id]
                         config.update({"plex_removed": (removed + [show_id])[-archive.KEPT :]})
             except PlexError as e:
-                raise SetupError(f"Couldn't remove that show from Plex ({e}).") from None
+                raise SetupError(f"Couldn't remove that show from {server.name} ({e}).") from None
             except OSError as e:
                 raise SetupError(f"Couldn't remove that show ({e.strerror or e}).") from None
             finally:
@@ -373,10 +371,11 @@ class App:
             if found is None:
                 raise SetupError("Radio Booth can't archive that show here.")
             return functools.partial(found, archive.Old(show_id, title))
-        target = plex_target if plex else playlist_target
+        target = plex[0].target if plex else playlist_target
         make = target.one_file if kind == "file" else target.copy_out
         if plex:
-            client, dest, _library, copies = plex
+            server, copies = plex
+            client, dest = server.client, server.dest
             if onboard.in_container() and not engine.setting(settings, "BOOTH_SHOWS_FOLDER", "shows_folder"):
                 raise SetupError(
                     "Radio Booth is running in a container, so a copy would stay inside it. Mount a folder "
@@ -528,7 +527,7 @@ class App:
                 for s in shows
                 if SHOW_ID.fullmatch(str(s.get("show_id")))
             }
-            here = plex_target.shows_here(plex[1], ids)
+            here = plex_target.shows_here(plex[0].dest, ids)
             for s in shows:
                 if s.get("show_id") in here:
                     s["on_disk"] = True
@@ -650,7 +649,10 @@ class App:
 
     def _plex(self) -> tuple[str, str]:
         """The owner's Plex sign-in and the breaks library's name."""
-        found, missing = engine.delivery_settings(config.load())
+        settings = config.load()
+        if engine.folder_mode(settings) or engine.subsonic_mode(settings):
+            raise SetupError("Sharing playlists with someone's own user is only for Plex.")
+        found, missing = engine.delivery_settings(settings)
         if missing:
             raise SetupError("Set up Plex first.")
         return found["token"], found["library"]
@@ -737,6 +739,11 @@ class App:
         """What a button on the page asks for. SetupError: something to tell the person."""
         if action == "plex":
             return {"url": self.setup.start_plex()}
+        if action == "subsonic":
+            self.setup.start_subsonic(
+                str(body.get("url") or ""), str(body.get("user") or ""), str(body.get("password") or "")
+            )
+            return {}
         if action == "library":
             self.setup.change_library()
             return {}

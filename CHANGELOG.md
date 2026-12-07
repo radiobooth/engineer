@@ -13,11 +13,18 @@ lines indented): that's what Radio Booth's page shows under "What's new".
   question leaves this computer: the matching albums and songs, that artist's other albums, or for a
   misspelled name, similar artist names. The first check takes up to a minute; after that, a second or two.
   This computer has to be on.
-- **Pick a music library for each show.** If your music is split across several Plex libraries (jazz in one,
-  classical in another), your phone's new-show form now asks which one a show should come from, and your AI
+- **Pick a music library for each show.** If your music is split across several Plex or Navidrome libraries
+  (jazz in one, classical in another), your phone's new-show form now asks which one a show should come from, and your AI
   assistant can pick one too, so there's no more switching Radio Booth over between shows. Radio Booth's page
   also always shows which library it uses unless told otherwise, under Settings, and changing it no longer
   means signing in to Plex again. Only the libraries' names leave this computer, never what's in them.
+- **Shows from Navidrome.** If your music is in Navidrome, choose **It's in Navidrome** on Radio Booth's page
+  (or in `booth setup`), and sign in with its address, user name and password. Radio Booth reads your library
+  from it (including classical work and movement tags, composers and your star ratings) and each show arrives
+  as a playlist there, ready in any Subsonic app on your phone. gonic, Airsonic and other Subsonic servers
+  work too. Copy, Make one file, Archive, Remove and downloading a show on your phone all work as with Plex.
+  The DJ's breaks go in a `Radio Booth` library of their own: see "With Navidrome" in the getting started
+  guide.
 
 ## 0.5.17
 

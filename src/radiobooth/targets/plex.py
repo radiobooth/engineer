@@ -408,12 +408,13 @@ def one_file(client, dest_root: Path, copies: Path, show_id: str, hint: str = ""
     return mix(client, show, copies, progress)
 
 
-def mix(client, show: PlexShow, copies: Path, progress=None):
-    """Mix a show `find_show` found (with its playlist) into `copies/<title>.mp3`: see one_file."""
+def mix(client, show: PlexShow, copies: Path, progress=None, items: list[Song] | None = None):
+    """Mix a show `find_show` found (with its playlist) into `copies/<title>.mp3`: see one_file. `items`:
+    its songs, when they aren't Plex's (`songs`), from another music server's target."""
     from radiobooth import render
     from radiobooth.targets import playlist
 
-    show_id, items = show.show_id, songs(show)
+    show_id, items = show.show_id, songs(show) if items is None else items
     fetch = [s for s in items if s.local is None]
     total = len(fetch) + 2 * len(items)
     copies.mkdir(parents=True, exist_ok=True)
@@ -443,7 +444,7 @@ def mix(client, show: PlexShow, copies: Path, progress=None):
                 continue
             ready.append(render.Item(path, s.label, s.kind, s.album, s.track))
         if not ready:
-            raise PlexError("None of this show's files could be fetched from Plex.")
+            raise PlexError(f"None of this show's files could be fetched from {server_name(client)}.")
         dj = next((s.artist for s in items if s.kind == "break" and s.artist), "") or "Radio Booth"
         covers = (render.cover_of(s.local) for s in items if s.kind == "break" and s.local)
         cover = next((c for c in covers if c), None)
@@ -455,6 +456,16 @@ def mix(client, show: PlexShow, copies: Path, progress=None):
         shutil.rmtree(work, ignore_errors=True)
     made.missing += missing
     return made
+
+
+def server_name(client) -> str:
+    """The music server's name, as the listener knows it: Plex, or (another target's client) Navidrome..."""
+    return getattr(client, "name", None) or "Plex"
+
+
+def refresh(client, library: str) -> None:
+    """Have Plex read the breaks library again (after breaks or an archived show changed in its folder)."""
+    client.get(f"/library/sections/{section_named(client, library)['key']}/refresh")
 
 
 def remove(client, dest_root: Path, library: str, show_id: str, hint: str = "") -> bool:
@@ -479,7 +490,7 @@ def remove_found(client, dest_root: Path, library: str, show: PlexShow) -> None:
                 raise
     shutil.rmtree(show.folder)
     try:  # so Plex drops the breaks from its breaks library
-        client.get(f"/library/sections/{section_named(client, library)['key']}/refresh")
+        refresh(client, library)
     except PlexAuthError:
         raise
     except PlexError:

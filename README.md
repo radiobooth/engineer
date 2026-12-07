@@ -91,14 +91,17 @@ Everything else runs in the container with `docker exec`, for example `docker ex
 
 Radio Booth's page (or `booth setup`) asks for two things:
 
-1. **Your music.** Choose **It's in Plex** and sign in to Plex (Radio Booth never sees your password), or
-   choose **It's in a folder** and name your music folder and a folder for your shows. With Plex, Radio Booth
-   adds a small `Radio Booth` library for the DJ's breaks, so they never mix into your music.
+1. **Your music.** Choose **It's in Plex** and sign in to Plex (Radio Booth never sees your password),
+   **It's in Navidrome** and sign in with its address, a user name and password (gonic and other Subsonic
+   servers work too), or **It's in a folder** and name your music folder and a folder for your shows. With
+   Plex, Radio Booth adds a small `Radio Booth` library for the DJ's breaks, so they never mix into your
+   music; with Navidrome, you add one
+   ([how](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#with-navidrome-or-another-subsonic-server)).
 2. **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code**, then type the
    code on the computer.
 
 When the light at the top of the page says **On air**, you're set. Ask for a show on your phone: it arrives
-under **Playlists** in Plex, or as a playlist in your shows folder.
+under **Playlists** in Plex or Navidrome, or as a playlist in your shows folder.
 
 Music on a NAS or another computer? Read
 [Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer)
@@ -120,7 +123,7 @@ artist's other albums, or for a misspelled name, similar artist names. Your musi
 one exception you ask for: downloading a show on your phone sends that one show, mixed into one MP3, and
 Radio Booth deletes it soon after.
 
-It only ever connects out: to Plex, to Radio Booth, and to GitHub for updates. Radio Booth's page is served
+It only ever connects out: to Plex or Navidrome, to Radio Booth, and to GitHub for updates. Radio Booth's page is served
 only to the computer it runs on (127.0.0.1, behind a random key), so nothing on your network can reach it.
 Exactly what is sent, and when, is in [`protocol/`](https://github.com/radiobooth/engineer/tree/main/protocol/).
 
@@ -209,8 +212,11 @@ booth run     # stays connected; leave it running
 ```
 
 For a music folder instead of Plex, set `BOOTH_SOURCE=folder`, `BOOTH_MUSIC_FOLDER` and `BOOTH_SHOWS_FOLDER`.
+For Navidrome or another Subsonic server, set `BOOTH_SOURCE=subsonic`, `SUBSONIC_URL`, `SUBSONIC_USER`,
+`SUBSONIC_PASSWORD` and `BOOTH_BREAKS_DIR`, and `BOOTH_BREAKS_LIBRARY="Radio Booth"` when the breaks have a
+library of their own (`BOOTH_MUSIC_LIBRARY` picks the music library; left out, every other one is read).
 
-Other commands: `booth index` writes your Plex catalog to a file so you can see exactly what would be sent,
+Other commands: `booth index` writes your library's catalog to a file so you can see exactly what would be sent,
 `booth deliver` puts a show folder into Plex by hand, and `booth --help` lists the rest.
 
 ## Development

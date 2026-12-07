@@ -20,8 +20,8 @@ NEEDS_SETUP, NEEDS_PAIRING, ALREADY_RUNNING = 3, 4, 5
 
 COMMANDS = {
     "setup": (
-        "Set up Radio Booth step by step: choose your music (in Plex or in a folder), connect to your Radio"
-        " Booth account."
+        "Set up Radio Booth step by step: choose your music (in Plex, Navidrome or a folder), connect to"
+        " your Radio Booth account."
     ),
     "index": "Read your music library and write a catalog file (nothing leaves this machine).",
     "scan": (
@@ -73,7 +73,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--library",
                 default=os.environ.get("BOOTH_MUSIC_LIBRARY") or None,
-                help="Plex music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
+                help="music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
             )
         if name == "scan":
             p.add_argument(
@@ -93,7 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
             )
         if name == "deliver":
             p.add_argument("show", help="show folder from Radio Booth (with show.json and breaks/)")
-            p.add_argument("--library", help="Plex library for breaks (default $BOOTH_BREAKS_LIBRARY)")
+            p.add_argument(
+                "--library", help="your music server's library for breaks (default $BOOTH_BREAKS_LIBRARY)"
+            )
             p.add_argument(
                 "--dest", help="that library's folder as seen from here (default $BOOTH_BREAKS_DIR)"
             )
@@ -121,7 +123,17 @@ def build_parser() -> argparse.ArgumentParser:
                 "--plex", action="store_const", const="plex", dest="source", help="your music is in Plex"
             )
             where.add_argument(
-                "--folder", metavar="MUSIC", help="your music is in this folder of music files (not in Plex)"
+                "--navidrome",
+                "--subsonic",
+                action="store_const",
+                const="subsonic",
+                dest="source",
+                help="your music is in Navidrome or another Subsonic server (gonic, Airsonic...)",
+            )
+            where.add_argument(
+                "--folder",
+                metavar="MUSIC",
+                help="your music is in this folder of music files (not in a music server)",
             )
             p.add_argument("--shows", metavar="FOLDER", help="with --folder: the folder your shows go into")
         if name == "status":
@@ -191,7 +203,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--library",
                 default=os.environ.get("BOOTH_MUSIC_LIBRARY") or None,
-                help="Plex music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
+                help="music library, if the server has more than one (default $BOOTH_MUSIC_LIBRARY)",
             )
             p.add_argument("--once", action="store_true", help="check in once and exit")
         if name == "app":
@@ -230,7 +242,10 @@ def remember(show_dir: Path, log) -> None:
 
 def index(args: argparse.Namespace) -> int:
     from radiobooth import catalog as catalogs
-    from radiobooth import history
+    from radiobooth import config, engine, history
+
+    if engine.subsonic_mode(config.load()):
+        return index_subsonic(args)
     from radiobooth.sources import plexworks
     from radiobooth.sources.plex import PlexClient, PlexError, build_catalog, music_sections, scanning
 
@@ -264,6 +279,49 @@ def index(args: argparse.Namespace) -> int:
         catalog, left_out, _ = catalogs.check(history.annotate(catalog, fresh=False, where=client.base_url))
         skipped += left_out
     except PlexError as e:
+        print(f"booth index: {e}", file=sys.stderr)
+        return 1
+    out = Path(args.output)
+    out.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tracks = catalog["tracks"]
+    print(
+        f"Wrote {len(tracks)} tracks from {catalog['source']['library']!r} to {out}"
+        f" ({skipped} left out: no title, artist or length, or details the catalog can't hold).",
+        file=sys.stderr,
+    )
+    print(f"Field coverage: {coverage(tracks)}", file=sys.stderr)
+    return 0
+
+
+def index_subsonic(args: argparse.Namespace) -> int:
+    """`booth index` for music in Navidrome or another Subsonic server."""
+    from radiobooth import catalog as catalogs
+    from radiobooth import config, engine, history
+    from radiobooth.sources import subsonic
+
+    found, missing = engine.subsonic_settings(config.load())
+    if missing:
+        print(f"booth index: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+        return 1
+    try:
+        client = subsonic.SubsonicClient(found["url"], found["user"], found["password"], kind=found["kind"])
+        state: dict = {}
+        dest = Path(found["dest"]).expanduser()
+        catalog, skipped = subsonic.build_catalog(
+            client,
+            args.library or found["music"],
+            found["library"],
+            lambda: engine.break_sizes(dest),
+            state=state,
+            during_scan=True,
+        )
+        if state.get("scanning"):
+            print(
+                f"booth index: {client.name} is still scanning; these are the songs so far.", file=sys.stderr
+            )
+        catalog, left_out, _ = catalogs.check(history.annotate(catalog, fresh=False, where=client.base_url))
+        skipped += left_out
+    except subsonic.PlexError as e:
         print(f"booth index: {e}", file=sys.stderr)
         return 1
     out = Path(args.output)
@@ -341,9 +399,34 @@ def delivery_settings(command: str, library: str | None, dest: str | None):
 
 
 def deliver(args: argparse.Namespace) -> int:
+    from radiobooth import config, engine
     from radiobooth.sources.plex import PlexClient, PlexError
     from radiobooth.targets.plex import deliver as deliver_to_plex
 
+    if engine.subsonic_mode(saved := config.load()):
+        found, missing = engine.subsonic_settings(saved)
+        if missing:
+            print(f"booth deliver: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+            return 1
+        server = engine.music_server(saved)
+        dest = Path(args.dest or found["dest"]).expanduser()
+        if not dest.is_dir():
+            print(f"booth deliver: {dest} isn't a folder here (is the share mounted?).", file=sys.stderr)
+            return 1
+        try:
+            result = server.target.deliver(
+                server.client, Path(args.show), args.library or server.library, dest
+            )
+        except PlexError as e:
+            print(f"booth deliver: {e}", file=sys.stderr)
+            return 1
+        remember(Path(args.show), lambda msg: print(f"booth deliver: {msg}", file=sys.stderr))
+        print(
+            f"Playlist {result.title!r} is in {server.name}: {result.tracks} tracks and {result.breaks}"
+            f" breaks (breaks in {result.folder}).",
+            file=sys.stderr,
+        )
+        return 0
     settings = delivery_settings("deliver", args.library, args.dest)
     if settings is None:
         return 1

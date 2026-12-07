@@ -477,20 +477,28 @@ def subsonic_station(
             )
             return step()
 
-    def catalog(during_scan: bool = False) -> dict:
+    def catalog(during_scan: bool = False, library_asked: str | None = None) -> dict:
         mark(True)
         try:
             state: dict = {}
-            read = signed_in(
-                lambda: subsonic_source.build_catalog(
-                    client,
-                    music or found["music"],
-                    found["library"],
-                    lambda: break_sizes(dest),
-                    state=state,
-                    during_scan=during_scan,
+            # The library the show picked (never the breaks library); one gone since fails the show, as on
+            # Plex (LibraryGone), rather than making it from another.
+            asked = library_asked if library_asked and library_asked != found["library"] else None
+            try:
+                read = signed_in(
+                    lambda: subsonic_source.build_catalog(
+                        client,
+                        asked or music or found["music"],
+                        found["library"],
+                        lambda: break_sizes(dest),
+                        state=state,
+                        during_scan=during_scan,
+                    )
                 )
-            )
+            except plex_source.NoSuchLibrary as e:
+                if asked:
+                    raise plex_source.LibraryGone(str(e)) from None
+                raise
             return history.annotate(
                 read[0],
                 who,
@@ -544,6 +552,11 @@ def subsonic_station(
             return playlist_target.phone_copy(made, into)
         return signed_in(lambda: subsonic_target.one_file(client, dest, into, show_id, title)).path
 
+    def libraries() -> dict | None:
+        """The libraries shows can be made from, and the usual one (None: all of them), for check-ins."""
+        names = subsonic_source.library_names(client, found["library"])
+        return {"libraries": names, "library": music or found["music"]}
+
     return Station(
         scratch=lambda: copies_folder(settings),
         catalog=catalog,
@@ -553,6 +566,7 @@ def subsonic_station(
         busy=mark,
         mixing=playlist_target.MIXING,
         look=look,
+        libraries=Libraries(libraries),
     )
 
 

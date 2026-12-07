@@ -1099,3 +1099,39 @@ def test_a_collection_check_reads_the_library_without_noting_history(tmp_path, m
     }
     station = engine.station(settings, lambda m: None)
     assert [t["id"] for t in station.look()["tracks"]] == ["s1"] and noted == []
+
+
+def test_a_show_can_pick_a_navidrome_library(tmp_path, monkeypatch):
+    from radiobooth.sources.plex import LibraryGone
+
+    for env in (
+        "SUBSONIC_URL",
+        "SUBSONIC_USER",
+        "SUBSONIC_PASSWORD",
+        "BOOTH_BREAKS_DIR",
+        "BOOTH_MUSIC_LIBRARY",
+    ):
+        monkeypatch.delenv(env, raising=False)
+    server = Server(
+        folders=[{"id": 1, "name": "Music"}, {"id": 2, "name": "Jazz"}, {"id": 3, "name": "Radio Booth"}]
+    )
+    server.add("s1", "One", folder=1)
+    server.add("j1", "Blue", folder=2)
+    monkeypatch.setattr(engine, "SubsonicClient", lambda *a, **k: server)
+    monkeypatch.setattr(engine.history, "annotate", lambda catalog, *a, **k: catalog)
+    settings = {
+        "music_source": "subsonic",
+        "subsonic_url": "http://nash:4533",
+        "subsonic_user": "thomas",
+        "subsonic_password": "pw",
+        "music_library": "Music",
+        "breaks_library": "Radio Booth",
+        "breaks_dir": str(tmp_path),
+    }
+    station = engine.station(settings, lambda m: None)
+    station.libraries.read()  # what the check-ins say, read now rather than on its thread
+    assert station.libraries.read() == {"libraries": ["Music", "Jazz"], "library": "Music"}
+    assert [t["id"] for t in station.catalog()["tracks"]] == ["s1"]
+    assert [t["id"] for t in station.catalog(library_asked="Jazz")["tracks"]] == ["j1"]
+    with pytest.raises(LibraryGone):
+        station.catalog(library_asked="Classical")

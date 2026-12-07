@@ -89,7 +89,7 @@ The reply also carries `"name"`: this computer's name as the listener's phone pa
 Engineer keeps it for its own page (for its own account only; a person sharing it is under "NAME (shared)").
 Booth DJ before December 2026 doesn't send it.
 
-A computer whose music is in a music server with several music libraries (Plex) also says which ones a show
+A computer whose music is in a music server with several music libraries (Plex, Navidrome) also says which ones a show
 can be made from, by name, and which one it uses unless a show asks for another (the one picked in setup):
 `"libraries": ["Music- Jazz", "Music- Classical"], "library": "Music- Classical"`. That's the libraries'
 names only, never what's in them, and never the library that holds the DJ's breaks. Booth Engineer reads them

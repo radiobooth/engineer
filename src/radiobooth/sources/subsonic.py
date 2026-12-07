@@ -28,6 +28,7 @@ from pathlib import Path
 from radiobooth import __version__
 from radiobooth.catalog import check
 from radiobooth.sources.plex import (
+    NoSuchLibrary,
     PlexAuthError,
     PlexError,
     PlexScanning,
@@ -104,6 +105,10 @@ SCANNING_FAILURE = (
     "Your music server was still reading your music, with no songs Radio Booth could use yet. Ask for the"
     " show again once it has finished."
 )
+
+
+class SubsonicNoSuchLibrary(SubsonicError, NoSuchLibrary):
+    """The music library asked for by name isn't on the server (renamed or removed)."""
 
 
 class SubsonicScanning(SubsonicError, PlexScanning):
@@ -599,13 +604,20 @@ def is_break(song: dict, sizes: set[int]) -> bool:
     return bool(isinstance(title, str) and BREAK_TITLE.fullmatch(title)) or ARCHIVE_GENRE in genres
 
 
+def library_names(client: SubsonicClient, breaks: str | None = None) -> list[str]:
+    """The names of the server's music libraries a show can be made from: every one but `breaks`."""
+    return [f["name"] for f in music_folders(client) if f["name"] != breaks]
+
+
 def pick_folders(folders: list[dict], library: str | None, breaks: str | None) -> list[dict]:
     """The music folders to read: the one named `library`, else all but the breaks library `breaks`."""
     if library:
         chosen = [f for f in folders if f["name"] == library or f["id"] == library]
         if not chosen:
             names = ", ".join(repr(f["name"]) for f in folders) or "none"
-            raise SubsonicError(f"No music library named {library!r} on your music server (it has {names}).")
+            raise SubsonicNoSuchLibrary(
+                f"No music library named {library!r} on your music server (it has {names})."
+            )
         return chosen[:1]
     rest = [f for f in folders if not breaks or f["name"] != breaks]
     return rest or folders

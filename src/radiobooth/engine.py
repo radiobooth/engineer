@@ -17,7 +17,7 @@ from collections import deque
 from collections.abc import Callable
 from pathlib import Path
 
-from radiobooth import config, history, plexshare
+from radiobooth import config, history, lookup, plexshare
 from radiobooth.link import Link, LinkError, Station, shared_name
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
@@ -192,6 +192,15 @@ def station(
         finally:
             mark(False)
 
+    def look() -> dict:
+        """The library for a collection check (lookup.py): no history noted, and no classical work tags
+        read from files (Plex's own titles are enough to find a record)."""
+        mark(True)
+        try:
+            return signed_in(lambda: plex_source.build_catalog(plex, music, exclude=library))[0]
+        finally:
+            mark(False)
+
     def deliver_show(show_dir: Path) -> str:
         mark(True)
         try:
@@ -256,6 +265,7 @@ def station(
     return Station(
         scratch=lambda: copies_folder(settings),
         catalog=catalog,
+        look=look,
         deliver=deliver_show,
         log=log,
         one_file=one_file,
@@ -354,6 +364,15 @@ def folder_station(
         finally:
             mark(False)
 
+    def look() -> dict:
+        """The library for a collection check (lookup.py), as the folder's index has it: no history noted,
+        and no read of the folder (the app's own reads keep the index up to date)."""
+        if reading and reading():
+            raise FolderBusy("Radio Booth is still reading your music folder.")
+        return folder_source.indexed_catalog(
+            found["music"], settings.get("library_name") or "Music", config.folder_key(), home
+        )
+
     def deliver_show(show_dir: Path) -> str:
         mark(True)
         try:
@@ -390,6 +409,7 @@ def folder_station(
     return Station(
         scratch=lambda: shows.resolve() / playlist_target.COPIES,
         catalog=catalog,
+        look=look,
         deliver=deliver_show,
         log=log,
         one_file=one_file,
@@ -700,6 +720,7 @@ class Engine:
         with self._control:
             previous = self._thread
             self._stop.set()
+            lookup.stop_all()  # listening for collection checks starts again with the new settings
             self.state = STARTING  # settings may have changed (signed in again, paired again): look afresh
             self.unpaired = set()
             self._stop = threading.Event()
@@ -713,6 +734,7 @@ class Engine:
         with self._control:
             thread, self._thread = self._thread, None
             self._stop.set()
+            lookup.stop_all()
         if thread is not None:  # each start waits for the one before it, so the newest is the last to end
             thread.join(wait)
 
@@ -876,6 +898,7 @@ class Engine:
                 if people:
                     names = ", ".join(p["name"] for p in people)
                     self.log(f"Also making shows for {names}.")
+                lookup.stop_all()  # listening for collection checks from earlier desks ends: these take over
                 run_desks(found_desks, sleep=sleep, unpaired=unpaired)
             except _Stopped:
                 break

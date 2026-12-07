@@ -25,7 +25,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from radiobooth import __version__
+from radiobooth import __version__, lookup
 from radiobooth.catalog import check as check_catalog
 
 USER_AGENT = f"radiobooth/{__version__}"
@@ -168,6 +168,8 @@ class Link:
         `libraries`: the music libraries a show can be made from, by name, and the usual one
         ({"libraries": [...], "library": "..."}; see Station.libraries)."""
         said: dict = {"version": __version__}
+        if lookup.ANSWERING:  # answers collection checks (lookup.py)
+            said["lookups"] = 1
         if self.delivers_to:
             said["delivers_to"] = self.delivers_to
         if waiting:
@@ -181,6 +183,24 @@ class Link:
         if isinstance(wait, bool) or not isinstance(wait, int | float) or wait != wait:
             wait = 60
         return {**reply, "shows": shows, "next_checkin_s": min(max(float(wait), 5.0), 3600.0)}
+
+    # Is this in my collection? (lookup.py)
+
+    def wait_lookups(self) -> dict:
+        """Questions from the listener's assistant, waiting up to Booth DJ's hold for one:
+        {"lookups": [...], "listen": bool}."""
+        _, data = self.post("/v0/lookups/wait", {})
+        items, wait = data.get("lookups", []), data.get("wait_s")
+        out = {"lookups": items if isinstance(items, list) else [], "listen": data.get("listen") is True}
+        if isinstance(wait, int | float) and not isinstance(wait, bool) and 0 < wait <= 300:
+            out["wait_s"] = float(wait)
+        return out
+
+    def answer_lookup(self, lookup_id: str, found: dict) -> None:
+        # "replace": a lone surrogate (Plex can send one, escaped, in a damaged tag) has no UTF-8 form.
+        body = json.dumps(found, ensure_ascii=False).encode("utf-8", "replace")
+        path = f"/v0/lookups/{urllib.parse.quote(lookup_id, safe='')}"
+        self._call("POST", path, body, {"Content-Type": "application/json"})
 
     def send_catalog(self, url: str, catalog: dict) -> None:
         # "replace": a lone surrogate (Plex can send one, escaped, in a damaged tag) has no UTF-8 form.
@@ -298,6 +318,9 @@ class Station:
     # {"libraries": [names], "library": the usual one, or None}, or None while not known yet (nothing said).
     # Never raises. `catalog` then takes `library_asked`, the one a show asked for.
     libraries: Callable[[], dict | None] | None = None
+    # The library's tracks for a collection check (lookup.py): the catalog as a show would read it, but
+    # without noting any history (the look sends nothing of it). None: `catalog` is used.
+    look: Callable[[], dict] | None = None
 
 
 # Shows being sent as one file, across restarts of the check-in loop (which make new Stations).
@@ -507,7 +530,7 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
     """One check-in and whatever it asks for. Returns how long to wait before the next one, and the backoff
     to carry: on network trouble it doubles, 10 s up to 5 minutes. Only a 401 (not paired) raises."""
     try:
-        sent = time.time()
+        sent, round_ = time.time(), lookup.current_round()
         libraries = station.libraries() if station.libraries else None
         # (Only said when there is something to say: a check-in from a folder of music never names one.)
         reply = link.checkin(waiting=dict(station.waiting), **({"libraries": libraries} if libraries else {}))
@@ -516,6 +539,7 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
                 station.named(reply["name"], sent)
             except (OSError, ValueError, TypeError) as e:  # the settings couldn't be saved (or are damaged)
                 station.log(f"Couldn't save this computer's new name ({e}).")
+        lookup.start(link, station, reply, round_)  # questions from the listener's assistant, on a thread
         asked = {item["show_id"] for item in reply["shows"] if item.get("action") == "send_catalog"}
         for show_id in set(station.waiting_since) - asked:  # made elsewhere, removed, or timed out
             forget(station, show_id)

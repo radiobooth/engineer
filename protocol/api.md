@@ -184,6 +184,60 @@ this computer doesn't pick it up within 10 minutes, takes more than an hour to m
 upload before its link runs out. Booth DJ offers **Get the file** only for shows delivered by Booth Engineer
 0.5.0 or later.
 
+## Is this in my collection?
+
+When the listener's own AI assistant asks Radio Booth whether they have a record (`check_collection`, through
+Booth DJ's MCP server), Booth DJ asks the listener's computers, since it never keeps their library. Each
+computer searches its own library, the same catalog a show would read, on this computer, and sends back only
+what matches. Booth DJ keeps the question and the answer in memory for a few minutes, while the assistant
+collects it, and never saves either.
+
+Booth Engineer says it can answer with `"lookups": 1` in each check-in. A check-in reply then carries any
+questions for it, and while its listener's lookups go on (10 minutes after the last question), `"listen":
+true`:
+
+```json
+{"next_checkin_s": 60, "shows": [], "listen": true,
+ "lookups": [{"id": "lk_...", "ask": {"artist": "Radiohead", "album": "OK Computer"}}]}
+```
+
+`ask` has one or more of `artist`, `album`, `title` (a song's or a work's) and `query` (any name or title, or
+a label), each up to 200 characters. Every word of each has to start a word in the matching fields (accents
+and punctuation aside). These words of a question may be left out when it has others: "the", "a", "an",
+"and", "&", "+", "feat", "feat.", "ft", "ft.", "featuring", "with" and "by".
+
+While it says `listen`, Booth Engineer also waits for questions on a thread of its own, so an answer takes a
+second or two rather than a check-in's minute: `POST /v0/lookups/wait` `{}`, which Booth DJ holds up to 25
+seconds, → `{"lookups": [...], "listen": true}` (the same items, as soon as there are any, or none). It asks
+again, at most once a second (or after `wait_s` seconds, when the reply has it: Booth DJ is busy and holds
+nothing, and check-ins hand questions over meanwhile), until `listen` is false, then goes back to check-ins only; it stops too when
+Booth is switched off. A question handed over and not answered within 20 seconds is handed over again.
+
+Booth Engineer answers each with `POST /v0/lookups/{id}` → `204`, or `404` once the question is gone (it waited
+too long). The answer, at most 200 KB:
+
+```json
+{"matches": [{"album": "OK Computer", "artist": "Radiohead", "year": 1997, "original_year": 1997,
+              "label": "Parlophone", "tracks": 12,
+              "matched_tracks": 1, "matched": [{"title": "Airbag", "disc_number": 1, "track_number": 1}]}],
+ "more": 0,
+ "artist_albums": [{"album": "Kid A", "artist": "Radiohead", "year": 2000, "tracks": 10}],
+ "artist_albums_more": 0,
+ "close_artists": ["Radiohead"]}
+```
+
+`matches`: up to 20 albums with what matched, best first (`more`: how many more matched). `artist` is the
+album artist ("Various Artists" for a compilation without one); `tracks` is how many of the album's songs
+are in the library; `discs` how many discs they're on, when more than one; `compilation` is there (true) for a
+various-artists album; `matched` lists up to 10 of the songs that matched, only when some of the album
+didn't, each with its title, its artist when that isn't the album's, and its disc and track number.
+Optional fields are left out when the tags don't have them; a song with no album is an entry without
+`album`. With an `artist` and something more, `artist_albums` lists up to 50 of that artist's other albums
+here, oldest first. With an `artist` nobody in the library matches, `close_artists` names up to 5 that are
+close (a misspelling). Or, instead: `{"error": "busy"}` while the library is still being read for the first
+time, `{"error": "unreadable"}` when it can't be read (the reason stays in Booth Engineer's log), or
+`{"error": "bad_ask"}` for a question with nothing to look for in it.
+
 ## What Booth DJ does with the rest
 
 A show that gets no catalog within an hour fails, and a package nobody fetches is deleted after 7 days.

@@ -162,9 +162,11 @@ class Link:
 
     # Shows
 
-    def checkin(self, waiting: dict[str, str] | None = None) -> dict:
+    def checkin(self, waiting: dict[str, str] | None = None, libraries: dict | None = None) -> dict:
         """{"next_checkin_s": 5..3600, "shows": [entries with a show_id]}; anything else is a LinkError.
-        `waiting`: why shows asked for are held back on this computer, by show id (see check_in)."""
+        `waiting`: why shows asked for are held back on this computer, by show id (see check_in).
+        `libraries`: the music libraries a show can be made from, by name, and the usual one
+        ({"libraries": [...], "library": "..."}; see Station.libraries)."""
         said: dict = {"version": __version__}
         if lookup.ANSWERING:  # answers collection checks (lookup.py)
             said["lookups"] = 1
@@ -172,6 +174,8 @@ class Link:
             said["delivers_to"] = self.delivers_to
         if waiting:
             said["waiting"] = waiting
+        if libraries:
+            said |= libraries
         reply = self.post("/v0/checkin", said)[1]
         shows, wait = reply.get("shows", []), reply.get("next_checkin_s", 60)
         if not isinstance(shows, list) or not all(isinstance(s, dict) and s.get("show_id") for s in shows):
@@ -310,6 +314,10 @@ class Station:
     # Booth DJ says it (and when, by time.time(), that check-in was sent), so a rename on the phone page shows
     # here too.
     named: Callable[[str, float], None] | None = None
+    # The music libraries shows can be made from, said at each check-in so the phone page can offer a choice:
+    # {"libraries": [names], "library": the usual one, or None}, or None while not known yet (nothing said).
+    # Never raises. `catalog` then takes `library_asked`, the one a show asked for.
+    libraries: Callable[[], dict | None] | None = None
     # The library's tracks for a collection check (lookup.py): the catalog as a show would read it, but
     # without noting any history (the look sends nothing of it). None: `catalog` is used.
     look: Callable[[], dict] | None = None
@@ -425,10 +433,13 @@ def handle(link: Link, station: Station, item: dict) -> None:
         if show_id not in station.problems:  # retrying after a logged problem: say nothing new
             station.log(f"{show_id}: reading the library for a new show...")
         waited = waited_for(station, item)
+        # The library the show asked for, when it named one (Booth DJ offers what Station.libraries said).
+        asked = item.get("library")
+        which = {"library_asked": asked} if isinstance(asked, str) and asked and station.libraries else {}
         if waited is not None and waited >= SCAN_PATIENCE:  # make do with what's there
-            read = station.catalog(during_scan=True)
+            read = station.catalog(during_scan=True, **which)
         else:
-            read = station.catalog()
+            read = station.catalog(**which)
         catalog, skipped, why = check_catalog(read)
         if skipped and show_id not in station.problems:
             station.log(f"{show_id}: left out {skipped} tracks the catalog can't hold (the first: {why}).")
@@ -438,8 +449,8 @@ def handle(link: Link, station: Station, item: dict) -> None:
         try:
             link.send_catalog(item["catalog_url"], catalog)
         except LinkError as e:
-            if e.status == 409:  # already sent (another check-in got there first)
-                pass
+            if e.status == 409:  # already sent (another check-in got there first), or not this one's now
+                return
             elif e.status is not None and 400 <= e.status < 500 and e.status not in (401, 408, 429):
                 # Not network trouble: backing off every check-in for it would hold up other shows too.
                 raise CatalogRefused(f"Radio Booth refused this library: {e}") from None
@@ -520,7 +531,9 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
     to carry: on network trouble it doubles, 10 s up to 5 minutes. Only a 401 (not paired) raises."""
     try:
         sent, round_ = time.time(), lookup.current_round()
-        reply = link.checkin(waiting=dict(station.waiting))
+        libraries = station.libraries() if station.libraries else None
+        # (Only said when there is something to say: a check-in from a folder of music never names one.)
+        reply = link.checkin(waiting=dict(station.waiting), **({"libraries": libraries} if libraries else {}))
         if station.named and isinstance(reply.get("name"), str) and reply["name"].strip():
             try:
                 station.named(reply["name"], sent)

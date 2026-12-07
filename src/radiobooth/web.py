@@ -229,7 +229,7 @@ class App:
             "music": self.music(settings),
             "plex": {
                 "ready": plex_ready(settings),
-                "music": settings.get("music_library"),
+                "music": engine.setting(settings, "BOOTH_MUSIC_LIBRARY", "music_library"),
                 "url": settings.get("plex_url"),
                 "breaks_dir": settings.get("breaks_dir"),
             },
@@ -737,6 +737,9 @@ class App:
         """What a button on the page asks for. SetupError: something to tell the person."""
         if action == "plex":
             return {"url": self.setup.start_plex()}
+        if action == "library":
+            self.setup.change_library()
+            return {}
         if action == "cancel":
             self.setup.cancel()
         elif action == "choose":

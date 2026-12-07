@@ -13,6 +13,7 @@
     "target_minutes": {"type": "integer", "minimum": 10, "maximum": 240},
     "dj": {"$ref": "#/$defs/dj"},
     "station_name": {"type": "string", "maxLength": 80, "description": "The user's station name, said on air."},
+    "library": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Which of the listener's music libraries to make the show from, by name, as their Booth Engineer listed it at check-in. Left out: the one it uses unless told otherwise."},
     "seed_track_ids": {
       "type": "array",
       "items": {"type": "string"},

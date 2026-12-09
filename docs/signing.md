@@ -26,6 +26,20 @@ signed file.
 The settings live in a GitHub environment named `signing`. Only runs from `main` or a `v*` tag use it; a run
 started by hand from any other branch gets no environment and builds unsigned.
 
+## 0. Allow the two Azure actions
+
+The radiobooth organization's Actions policy runs only allowed actions, and a workflow naming any other
+doesn't start at all. Windows signing uses two of Microsoft's, so allow them first, under **Settings > Actions
+> General > Actions permissions** (the organization's, or the repository's if it sets its own) > *Allow
+specified actions*, pinned to the commits `release.yml` uses:
+
+```
+azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906,
+azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82,
+```
+
+Bumping either action later means updating this list too.
+
 ## 1. The `signing` environment
 
 In radiobooth/engineer, **Settings > Environments > New environment**, name `signing`. Make it before the

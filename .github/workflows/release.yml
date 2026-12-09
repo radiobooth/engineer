@@ -99,7 +99,7 @@ jobs:
       - id: signing
         run: uv run --no-project python packaging/signing.py "$RUNNER_OS"
         shell: bash
-        env: &signing-settings
+        env:
           RELEASE: ${{ needs.version.outputs.tag }}
           SIGNING_REQUIRED: ${{ vars.SIGNING_REQUIRED }}
           MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -287,7 +287,19 @@ jobs:
           notices/NOTICES.txt
       - id: signing
         run: uv run --no-project python packaging/signing.py macOS
-        env: *signing-settings
+        env:
+          RELEASE: ${{ needs.version.outputs.tag }}
+          SIGNING_REQUIRED: ${{ vars.SIGNING_REQUIRED }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERTIFICATE_PROFILE: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
       - id: cert
         if: steps.signing.outputs.sign == 'true'
         run: packaging/macos/import_certificate.sh

@@ -7,6 +7,9 @@ name: Release
 # set to the version in pyproject.toml (the workflow then makes the tag itself). A release puts the apps on a
 # GitHub release, then the package on PyPI and the image on GHCR (ghcr.io/radiobooth/engineer). Run it by
 # hand with "release" empty to just build and check everything.
+# Signing (docs/signing.md): runs from main or a v* tag use the "signing" environment. Once its secrets and
+# variables are there, the Windows app is signed with Azure Artifact Signing and the Mac app with Apple's
+# Developer ID, then notarized; until then both are built unsigned, as before.
 on:
   push:
     tags: ["v*"]
@@ -57,6 +60,12 @@ jobs:
 
   build:
     needs: version
+    # The signing settings, only for runs from main or a release tag (the environment allows only those).
+    # Any other run gets no environment, and builds unsigned.
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'signing' || '' }}
+    permissions:
+      contents: read
+      id-token: write  # only to sign in to Azure for Windows signing, with no stored password (OIDC)
     strategy:
       matrix:
         include:
@@ -86,6 +95,31 @@ jobs:
           version: "0.13.6"  # pinned: bump only to a uv release at least 7 days old
       - run: uv sync --locked --group build
       - run: uv run pytest
+      # Sign this app? Yes once its settings are all there, no while none are; stops on anything in between.
+      - id: signing
+        run: uv run --no-project python packaging/signing.py "$RUNNER_OS"
+        shell: bash
+        env:
+          RELEASE: ${{ needs.version.outputs.tag }}
+          SIGNING_REQUIRED: ${{ vars.SIGNING_REQUIRED }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERTIFICATE_PROFILE: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+      # On a Mac, PyInstaller signs the program and everything packed inside it (Python, FFmpeg's libraries)
+      # with the Developer ID and the hardened runtime that notarization asks for.
+      - id: cert
+        if: runner.os == 'macOS' && steps.signing.outputs.sign == 'true'
+        run: packaging/macos/import_certificate.sh
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
       # Testers' Macs lack the certificates the app's Python was built with; check macOS's own list works.
       - if: runner.os == 'macOS'
         run: uv run python packaging/check_https.py
@@ -103,9 +137,48 @@ jobs:
           REF: ${{ needs.version.outputs.tag || github.sha }}
       - run: >-
           uv run --locked --group build pyinstaller --onefile --name booth ${{ matrix.brand }}
+          ${{ steps.cert.outputs.identity && format('--codesign-identity {0}', steps.cert.outputs.identity) || '' }}
           --add-data LICENSE:. --add-data NOTICES.txt:.
           src/radiobooth/__main__.py
         shell: bash
+      - if: steps.cert.outputs.identity
+        run: |
+          codesign --verify --strict --verbose=2 dist/booth
+          codesign --display --verbose=2 dist/booth 2>&1 | tee codesign.txt
+          grep -q "^Authority=Developer ID Application: " codesign.txt
+          grep -q "^Timestamp=" codesign.txt
+          grep -Eq "flags=.*runtime" codesign.txt
+      # Windows: signed by Azure Artifact Signing. Azure trusts this workflow's own token (OIDC) for the app
+      # registration in AZURE_CLIENT_ID, which may only sign; no password is stored anywhere.
+      - if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906  # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true  # the app registration may only sign: it sees no subscription
+      - if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82  # v2.0.0
+        with:
+          endpoint: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+          files: ${{ github.workspace }}\dist\booth.exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          description: Radio Booth
+          description-url: https://radiobooth.fm
+          cache-dependencies: false  # a release never builds from a cache
+          # Only the sign-in azure/login just made.
+          exclude-environment-credential: true
+          exclude-azure-cli-credential: false
+      - if: runner.os == 'Windows' && steps.signing.outputs.sign == 'true'
+        run: |
+          $sig = Get-AuthenticodeSignature dist\booth.exe
+          $sig | Format-List Status, StatusMessage, SignerCertificate, TimeStamperCertificate
+          if ($sig.Status -ne 'Valid' -or -not $sig.TimeStamperCertificate) { throw "booth.exe isn't validly signed" }
+        shell: pwsh
+      # The checks below run the program as listeners get it: signed, once signing is set up.
       - run: ./dist/${{ matrix.file }} --version
         shell: bash
       # The app makes one-file shows with the FFmpeg PyAV bundles: check it made it into the package.
@@ -178,7 +251,8 @@ jobs:
           retention-days: 7
 
   mac-app:
-    needs: build
+    needs: [version, build]
+    environment: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && 'signing' || '' }}
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
@@ -211,16 +285,58 @@ jobs:
       - run: >-
           uv run --no-project python packaging/mac_app.py dist bin/launcher bin/booth-arm64 bin/booth-x86_64
           notices/NOTICES.txt
-      # Not signed by a developer yet (no Apple Developer ID), so signed ad hoc: Apple silicon needs a
-      # signature to run anything, and an intact one lets macOS offer "Open Anyway" instead of "damaged".
-      - run: |
+      - id: signing
+        run: uv run --no-project python packaging/signing.py macOS
+        env:
+          RELEASE: ${{ needs.version.outputs.tag }}
+          SIGNING_REQUIRED: ${{ vars.SIGNING_REQUIRED }}
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          AZURE_CERTIFICATE_PROFILE: ${{ vars.AZURE_CERTIFICATE_PROFILE }}
+      - id: cert
+        if: steps.signing.outputs.sign == 'true'
+        run: packaging/macos/import_certificate.sh
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      # Without a Developer ID, signed ad hoc: Apple silicon needs a signature to run anything, and an intact
+      # one lets macOS offer "Open Anyway" instead of "damaged".
+      - if: steps.signing.outputs.sign != 'true'
+        run: |
           codesign --force --sign - "dist/Radio Booth.app"
           codesign --verify --deep --strict --verbose=2 "dist/Radio Booth.app"
+      # With one: the launcher and the app as a whole, around the two programs the build jobs already signed
+      # (codesign checks they're signed, and the app's seal covers them as they are).
+      - if: steps.signing.outputs.sign == 'true'
+        run: |
+          codesign --force --options runtime --timestamp --sign "$IDENTITY" "dist/Radio Booth.app"
+          codesign --verify --deep --strict --verbose=2 "dist/Radio Booth.app"
+          for exe in "Radio Booth" booth-arm64 booth-x86_64; do
+            codesign --display --verbose=2 "dist/Radio Booth.app/Contents/MacOS/$exe" 2>&1 | tee codesign.txt
+            grep -q "^Authority=Developer ID Application: " codesign.txt
+          done
+        env:
+          IDENTITY: ${{ steps.cert.outputs.identity }}
       - run: |
           "dist/Radio Booth.app/Contents/MacOS/Radio Booth" --version
           if arch -x86_64 /usr/bin/true 2>/dev/null; then  # the Intel half too, if Rosetta is here
             arch -x86_64 "dist/Radio Booth.app/Contents/MacOS/Radio Booth" --version
           fi
+      # Apple checks the signed app for malware and hands back a ticket, stapled to the app: then Macs open it
+      # without the "Open Anyway" step. Before the zip, so the ticket travels in it.
+      - if: steps.signing.outputs.sign == 'true'
+        run: packaging/macos/notarize.sh "dist/Radio Booth.app"
+        env:
+          MACOS_NOTARY_KEY: ${{ secrets.MACOS_NOTARY_KEY }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER_ID: ${{ secrets.MACOS_NOTARY_ISSUER_ID }}
       # ditto keeps the app's permissions and signature through the zip; Safari unzips it on download.
       - run: ditto -c -k --keepParent "dist/Radio Booth.app" dist/RadioBooth-macOS.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2

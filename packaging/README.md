@@ -17,12 +17,14 @@ Files the release workflow uses to build the double-click apps.
 - `macos/launcher.c`: the Mac app's main program. Built for both chips in one file; it starts the Booth
   program for the Mac it's on (`booth-arm64` or `booth-x86_64`, from two release runners).
 - `mac_app.py`: puts `Radio Booth.app` together from those (Info.plist, icon, programs). The workflow then
-  signs it ad hoc and zips it with `ditto`. How the app behaves once opened is in `src/radiobooth/macapp.py`.
+  signs it (with the Developer ID once set up, else ad hoc) and zips it with `ditto`. How the app behaves
+  once opened is in `src/radiobooth/macapp.py`.
+- `signing.py`: decides whether a run signs each app, from the `signing` environment's settings.
+- `macos/import_certificate.sh` and `macos/notarize.sh`: the Mac app's Developer ID signing and notarization.
 
-The Mac app isn't signed with an Apple Developer ID or notarized yet, so macOS asks once before opening it
-(System Settings > Privacy & Security > Open Anyway). Signing and notarizing needs a paid Apple Developer
-account; with one, the workflow would sign with that certificate and run `notarytool` instead of signing ad
-hoc, and the question goes away.
+Signing is built into the workflow and switches on once its certificates and settings are added (how, in
+`docs/signing.md`). Until then the Mac app is signed ad hoc, so macOS asks once before opening it (System
+Settings > Privacy & Security > Open Anyway), and the Windows app isn't signed, so SmartScreen warns.
 
 ## How the apps run
 

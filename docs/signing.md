@@ -28,12 +28,14 @@ started by hand from any other branch gets no environment and builds unsigned.
 
 ## 0. Allow the two Azure actions
 
-The radiobooth organization's Actions policy runs only allowed actions, and a workflow naming any other
-doesn't start at all. Windows signing uses two of Microsoft's, so allow them first, under **Settings > Actions
-> General > Actions permissions** (the organization's, or the repository's if it sets its own) > *Allow
-specified actions*, pinned to the commits `release.yml` uses:
+radiobooth/engineer runs only actions from radiobooth, from GitHub, and those on its own allow list (until now
+just `astral-sh/setup-uv@*`), and a workflow naming any other doesn't start at all. Windows signing uses two of
+Microsoft's, so add them first, in the repository's **Settings > Actions > General > Actions permissions** >
+*Allow or block specified actions and reusable workflows*, pinned to the commits `release.yml` uses, after the
+line already there:
 
 ```
+astral-sh/setup-uv@*,
 azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906,
 azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82,
 ```

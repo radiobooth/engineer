@@ -151,6 +151,11 @@ Booth's page lists the latest few under **Your shows**, so you can copy or remov
 Booth is paired and running (every 5 while a show of yours is on its way), and not while the page is hidden.
 Now and then it also reads `GET /v0/me` for the account's name, shown under **People**.
 
+When the listener asked for a show as one file on their phone (below), that show also has `"file"`, so
+Booth's page and `booth shows` can say how it's getting on: `{"status": "asked" | "making" | "uploading" |
+"ready" | "failed"}`, with `error` when it failed, and when it's ready `until` (when Radio Booth deletes it),
+`downloaded` and `bytes`. Only the phone page can ask for a file or download one.
+
 Booth's page doesn't ask for shows, rate them or flag breaks: you do that on your phone's Booth page, signed in
 to your account. Booth Engineer's device token can't do any of those.
 

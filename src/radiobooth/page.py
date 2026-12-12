@@ -420,6 +420,32 @@ const SHOW_STATUS = {
   delivered: "In Plex", failed: "Didn't work", expired: "Expired before Radio Booth could deliver it",
 };
 const FOLDER_STATUS = {ready: "Saving the playlist", delivered: "In your shows folder"};
+// A show's one file for the phone (Get the file on the phone page), as the phone page says it.
+const FILE_STATUS = {
+  asked: "Waiting for your computer to pick it up", making: "Your computer is making the file",
+  uploading: "Your computer is sending the file",
+};
+function clock(iso) {
+  const when = new Date(iso);
+  if (isNaN(when)) return "";
+  const time = when.toLocaleTimeString([], {hour: "numeric", minute: "2-digit"});
+  if (when.toDateString() === new Date().toDateString()) return time;
+  return when.toLocaleDateString([], {weekday: "long"}) + " " + time;
+}
+// How the show's one file for the phone is getting on, if one was asked for (as `booth shows` says it).
+function phoneFile(s) {
+  const f = s.file && typeof s.file === "object" ? s.file : {};
+  if (FILE_STATUS[f.status]) return "File for your phone: " + FILE_STATUS[f.status] + "…";
+  if (f.status === "ready") {
+    const mb = f.bytes > 0 ? " (" + Math.round(f.bytes / 1e6) + " MB)" : "";
+    const until = f.until ? clock(f.until) : "";
+    return f.downloaded
+      ? "File for your phone" + mb + ": downloaded. Radio Booth deletes its copy" + (until ? " at " + until : " soon") + "."
+      : "File for your phone" + mb + ": ready to download on your phone" + (until ? " until " + until : "") + ".";
+  }
+  if (f.status === "failed") return ("File for your phone: didn't work. " + (f.error || "")).trim();
+  return "";
+}
 // Music in a folder: shows are playlist files in the shows folder, not in Plex.
 const inFolder = () => !!(last && last.music && last.music.kind === "folder");
 // Where shows go when it's a music server: Plex, or Navidrome (or another Subsonic server, by its own name).
@@ -817,7 +843,10 @@ function renderShows(list, listed = true, more = false) {
     const m = document.createElement("span");
     m.className = "muted";
     m.textContent = s.minutes + " min · " + ago(Date.parse(s.created_at) / 1000);
-    li.append(t, st, m);
+    li.append(t, st);
+    const file = phoneFile(s);
+    if (file) li.append(el("span", {className: "st file" + (s.file.status === "failed" ? " failed" : ""), textContent: file}));
+    li.append(m);
     if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
     return li;
   }));

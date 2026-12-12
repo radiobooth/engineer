@@ -26,6 +26,12 @@ SHOW_STATUS = {  # as the page says them
     "expired": "Expired before Radio Booth could deliver it",
 }
 FOLDER_STATUS = {"ready": "Saving the playlist", "delivered": "In your shows folder"}
+# A show's one file for the phone (Get the file on the phone page), as the page and the phone page say it.
+FILE_STATUS = {
+    "asked": "Waiting for your computer to pick it up",
+    "making": "Your computer is making the file",
+    "uploading": "Your computer is sending the file",
+}
 
 
 def say(msg: str = "") -> None:
@@ -176,6 +182,39 @@ def ago(created: str | None, now: float | None = None) -> str:
     return f"{round(s / 86400)} days ago"
 
 
+def clock(iso: str, now: float | None = None) -> str:
+    """A time as the phone page says it, on this computer's clock: "4:05 PM", or "Sunday 4:05 PM" when it
+    isn't today ("" if it can't be read)."""
+    try:
+        when = datetime.fromisoformat(str(iso).replace("Z", "+00:00")).astimezone()
+    except ValueError:
+        return ""
+    today = datetime.fromtimestamp(time.time() if now is None else now).astimezone().date()
+    # Not strftime's %I: it pads with a zero, and the flag that doesn't (%-I) isn't on Windows.
+    hm = f"{when.hour % 12 or 12}:{when.minute:02d} {'AM' if when.hour < 12 else 'PM'}"
+    return hm if when.date() == today else f"{when:%A} {hm}"
+
+
+def phone_file(show: dict, now: float | None = None) -> str | None:
+    """How the show's one file for the phone is getting on, as the page says it, if one was asked for."""
+    f = show.get("file")
+    status = f.get("status") if isinstance(f, dict) else None
+    if status in FILE_STATUS:
+        return f"File for your phone: {FILE_STATUS[status]}..."
+    if status == "ready":
+        size = f.get("bytes")
+        mb = f" ({round(size / 1e6)} MB)" if isinstance(size, int) and size > 0 else ""
+        until = clock(f.get("until") or "", now)
+        if f.get("downloaded"):
+            gone = f" at {until}" if until else " soon"
+            return f"File for your phone{mb}: downloaded. Radio Booth deletes its copy{gone}."
+        by = f" until {until}" if until else ""
+        return f"File for your phone{mb}: ready to download on your phone{by}."
+    if status == "failed":
+        return f"File for your phone: didn't work. {f.get('error') or ''}".rstrip()
+    return None
+
+
 def can_act(show: dict) -> bool:
     """Whether Remove, Copy to a folder and Make one file apply to it here (as the page offers them)."""
     return not show.get("for_computer") and show.get("status") == "delivered" and bool(show.get("on_disk"))
@@ -291,6 +330,8 @@ def list_shows(app, who: str | None, whose: str, every: bool = False, person: st
         say(f"{i}. {s.get('title') or s.get('prompt') or 'A show'}")
         minutes = f"{s['minutes']} min · " if s.get("minutes") else ""
         say(f"   {describe(s, folder, server)}")
+        if file := phone_file(s):
+            say(f"   {file}")
         say(f"   {minutes}{ago(s.get('created_at'))} · {s.get('show_id')}")
     if any(can_act(s) for s in listed):
         say(

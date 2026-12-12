@@ -1076,3 +1076,46 @@ def test_booth_rename(home, monkeypatch, capsys):
     monkeypatch.setattr(commands, "running", lambda: True)
     assert cli.main(["rename", "nash"]) == 0
     assert "for the people sharing it too.\n" in capsys.readouterr().out
+
+
+def test_shows_say_how_a_file_for_the_phone_is_getting_on(home, monkeypatch, capsys):
+    folder_booth(home)
+    files = [
+        {**SHOWS[0], "file": {"status": "making"}},
+        {**SHOWS[1], "file": {"status": "ready", "until": "2026-11-30T18:05:00Z", "bytes": 87_400_000}},
+        {**SHOWS[2], "file": {"status": "failed", "error": "Your computer didn't finish the file in time."}},
+    ]
+    monkeypatch.setattr(
+        web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": files}
+    )
+    monkeypatch.setattr(commands, "clock", lambda iso, now=None: "12:05 PM" if iso else "")
+    assert cli.main(["shows"]) == 0
+    out = capsys.readouterr().out
+    assert "File for your phone: being made..." in out
+    assert "File for your phone (87 MB): ready to download on your phone until 12:05 PM." in out
+    assert "File for your phone: didn't work. Your computer didn't finish the file in time." in out
+
+
+def test_phone_file_lines():
+    assert commands.phone_file({"status": "delivered"}) is None
+    assert commands.phone_file({"file": {"status": "expired"}}) is None
+    assert commands.phone_file({"file": "nonsense"}) is None
+    asked = commands.phone_file({"file": {"status": "asked"}})
+    assert asked == "File for your phone: waiting to be picked up..."
+    assert commands.phone_file({"file": {"status": ["ready"]}}) is None
+    small = commands.phone_file({"file": {"status": "ready", "bytes": 300_000}})
+    assert small == "File for your phone (1 MB): ready to download on your phone."
+    assert "(3 MB)" in commands.phone_file({"file": {"status": "ready", "bytes": 2_500_000}})
+    done = commands.phone_file({"file": {"status": "ready", "downloaded": True}})
+    assert done == "File for your phone: downloaded. Radio Booth deletes its copy soon."
+
+
+def test_clock_says_the_day_when_it_isnt_today():
+    from datetime import datetime, timedelta
+
+    noon = datetime(2026, 12, 12, 12, 0).astimezone()  # this computer's own clock, whatever its time zone
+    assert commands.clock((noon + timedelta(hours=4, minutes=5)).isoformat(), noon.timestamp()) == "4:05 PM"
+    assert commands.clock((noon + timedelta(hours=12, minutes=30)).isoformat(), noon.timestamp()) == (
+        "Sunday 12:30 AM"
+    )
+    assert commands.clock("not a time", noon.timestamp()) == ""

@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/logo-horizontal-on-dark.svg">
-  <img alt="Radio Booth" src="images/logo-horizontal-on-light.svg" width="280">
+  <img alt="Radio Booth" src="images/logo-horizontal-on-light.svg" width="300">
 </picture>
 
 # Other ways to set up Radio Booth

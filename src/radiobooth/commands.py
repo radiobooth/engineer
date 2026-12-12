@@ -26,12 +26,9 @@ SHOW_STATUS = {  # as the page says them
     "expired": "Expired before Radio Booth could deliver it",
 }
 FOLDER_STATUS = {"ready": "Saving the playlist", "delivered": "In your shows folder"}
-# A show's one file for the phone (Get the file on the phone page), as the page and the phone page say it.
-FILE_STATUS = {
-    "asked": "Waiting for your computer to pick it up",
-    "making": "Your computer is making the file",
-    "uploading": "Your computer is sending the file",
-}
+# A show's one file for the phone (Get the file on the phone page), as the page says it. Made by the computer
+# that delivered the show, which may not be this one, so not "your computer" as the phone page says.
+FILE_STATUS = {"asked": "waiting to be picked up", "making": "being made", "uploading": "being sent"}
 
 
 def say(msg: str = "") -> None:
@@ -198,12 +195,14 @@ def clock(iso: str, now: float | None = None) -> str:
 def phone_file(show: dict, now: float | None = None) -> str | None:
     """How the show's one file for the phone is getting on, as the page says it, if one was asked for."""
     f = show.get("file")
-    status = f.get("status") if isinstance(f, dict) else None
+    status = f.get("status") if isinstance(f, dict) and isinstance(f.get("status"), str) else None
     if status in FILE_STATUS:
         return f"File for your phone: {FILE_STATUS[status]}..."
     if status == "ready":
         size = f.get("bytes")
-        mb = f" ({round(size / 1e6)} MB)" if isinstance(size, int) and size > 0 else ""
+        # Rounded as the page's Math.round does (Python's round() goes to even at a half).
+        sized = isinstance(size, (int, float)) and not isinstance(size, bool) and size > 0
+        mb = f" ({max(1, int(size / 1e6 + 0.5))} MB)" if sized else ""
         until = clock(f.get("until") or "", now)
         if f.get("downloaded"):
             gone = f" at {until}" if until else " soon"

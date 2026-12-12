@@ -420,11 +420,9 @@ const SHOW_STATUS = {
   delivered: "In Plex", failed: "Didn't work", expired: "Expired before Radio Booth could deliver it",
 };
 const FOLDER_STATUS = {ready: "Saving the playlist", delivered: "In your shows folder"};
-// A show's one file for the phone (Get the file on the phone page), as the phone page says it.
-const FILE_STATUS = {
-  asked: "Waiting for your computer to pick it up", making: "Your computer is making the file",
-  uploading: "Your computer is sending the file",
-};
+// A show's one file for the phone (Get the file on the phone page). Made by the computer that delivered the
+// show, which may not be this one, so it doesn't say "your computer" as the phone page does.
+const FILE_STATUS = {asked: "waiting to be picked up", making: "being made", uploading: "being sent"};
 function clock(iso) {
   const when = new Date(iso);
   if (isNaN(when)) return "";
@@ -437,7 +435,7 @@ function phoneFile(s) {
   const f = s.file && typeof s.file === "object" ? s.file : {};
   if (FILE_STATUS[f.status]) return "File for your phone: " + FILE_STATUS[f.status] + "…";
   if (f.status === "ready") {
-    const mb = f.bytes > 0 ? " (" + Math.round(f.bytes / 1e6) + " MB)" : "";
+    const mb = typeof f.bytes === "number" && f.bytes > 0 ? " (" + Math.max(1, Math.round(f.bytes / 1e6)) + " MB)" : "";
     const until = f.until ? clock(f.until) : "";
     return f.downloaded
       ? "File for your phone" + mb + ": downloaded. Radio Booth deletes its copy" + (until ? " at " + until : " soon") + "."
@@ -1023,7 +1021,8 @@ async function loadShows() {
     // Quicker while a show asked for in the last hour is on its way, unless another computer makes it.
     const soon = (s) => ["queued", "making", "ready"].includes(s.status) && !s.for_computer &&
       Date.now() - Date.parse(s.created_at) < 3600000;
-    if (data.shows.some(soon)) wait = 5000;
+    const filing = (s) => s.file && ["asked", "making", "uploading"].includes(s.file.status);  // a phone file
+    if (data.shows.some(soon) || data.shows.some(filing)) wait = 5000;
     error("shows-error", "");
   } catch (x) {
     if (ask !== showsAsk) return;

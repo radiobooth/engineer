@@ -1091,7 +1091,7 @@ def test_shows_say_how_a_file_for_the_phone_is_getting_on(home, monkeypatch, cap
     monkeypatch.setattr(commands, "clock", lambda iso, now=None: "12:05 PM" if iso else "")
     assert cli.main(["shows"]) == 0
     out = capsys.readouterr().out
-    assert "File for your phone: Your computer is making the file..." in out
+    assert "File for your phone: being made..." in out
     assert "File for your phone (87 MB): ready to download on your phone until 12:05 PM." in out
     assert "File for your phone: didn't work. Your computer didn't finish the file in time." in out
 
@@ -1101,7 +1101,11 @@ def test_phone_file_lines():
     assert commands.phone_file({"file": {"status": "expired"}}) is None
     assert commands.phone_file({"file": "nonsense"}) is None
     asked = commands.phone_file({"file": {"status": "asked"}})
-    assert asked == "File for your phone: Waiting for your computer to pick it up..."
+    assert asked == "File for your phone: waiting to be picked up..."
+    assert commands.phone_file({"file": {"status": ["ready"]}}) is None
+    small = commands.phone_file({"file": {"status": "ready", "bytes": 300_000}})
+    assert small == "File for your phone (1 MB): ready to download on your phone."
+    assert "(3 MB)" in commands.phone_file({"file": {"status": "ready", "bytes": 2_500_000}})
     done = commands.phone_file({"file": {"status": "ready", "downloaded": True}})
     assert done == "File for your phone: downloaded. Radio Booth deletes its copy soon."
 

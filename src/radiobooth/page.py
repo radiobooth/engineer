@@ -35,8 +35,8 @@ MARK = (
 
 FAVICON = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 104 104'%3E%3Crect "
-    "width='104' height='104' rx='20' fill='%23FFE800'/%3E%3Cg transform='translate(52 52) scale(1) "
-    "translate(-52 -52)'%3E%3Cg transform='translate(0 -2)'%3E%3Cpath d='M22 14 h60 a10 10 0 0 1 10 "
+    "width='104' height='104' rx='20' fill='%23FFE800'/%3E%3Cg transform='translate(0 -2)'%3E"
+    "%3Cpath d='M22 14 h60 a10 10 0 0 1 10 "
     "10 v44 a10 10 0 0 1 -10 10 h-30 l-16 16 v-16 h-14 a10 10 0 0 1 -10 -10 v-44 a10 10 0 0 1 10 -10 "
     "z' fill='%23111111' stroke='%23111111' stroke-width='6' stroke-linejoin='round'/%3E%3Cellipse "
     "cx='41' cy='62.8' rx='7.5' ry='5.75' transform='rotate(-22 41 62.8)' "
@@ -44,7 +44,7 @@ FAVICON = (
     "57.8)' fill='%23FFE800'/%3E%3Cg stroke='%23FFE800' stroke-linecap='round' fill='none'%3E%3Cline "
     "x1='45.4' y1='61.8' x2='45.4' y2='32.8' stroke-width='7.5'/%3E%3Cline x1='65.4' y1='56.8' "
     "x2='65.4' y2='27.8' stroke-width='7.5'/%3E%3Cpath d='M45.4 32.8 L65.4 27.8' "
-    "stroke-width='8.75'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E"
+    "stroke-width='8.75'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E"
 )
 
 STYLE = """
@@ -103,7 +103,7 @@ input.path { text-transform: none; letter-spacing: 0; font: 15px var(--text); wi
 .choices { list-style: none; padding: 0; margin: 10px 0 0; }
 .choices li + li { margin-top: 8px; }
 .choices button { width: 100%; text-align: left; background: var(--field); color: var(--fg);
-  border-color: var(--line); box-shadow: none; font: 600 15px var(--text); text-transform: none; }
+  border-color: var(--line); box-shadow: none; margin: 0; font: 600 15px var(--text); text-transform: none; }
 .error { color: var(--bad); border: 2px solid var(--bad); padding: 10px 12px; margin-top: 10px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 0; }
 .row:not(.hidden) ~ .row:not(.hidden) { border-top: 2px dashed var(--line); }

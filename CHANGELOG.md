@@ -4,6 +4,16 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.19
+
+- **A new look.** Radio Booth now looks like a flyer for a college radio show: flyer yellow, a pink
+  misprint, black ink on copy paper. Radio Booth's page has the new look, in light or dark to match your
+  computer, and the light at the top turns pink when you're on the air.
+- **A new app icon.** The Windows and Mac apps have the new Radio Booth mark: a pair of music notes inside a
+  speech bubble, your music talking to you.
+- **Settings names your Navidrome library.** On a Navidrome setup, Settings now says which Navidrome library
+  Radio Booth uses (it said Plex before).
+
 ## 0.5.18
 
 - **Do I already own this? Ask your AI assistant.** With Radio Booth connected to Claude, ChatGPT or

@@ -92,7 +92,7 @@ step meanwhile. Each show arrives in your shows folder as a playlist: open it in
 **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code**. Type the code into Radio Booth's
 page on the computer and click **Connect**. The code works once and lasts 10 minutes.
 
-When both are done, the light at the top of Radio Booth's page turns red and says **On air**. Radio Booth also sets
+When both are done, the light at the top of Radio Booth's page turns pink and says **On air**. Radio Booth also sets
 itself to start by itself, in the background, whenever you sign in to the computer. (You can turn that off
 on Radio Booth's page under **Settings**.)
 

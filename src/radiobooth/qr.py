@@ -219,7 +219,7 @@ def matrix(text: str) -> list[list[bool]]:
 
 
 @lru_cache(maxsize=4)
-def svg(text: str, dark: str = "#1C1B1D", light: str = "#EFEAE1") -> str:
+def svg(text: str, dark: str = "#111111", light: str = "#F3F3EF") -> str:
     """The QR code for `text` as a small SVG, with the usual four-module quiet zone."""
     m = matrix(text)
     size = len(m) + 8

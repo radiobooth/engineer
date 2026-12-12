@@ -1,5 +1,5 @@
-"""The Mac app, Radio Booth.app, with the On Air icon. It has no window of its own: Booth shows its page in
-the browser (see `web`).
+"""The Mac app, Radio Booth.app, with the Radio Booth icon. It has no window of its own: Booth shows its page
+in the browser (see `web`).
 
 Inside the app, `Contents/MacOS/Radio Booth` is a small launcher that starts the Booth program built for this
 Mac's chip (Apple silicon or Intel). Opened from Finder, Launchpad or Spotlight, Booth first puts itself in an

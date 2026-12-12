@@ -1,40 +1,50 @@
 """Booth's page (served by `web`): setup, how Booth is doing, and its settings. Radio Booth's flyer brand
-(yellow, riso pink, toner and copy paper, the break mark); system fonts only (Arial Black and Courier New
-stand in for Archivo Black and Courier Prime), so the page loads nothing from the internet."""
+(yellow, riso pink, toner and copy paper, the notes-in-a-bubble mark); system fonts only (Arial Black and
+Courier New stand in for Archivo Black and Courier Prime), so the page loads nothing from the internet."""
 
 import json
 
 from radiobooth import LICENSE_URL, PRIVACY_URL, __version__
 
-# The break mark: two notes and a speech bubble, black (the text colour) over a pink misprint that fades
-# while Radio Booth is off the air.
-BUBBLE = "M38 28 h28 a8 8 0 0 1 8 8 v22 a8 8 0 0 1 -8 8 h-16 l-10 10 v-10 h-2 a8 8 0 0 1 -8 -8 v-22 a8 8 0 0 1 8 -8 z"
+# The mark: a pair of beamed eighth notes inside a speech bubble (your music, talking to you), black (the
+# text colour) over a pink misprint that fades while Radio Booth is off the air.
+BUBBLE = (
+    "M22 14 h60 a10 10 0 0 1 10 10 v44 a10 10 0 0 1 -10 10 h-30 l-16 16 v-16 h-14"
+    " a10 10 0 0 1 -10 -10 v-44 a10 10 0 0 1 10 -10 z"
+)
+NOTES_STEMS = "M45.4 61.8 V32.8 M65.4 56.8 V27.8"
 
 
 def _ink(color: str) -> str:
-    """The mark drawn in one colour: the bubble with its two lines, and an eighth note either side."""
-    notes = "".join(
-        f'<ellipse cx="{x}" cy="62" rx="6.2" ry="4.8" transform="rotate(-22 {x} 62)" fill="{color}"/>'
-        f'<path d="M{x + 4.6} 61 V30 q 8 4 7 15" fill="none" stroke="{color}" stroke-width="6"'
-        ' stroke-linecap="round"/>'
-        for x in (10, 85)
+    """The mark drawn in one colour: a speech bubble with a pair of beamed eighth notes inside it."""
+    heads = "".join(
+        f'<ellipse cx="{x}" cy="{y}" rx="6" ry="4.6" transform="rotate(-22 {x} {y})" fill="{color}"/>'
+        for x, y in ((41, 62.8), (61, 57.8))
     )
     return (
-        f'<g fill="none" stroke="{color}" stroke-width="7" stroke-linecap="round" stroke-linejoin="round">'
-        f'<path d="{BUBBLE}"/><path d="M41 41 H63 M41 53 H55"/></g>{notes}'
+        f'<g fill="none" stroke="{color}" stroke-linecap="round" stroke-linejoin="round">'
+        f'<path d="{BUBBLE}" stroke-width="7"/><path d="{NOTES_STEMS}" stroke-width="6"/>'
+        f'<path d="M45.4 32.8 L65.4 27.8" stroke-width="7"/></g>{heads}'
     )
 
 
 MARK = (
-    '<svg viewBox="3.9 24.5 100 58" width="58" height="34" aria-hidden="true">'
+    '<svg viewBox="8.5 10.5 91 90" width="36" height="36" aria-hidden="true">'
     f'<g class="mis" transform="translate(4 3)">{_ink("#FF48B0")}</g>{_ink("currentColor")}</svg>'
 )
 
 FAVICON = (
     "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 104 104'%3E%3Crect "
-    "width='104' height='104' rx='20' fill='%23FFE800'/%3E%3Cpath d='M38 28 h28 a8 8 0 0 1 8 8 v22 "
-    "a8 8 0 0 1 -8 8 h-16 l-10 10 v-10 h-2 a8 8 0 0 1 -8 -8 v-22 a8 8 0 0 1 8 -8 z' fill='none' "
-    "stroke='%23111111' stroke-width='10' stroke-linejoin='round'/%3E%3C/svg%3E"
+    "width='104' height='104' rx='20' fill='%23FFE800'/%3E%3Cg transform='translate(52 52) scale(1) "
+    "translate(-52 -52)'%3E%3Cg transform='translate(0 -2)'%3E%3Cpath d='M22 14 h60 a10 10 0 0 1 10 "
+    "10 v44 a10 10 0 0 1 -10 10 h-30 l-16 16 v-16 h-14 a10 10 0 0 1 -10 -10 v-44 a10 10 0 0 1 10 -10 "
+    "z' fill='%23111111' stroke='%23111111' stroke-width='6' stroke-linejoin='round'/%3E%3Cellipse "
+    "cx='41' cy='62.8' rx='7.5' ry='5.75' transform='rotate(-22 41 62.8)' "
+    "fill='%23FFE800'/%3E%3Cellipse cx='61' cy='57.8' rx='7.5' ry='5.75' transform='rotate(-22 61 "
+    "57.8)' fill='%23FFE800'/%3E%3Cg stroke='%23FFE800' stroke-linecap='round' fill='none'%3E%3Cline "
+    "x1='45.4' y1='61.8' x2='45.4' y2='32.8' stroke-width='7.5'/%3E%3Cline x1='65.4' y1='56.8' "
+    "x2='65.4' y2='27.8' stroke-width='7.5'/%3E%3Cpath d='M45.4 32.8 L65.4 27.8' "
+    "stroke-width='8.75'/%3E%3C/g%3E%3C/g%3E%3C/g%3E%3C/svg%3E"
 )
 
 STYLE = """

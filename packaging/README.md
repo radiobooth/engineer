@@ -2,9 +2,10 @@
 
 Files the release workflow uses to build the double-click apps.
 
-- `booth.ico`: the Windows app icon, from the Radio Booth brand (the college radio flyer): the break mark (two
-  notes and a speech bubble) on flyer yellow, with rounded corners. The mark simplifies as it shrinks, as the
-  brand says: no pink misprint below 128 px, no notes below 48 px, a solid bubble at 16 and 20 px.
+- `booth.ico`: the Windows app icon, from the Radio Booth brand (the college radio flyer): the mark (a pair of
+  beamed eighth notes inside a speech bubble) on flyer yellow, with rounded corners. It simplifies as it
+  shrinks, as the brand says: no pink misprint below 128 px, heavier lines at 24 to 40 px, and at 16 and 20 px
+  a solid bubble with the notes cut out.
 - `version_info.py`: writes the Windows file details (name "Radio Booth", version from `radiobooth`), and
   holds the copyright line the apps use.
 - `notices.py`: writes `NOTICES.txt`: the copyright, where the source is, and the license texts of everything

@@ -6,13 +6,13 @@ lines indented): that's what Radio Booth's page shows under "What's new".
 
 ## 0.5.19
 
-- **A new look.** Radio Booth now looks like a flyer for a college radio show: flyer yellow, a pink
-  misprint, black ink on copy paper. Radio Booth's page has the new look, in light or dark to match your
-  computer, and the light at the top turns pink when you're on the air.
+- **A new look.** Radio Booth now looks like a photocopied flyer for a college radio show: yellow, pink
+  and black. Radio Booth's page has the new look, in light or dark to match your computer, and the light at
+  the top turns pink when you're on the air.
 - **A new app icon.** The Windows and Mac apps have the new Radio Booth mark: a pair of music notes inside a
   speech bubble, your music talking to you.
-- **Settings names your Navidrome library.** On a Navidrome setup, Settings now says which Navidrome library
-  Radio Booth uses (it said Plex before).
+- **Settings names your music server.** On a Navidrome (or other Subsonic) setup, Settings now shows that
+  server and which of its libraries Radio Booth uses, instead of talking about Plex.
 
 ## 0.5.18
 

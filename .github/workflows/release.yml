@@ -72,7 +72,7 @@ jobs:
           - os: windows-latest
             file: booth.exe
             asset: RadioBooth-Windows.exe
-            # The On Air icon and the file details Explorer and Task Manager show (see packaging/). No
+            # The Radio Booth icon and the file details Explorer and Task Manager show (see packaging/). No
             # console window: Booth runs in the background and shows its page in the browser.
             brand: --icon packaging/booth.ico --version-file version_info.txt --noconsole
           - os: macos-latest  # Apple silicon

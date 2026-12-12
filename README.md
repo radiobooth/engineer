@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/radiobooth/engineer/main/docs/images/logo-horizontal-on-dark.svg">
-  <img alt="Radio Booth" src="https://raw.githubusercontent.com/radiobooth/engineer/main/docs/images/logo-horizontal-on-light.svg" width="280">
+  <img alt="Radio Booth" src="https://raw.githubusercontent.com/radiobooth/engineer/main/docs/images/logo-horizontal-on-light.svg" width="300">
 </picture>
 
 # Radio Booth Engineer

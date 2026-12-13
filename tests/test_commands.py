@@ -1096,6 +1096,22 @@ def test_shows_say_how_a_file_for_the_phone_is_getting_on(home, monkeypatch, cap
     assert "File for your phone: didn't work. Your computer didn't finish the file in time." in out
 
 
+def test_shows_say_which_assistant_made_them(home, monkeypatch, capsys):
+    folder_booth(home)
+    listed = [
+        {**SHOWS[0], "by_assistant": True, "made_with": "Claude"},
+        {**SHOWS[1], "by_assistant": True},  # its assistant was disconnected before Radio Booth kept names
+        SHOWS[2],
+    ]
+    monkeypatch.setattr(
+        web.Link, "get", lambda self, path: {"name": "Thomas"} if path == "/v0/me" else {"shows": listed}
+    )
+    assert cli.main(["shows"]) == 0
+    out = capsys.readouterr().out
+    assert out.count("Made with Claude") == 1 and out.count("Made by your assistant") == 1
+    assert commands.made_by(SHOWS[2]) == ""
+
+
 def test_phone_file_lines():
     assert commands.phone_file({"status": "delivered"}) is None
     assert commands.phone_file({"file": {"status": "expired"}}) is None

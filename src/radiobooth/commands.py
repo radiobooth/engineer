@@ -315,6 +315,14 @@ def shows(args: argparse.Namespace) -> int:
         return fail("shows", f"couldn't use Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
 
 
+def made_by(show: dict) -> str:
+    """Which assistant made a show through the connector, for the line under it ("" for any other)."""
+    if not show.get("by_assistant"):
+        return ""
+    name = show.get("made_with")
+    return f" · Made with {name}" if isinstance(name, str) and name else " · Made by your assistant"
+
+
 def list_shows(app, who: str | None, whose: str, every: bool = False, person: str | None = None) -> int:
     settings = config.load()
     folder, server = engine.folder_mode(settings), engine.server_name(settings)
@@ -331,7 +339,7 @@ def list_shows(app, who: str | None, whose: str, every: bool = False, person: st
         say(f"   {describe(s, folder, server)}")
         if file := phone_file(s):
             say(f"   {file}")
-        say(f"   {minutes}{ago(s.get('created_at'))} · {s.get('show_id')}")
+        say(f"   {minutes}{ago(s.get('created_at'))}{made_by(s)} · {s.get('show_id')}")
     if any(can_act(s) for s in listed):
         say(
             "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"

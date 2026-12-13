@@ -4,6 +4,15 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.20
+
+- **See which assistant made a show.** Shows your AI assistant made through Radio Booth's connector now say
+  so in Your shows, with the assistant's name when Radio Booth knows it: "Made with Claude". `booth shows`
+  says it too.
+- **Follow a show's file for your phone.** If you download shows to your phone, Your shows and
+  `booth shows` now say how its file is getting on: being made, ready to download (and until when),
+  downloaded, or why it didn't work.
+
 ## 0.5.19
 
 - **A new look.** Radio Booth now looks like a photocopied flyer for a college radio show: yellow, pink

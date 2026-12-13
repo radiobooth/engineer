@@ -841,6 +841,8 @@ function renderShows(list, listed = true, more = false) {
     const m = document.createElement("span");
     m.className = "muted";
     m.textContent = s.minutes + " min · " + ago(Date.parse(s.created_at) / 1000);
+    // Made through the connector: by which assistant, when Radio Booth knows its name.
+    if (s.by_assistant) m.textContent += s.made_with ? " · Made with " + s.made_with : " · Made by your assistant";
     li.append(t, st);
     const file = phoneFile(s);
     if (file) li.append(el("span", {className: "st file" + (s.file.status === "failed" ? " failed" : ""), textContent: file}));

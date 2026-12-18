@@ -802,7 +802,30 @@ def desks(
             log(f"{name}: {msg}")
 
         out.append((link(p["device_token"]), station(settings, said, person=p, **station_args)))
+    archiving = archiver(settings)
+    for _, st in out:
+        st.archive = archiving
     return out, people
+
+
+def archiver(settings: dict) -> Callable[[str, str], object]:
+    """For Station.archive: archive a show here, as the page's Archive button does (None when it was archived
+    already). ArchiveError when this setup can't archive."""
+    from radiobooth import archive
+
+    def archive_it(show_id: str, title: str):
+        try:
+            done = show_id in archive.listed(config.load(), "archived_shows")
+        except (OSError, ValueError):  # the config being written, or damaged: archiving finds out itself
+            done = False
+        if done:
+            return None
+        found = archive.where(settings)  # only now: it makes a music server client
+        if found is None:
+            raise archive.ArchiveError("Radio Booth can't archive shows here.")
+        return found(archive.Old(show_id, title))
+
+    return archive_it
 
 
 # The saved settings `desks` builds from: when they change while Booth runs (`booth setup`, `booth people`

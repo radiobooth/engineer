@@ -142,6 +142,27 @@ def test_removing_a_show_asks_first(home, monkeypatch):
     assert playlist.shows(shows) == []
 
 
+def test_removing_a_show_offers_to_archive_it_instead(home, monkeypatch):
+    from test_render import tone
+
+    from radiobooth import archive
+    from radiobooth.targets import playlist
+
+    music, shows = folder_booth(home)
+    tone(music / "a" / "1.flac", "flac", 3, 440, 0.3)
+    for n, f in enumerate(sorted((shows / "breaks").rglob("*.mp3"))):
+        tone(f, "libmp3lame", 2, 220 + 110 * n, 0.3, rate=24000)
+    monkeypatch.setattr(web.Link, "get", lambda self, path: {"shows": SHOWS})
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    app = commands.make_app()
+    show = commands.pick_show(app, None, "1")
+    asked = []
+    assert commands.remove_show(app, show, False, ask=lambda q: asked.append(q) or "a") == 0
+    assert "a = archive" in asked[0]
+    assert (shows.resolve() / archive.ARCHIVE / "Wipers On, Long Way Home.mp3").exists()
+    assert playlist.shows(shows) == [] and (music / "a" / "1.flac").exists()
+
+
 def test_a_copy_of_a_plex_show_in_a_container_needs_a_mounted_folder(home, monkeypatch, capsys):
     (home / "breaks").mkdir()
     config.save(
@@ -1135,3 +1156,22 @@ def test_clock_says_the_day_when_it_isnt_today():
         "Sunday 12:30 AM"
     )
     assert commands.clock("not a time", noon.timestamp()) == ""
+
+
+def test_the_check_in_archiver_archives_here_and_knows_one_archived_already(home):
+    from test_render import tone
+
+    from radiobooth import archive
+    from radiobooth.targets import playlist
+
+    music, shows = folder_booth(home)
+    tone(music / "a" / "1.flac", "flac", 3, 440, 0.3)
+    for n, f in enumerate(sorted((shows / "breaks").rglob("*.mp3"))):
+        tone(f, "libmp3lame", 2, 220 + 110 * n, 0.3, rate=24000)
+    archive_it = engine.archiver(config.load())
+    with playlist.MIXING:
+        made = archive_it("show_abcdef123456", "Wipers On, Long Way Home")
+        assert made.path.parent == shows.resolve() / archive.ARCHIVE and playlist.shows(shows) == []
+        assert archive_it("show_abcdef123456", "Wipers On, Long Way Home") is None  # asked again
+        with pytest.raises(archive.ArchiveGone):  # removed here, never archived
+            archive_it("show_000000000000", "Gone")

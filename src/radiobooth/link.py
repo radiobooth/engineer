@@ -1,11 +1,12 @@
 """The link to Booth DJ: pairing, check-ins, sending the catalog for a show, fetching finished shows,
-listing the listener's shows for Booth's page, and sending a show as one file when the listener asks for it
-on their phone.
+listing the listener's shows for Booth's page, sending a show as one file when the listener asks for it
+on their phone, and archiving a show the listener removes on their phone and asks to keep.
 
 Every connection goes out from this machine; nothing here listens. What is sent is exactly what
 protocol/api.md documents: this machine's name and Booth Engineer version, a catalog when a show asks for
 one (or which of two reasons is holding it back), the outcome of each delivery, and a delivered show mixed
-into one MP3 when its listener asks to download it (only then, and only that show).
+into one MP3 when its listener asks to download it (only then, and only that show), and whether a show
+the listener asked to archive was archived.
 """
 
 from __future__ import annotations
@@ -252,6 +253,19 @@ class Link:
             f"/v0/shows/{show_id}/file/result", {"ok": True} if ok else {"ok": False, "error": FILE_FAILURE}
         )
 
+    # Archiving a show the listener is removing on their phone
+
+    def archive_making(self, show_id: str) -> None:
+        self.post(f"/v0/shows/{show_id}/archive/making", {})
+
+    def archive_result(self, show_id: str, *, ok: bool, gone: bool = False) -> None:
+        """How it went: archived (or archived already), or not, and then whether that's because the show
+        isn't on this computer any more. Never the reason itself: it can name local folders."""
+        self.post(
+            f"/v0/shows/{show_id}/archive/result",
+            {"ok": True} if ok else {"ok": False, "why": "gone" if gone else "failed"},
+        )
+
     def download(self, files: dict[str, str], into: Path) -> None:
         """Fetch a show package from its signed URLs (no token: they're signed already)."""
         for name, url in files.items():
@@ -310,6 +324,11 @@ class Station:
     scratch: Callable[[], Path] | None = None
     busy: Callable[[bool], None] | None = None
     mixing: threading.Lock | None = None  # held while a file is made and uploaded (see send_file)
+    # Archive a delivered show (show id, title), as the Archive button on Booth's page does, when its
+    # listener removes it on their phone and asks to keep it: its one file, or None when it was archived
+    # already. ArchiveError when it can't be (with `gone` when the show isn't here any more). The caller
+    # holds `mixing`. None: this machine can't.
+    archive: Callable[[str, str], object] | None = None
     # This computer's own account only: told the computer's name as Booth DJ has it, at each check-in where
     # Booth DJ says it (and when, by time.time(), that check-in was sent), so a rename on the phone page shows
     # here too.
@@ -412,6 +431,74 @@ def _send_file(link: Link, station: Station, show_id: str, title: str) -> None:
             station.busy(False)
 
 
+def archive_show(link: Link, station: Station, item: dict) -> threading.Thread | None:
+    """Start archiving a show its listener is removing on their phone, unless that's under way already.
+    Returns the thread, if started. Kept with the files being sent, so an update waits for it too."""
+    show_id = item["show_id"]
+    key = f"archive:{show_id}"
+    with _sending_lock:
+        running = _sending.get(key)
+        if running is not None and running.is_alive():
+            return None
+        if station.archive is None:  # this setup can't archive (not set up to deliver shows)
+            thread = threading.Thread(target=_cant_archive, args=(link, station, show_id), daemon=True)
+        else:
+            thread = threading.Thread(
+                target=_archive, args=(link, station, show_id, str(item.get("title") or "")), daemon=True
+            )
+        _sending[key] = thread
+        if station.busy:
+            station.busy(True)
+        try:
+            thread.start()
+        except BaseException:
+            if station.busy:
+                station.busy(False)
+            raise
+    return thread
+
+
+def _cant_archive(link: Link, station: Station, show_id: str) -> None:
+    try:
+        station.log(f"{show_id}: your phone asked to archive this show, but Radio Booth can't archive here.")
+        link.archive_result(show_id, ok=False)
+    except LinkError as e:
+        station.log(f"{show_id}: {e}")
+    finally:
+        if station.busy:
+            station.busy(False)
+
+
+def _archive(link: Link, station: Station, show_id: str, title: str) -> None:
+    """Archive the show (one MP3 in the Archive folder; its playlist and breaks removed) and say how it went,
+    so Booth DJ removes it from the listener's Radio Booth. Network trouble ends this try quietly: Booth DJ
+    asks again at the next check-in, and a show archived meanwhile is reported as archived."""
+    try:
+        link.archive_making(show_id)
+        try:
+            # Only one show is copied, mixed or archived at a time: the page's own wait meanwhile.
+            with station.mixing or contextlib.nullcontext():
+                station.log(f"{show_id}: archiving {title!r}, as asked on your phone...")
+                made = station.archive(show_id, title)
+        except Exception as e:  # noqa: BLE001 - the show stays as it was; say so, and why here
+            station.log(f"{show_id}: couldn't archive the show: {e}")
+            link.archive_result(show_id, ok=False, gone=bool(getattr(e, "gone", False)))
+            return
+        link.archive_result(show_id, ok=True)
+        where = getattr(made, "path", None)
+        station.log(f"{show_id}: archived" + (f" as {where}." if where else " already."))
+    except LinkError as e:
+        if e.status == 409:  # nobody's waiting for it any more (removed on the phone meanwhile)
+            station.log(f"{show_id}: the archive isn't wanted any more ({e}).")
+        else:
+            station.log(f"{show_id}: {e} (Radio Booth tries again shortly)")
+    except Exception as e:  # noqa: BLE001 - a thread of its own: say what, and let the DJ ask again
+        station.log(f"{show_id}: archiving failed: {e}")
+    finally:
+        if station.busy:
+            station.busy(False)
+
+
 class NoSongs(Exception):
     """The library has no song Booth DJ can use (empty, still being scanned, or every track lacks a title,
     artist or length). Asking again gets the same answer until the listener fixes the library."""
@@ -459,6 +546,8 @@ def handle(link: Link, station: Station, item: dict) -> None:
         station.log(f"{show_id}: sent {len(catalog['tracks'])} tracks; the DJ is on it.")
     elif action == "send_file":
         send_file(link, station, item)
+    elif action == "archive":
+        archive_show(link, station, item)
     elif action == "deliver":
         if show_id not in station.unreported:
             station.unreported[show_id] = deliver(link, station, item)

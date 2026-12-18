@@ -166,6 +166,7 @@ footer .plex { margin: 6px 0 0; }
 progress { width: 100%; height: 10px; margin: 10px 0 4px; accent-color: var(--pink); }
 #report { white-space: pre-wrap; overflow-wrap: anywhere; }
 .show-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.remove-ask p { margin: 6px 0; }
 .remove { justify-self: start; margin-top: 6px; padding: 6px 12px; font-size: 14px; }
 """
 
@@ -847,7 +848,10 @@ function renderShows(list, listed = true, more = false) {
     const file = phoneFile(s);
     if (file) li.append(el("span", {className: "st file" + (s.file.status === "failed" ? " failed" : ""), textContent: file}));
     li.append(m);
-    if (!s.for_computer && s.status === "delivered" && s.on_disk) li.append(el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
+    if (!s.for_computer && s.status === "delivered" && s.on_disk) {
+      li.append(removeAsk === s.show_id ? removeChoice(s)
+        : el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
+    }
     return li;
   }));
   placeCopy();
@@ -928,39 +932,65 @@ function renderCopy(c) {
 }
 
 // Archive: one MP3 in the Archive folder (in Plex or Navidrome, still in the Radio Booth library), out of the playlists.
+function archiveWhere() {
+  return inFolder() ? "your shows folder" : "your Radio Booth library in " + serverName();
+}
+
+async function archiveNow(s, b) {
+  b.disabled = true;
+  try {
+    await post("copy_show", {show_id: s.show_id, kind: "archive", title: s.title || ""});
+    error("shows-error", "");
+    refresh();
+  } catch (x) { error("shows-error", x.message); }
+  b.disabled = false;
+}
+
 function archiveButton(s) {
   const b = el("button", {type: "button", className: "quiet remove", textContent: "Archive",
     title: "Makes the show into one MP3 in the Archive folder and takes it out of your playlists"});
   b.onclick = async () => {
-    const where = inFolder() ? "your shows folder" : "your Radio Booth library in " + serverName();
     if (!confirm("Archive “" + (s.playlist || s.title) + "”? It becomes one MP3, with a chapter for each song and" +
-      " break, in the Archive folder of " + where + ". Its playlist and DJ breaks are then removed. Your music" +
-      " stays where it is.")) return;
-    b.disabled = true;
-    try {
-      await post("copy_show", {show_id: s.show_id, kind: "archive", title: s.title || ""});
-      error("shows-error", "");
-      refresh();
-    } catch (x) { error("shows-error", x.message); }
-    b.disabled = false;
+      " break, in the Archive folder of " + archiveWhere() + ". Its playlist and DJ breaks are then removed. Your" +
+      " music stays where it is.")) return;
+    await archiveNow(s, b);
   };
   return b;
 }
 
+// Remove asks first, under the show, and offers to archive it instead (a show removed is gone for good).
+let removeAsk = null;  // the show whose Remove was clicked: the list keeps asking through its refreshes
+let shown = null;  // the list as last loaded, to show again with or without the question
+function reshow() { if (shown) renderShows(shown.shows, true, shown.more); }
 function removeButton(s) {
   const b = el("button", {type: "button", className: "quiet remove", textContent: "Remove"});
-  b.onclick = async () => {
-    const where = inFolder() ? "your shows folder" : serverName();
-    if (!confirm("Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist, DJ breaks" +
-      " and any copy or one file Radio Booth made of it are deleted. Your music stays where it is.")) return;
-    b.disabled = true;
+  b.onclick = () => { removeAsk = s.show_id; reshow(); };
+  return b;
+}
+
+function removeChoice(s) {
+  const where = inFolder() ? "your shows folder" : serverName();
+  const box = el("div", {className: "remove-ask"});
+  box.append(el("p", {textContent: "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist," +
+    " DJ breaks and any copy or one file Radio Booth made of it are deleted. Want to keep it? Archive it" +
+    " instead: it becomes one MP3 in the Archive folder of " + archiveWhere() + ", out of your playlists." +
+    " Your music stays where it is either way."}));
+  const keep = el("button", {type: "button", className: "quiet remove", textContent: "Archive it instead"});
+  keep.onclick = async () => { removeAsk = null; await archiveNow(s, keep); };
+  const gone = el("button", {type: "button", className: "quiet remove", textContent: "Remove it"});
+  gone.onclick = async () => {
+    gone.disabled = true;
     try {
       await post("remove_show", {show_id: s.show_id, title: s.title || ""});
       error("shows-error", "");
     } catch (x) { error("shows-error", x.message); }
+    removeAsk = null;
     loadShows();
   };
-  return b;
+  const no = el("button", {type: "button", className: "quiet remove", textContent: "Cancel"});
+  no.onclick = () => { removeAsk = null; reshow(); };
+  box.append(el("div", {className: "show-actions"}, keep, gone, no));
+  return box;
 }
 
 // The music folder: how reading it goes, and what Radio Booth found in the tags.
@@ -1020,6 +1050,7 @@ async function loadShows() {
     if (ask !== showsAsk) return;
     if (!r.ok) throw new Error(data.error || "Radio Booth didn't answer.");
     renderShows(data.shows, true, data.more);
+    shown = data;
     // Quicker while a show asked for in the last hour is on its way, unless another computer makes it.
     const soon = (s) => ["queued", "making", "ready"].includes(s.status) && !s.for_computer &&
       Date.now() - Date.parse(s.created_at) < 3600000;

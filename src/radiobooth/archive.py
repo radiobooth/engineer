@@ -42,6 +42,14 @@ GENRE = "Radio Booth Archive"
 class ArchiveError(Exception):
     """Something to tell the listener: the show wasn't archived, and stays as it was."""
 
+    gone = False
+
+
+class ArchiveGone(ArchiveError):
+    """The show isn't on this computer any more (removed here, say): there's nothing to archive."""
+
+    gone = True
+
 
 @dataclass
 class Old:
@@ -270,13 +278,13 @@ def archive_plex(
     name = plex_target.server_name(client)
     folder = target.show_folder(dest_root, show.show_id, show.title)
     if folder is None or not folder.is_dir():
-        raise ArchiveError("That show's breaks aren't in Radio Booth's breaks folder any more.")
+        raise ArchiveGone("That show's breaks aren't in Radio Booth's breaks folder any more.")
     found = target.find_show(client, dest_root, show.show_id, show.title, folder)
     archive = dest_root / ARCHIVE
     if found.playlist_key is None:
         done = playlist_target.made_file(archive, show.show_id)
         if done is None or playlist_target.marked_missing(done):
-            raise ArchiveError(
+            raise ArchiveGone(
                 f"That show's playlist isn't in {name} any more, so there's nothing to archive."
             )
         # An archive that stopped after its file was made and its playlist deleted (its breaks couldn't be
@@ -327,11 +335,13 @@ def archive_folder(
     here = next((s for s in playlist_target.shows(root) if s.show_id == show.show_id), None)
     if here is None and (done := playlist_target.made_file(archive, show.show_id)) is not None:
         if playlist_target.marked_missing(done):
-            raise ArchiveError("That show isn't in your shows folder any more.")
+            raise ArchiveGone("That show isn't in your shows folder any more.")
         # An archive that stopped after its file was made and its playlist removed: finish it.
         _finished(done, show.show_id)
         _archived(show.show_id)
         return playlist_target.OneFile(done, _seconds(done), 0)
+    if here is None:
+        raise ArchiveGone("That show isn't in your shows folder any more.")
     folder = None  # the show's breaks folder, named for the day it was made
     if here is not None:
         # A DJ break is only ever in its show: one gone is never left out, as a song gone from the music

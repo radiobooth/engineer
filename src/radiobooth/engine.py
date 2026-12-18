@@ -808,7 +808,7 @@ def desks(
     return out, people
 
 
-def archiver(settings: dict) -> Callable[[str, str], object]:
+def archiver(settings: dict) -> Callable[[str, str], object]:  # settings: if the saved ones can't be read
     """For Station.archive: archive a show here, as the page's Archive button does (None when it was archived
     already). ArchiveError when this setup can't archive."""
     from radiobooth import archive
@@ -820,7 +820,13 @@ def archiver(settings: dict) -> Callable[[str, str], object]:
             done = False
         if done:
             return None
-        found = archive.where(settings)  # only now: it makes a music server client
+        # The settings as they are now, as the page's Archive reads them: a delivery may have corrected the
+        # breaks folder since these check-ins started. Only now: it makes a music server client.
+        try:
+            now = config.load()
+        except (OSError, ValueError):
+            now = settings
+        found = archive.where(now)
         if found is None:
             raise archive.ArchiveError("Radio Booth can't archive shows here.")
         return found(archive.Old(show_id, title))

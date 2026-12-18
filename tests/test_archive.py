@@ -365,3 +365,19 @@ def test_a_folder_that_cant_be_reached_is_never_said_to_be_gone(plex_show, tmp_p
         with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
             call()
         assert not e.value.gone
+
+
+def test_a_listing_that_fails_after_the_folder_looked_fine_is_never_gone(plex_show, monkeypatch, tmp_path):
+    plex, dest, copies = plex_show
+    looks = iter([True, False])  # there at first; then listing it fails (a share blipping)
+    real = archive._reachable
+
+    def blipping(folder, what):
+        if not next(looks, False):
+            raise archive.ArchiveError(f"{what} can't be reached right now. Try again.")
+        real(folder, what)
+
+    monkeypatch.setattr(archive, "_reachable", blipping)
+    with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old("show_000000000000", "x"))
+    assert not e.value.gone

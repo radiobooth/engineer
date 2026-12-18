@@ -341,3 +341,27 @@ def test_an_archived_show_that_cant_be_read_is_tried_again_next_start(tmp_path, 
     said = []
     assert archive.relabel(settings, said.append) == 0
     assert "the share dropped" in said[0] and "archive_labels" not in config.load()
+
+
+def test_archiving_again_after_it_finished_finds_the_archived_file(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    monkeypatch.setattr(archive, "_archived", lambda show_id: None)  # its config note couldn't be saved
+    done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    monkeypatch.undo()
+    again = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert again.path == done.path  # archived, not "gone"
+    with pytest.raises(archive.ArchiveGone):  # one that never was here is gone
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old("show_000000000000", "x"))
+
+
+def test_a_folder_that_cant_be_reached_is_never_said_to_be_gone(plex_show, tmp_path):
+    plex, _, copies = plex_show
+    for call in (
+        lambda: archive.archive_plex(
+            plex, tmp_path / "offline", "Radio Booth", copies, archive.Old(SHOW, TITLE)
+        ),
+        lambda: archive.archive_folder(tmp_path / "unplugged", archive.Old(SHOW, TITLE)),
+    ):
+        with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
+            call()
+        assert not e.value.gone

@@ -46,7 +46,8 @@ class ArchiveError(Exception):
 
 
 class ArchiveGone(ArchiveError):
-    """The show isn't on this computer any more (removed here, say): there's nothing to archive."""
+    """The show isn't on this computer any more (removed here, say): there's nothing to archive. Only once
+    the folder it would be in was there to look in: one that can't be reached is a plain ArchiveError."""
 
     gone = True
 
@@ -276,11 +277,18 @@ def archive_plex(
     holds MIXING. ArchiveError, and nothing removed, when the show can't be made whole. `target`: the module
     that delivers to this kind of server (targets/plex.py, or targets/subsonic.py with its client)."""
     name = plex_target.server_name(client)
+    if not dest_root.is_dir():  # a share that dropped, say: never "gone" (see ArchiveGone)
+        raise ArchiveError("Radio Booth's breaks folder can't be reached right now. Try again.")
+    archive = dest_root / ARCHIVE
     folder = target.show_folder(dest_root, show.show_id, show.title)
     if folder is None or not folder.is_dir():
+        done = playlist_target.made_file(archive, show.show_id)
+        if done is not None and not playlist_target.marked_missing(done):
+            # Archived already (its config note couldn't be saved, say): asked again, it's done.
+            _archived(show.show_id)
+            return playlist_target.OneFile(done, _seconds(done), 0)
         raise ArchiveGone("That show's breaks aren't in Radio Booth's breaks folder any more.")
     found = target.find_show(client, dest_root, show.show_id, show.title, folder)
-    archive = dest_root / ARCHIVE
     if found.playlist_key is None:
         done = playlist_target.made_file(archive, show.show_id)
         if done is None or playlist_target.marked_missing(done):
@@ -331,6 +339,8 @@ def archive_folder(
     playlist and breaks removed. Songs gone from the music folder are left out, as the playlist already
     does without them. The caller holds MIXING."""
     root = shows_root.resolve()
+    if not root.is_dir():  # a drive or share that dropped, say: never "gone" (see ArchiveGone)
+        raise ArchiveError("Your shows folder can't be reached right now. Try again.")
     archive = root / ARCHIVE
     here = next((s for s in playlist_target.shows(root) if s.show_id == show.show_id), None)
     if here is None and (done := playlist_target.made_file(archive, show.show_id)) is not None:

@@ -473,8 +473,10 @@ def _archive(link: Link, station: Station, show_id: str, title: str) -> None:
     """Archive the show (one MP3 in the Archive folder; its playlist and breaks removed) and say how it went,
     so Booth DJ removes it from the listener's Radio Booth. Network trouble ends this try quietly: Booth DJ
     asks again at the next check-in, and a show archived meanwhile is reported as archived."""
+    stage = "making"
     try:
         link.archive_making(show_id)
+        stage = "archiving"
         try:
             # Only one show is copied, mixed or archived at a time: the page's own wait meanwhile.
             with station.mixing or contextlib.nullcontext():
@@ -482,14 +484,23 @@ def _archive(link: Link, station: Station, show_id: str, title: str) -> None:
                 made = station.archive(show_id, title)
         except Exception as e:  # noqa: BLE001 - the show stays as it was; say so, and why here
             station.log(f"{show_id}: couldn't archive the show: {e}")
+            stage = "result"
             link.archive_result(show_id, ok=False, gone=bool(getattr(e, "gone", False)))
             return
+        stage = "result"
         link.archive_result(show_id, ok=True)
         where = getattr(made, "path", None)
         station.log(f"{show_id}: archived" + (f" as {where}." if where else " already."))
     except LinkError as e:
         if e.status == 409:  # nobody's waiting for it any more (removed on the phone meanwhile)
             station.log(f"{show_id}: the archive isn't wanted any more ({e}).")
+        elif e.status is not None and 400 <= e.status < 500 and e.status not in (408, 429):
+            # Booth DJ won't take this as it is; trying again would only repeat it. Say it failed (unless
+            # that's what was refused), so it stops asking.
+            station.log(f"{show_id}: {e}")
+            with contextlib.suppress(LinkError):
+                if stage == "making":
+                    link.archive_result(show_id, ok=False)
         else:
             station.log(f"{show_id}: {e} (Radio Booth tries again shortly)")
     except Exception as e:  # noqa: BLE001 - a thread of its own: say what, and let the DJ ask again

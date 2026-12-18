@@ -1153,3 +1153,13 @@ def test_an_archive_nobody_wants_any_more_stops_before_it_starts(dj):
 def test_a_setup_that_cant_archive_says_it_failed(dj):
     st = Station(catalog=lambda: {}, deliver=lambda d: "", log=lambda m: None)
     assert archive_it(dj, st) == [("result", {"ok": False, "why": "failed"})]
+
+
+def test_an_archive_booth_dj_refuses_is_reported_failed_once(dj):
+    dj.archive_replies["making"] = (400, {"error": "No"})
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=lambda m: None)
+    st.archive = lambda show_id, title: None
+    assert archive_it(dj, st) == [("making", {}), ("result", {"ok": False, "why": "failed"})]
+    dj.archive_calls.clear()
+    dj.archive_replies = {"result": (400, {"error": "No"})}
+    assert archive_it(dj, st, "show_b") == [("making", {}), ("result", {"ok": True})]  # not sent twice

@@ -167,6 +167,7 @@ progress { width: 100%; height: 10px; margin: 10px 0 4px; accent-color: var(--pi
 #report { white-space: pre-wrap; overflow-wrap: anywhere; }
 .show-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .remove-ask p { margin: 6px 0; }
+.remove-ask button + button { margin-left: 0; }
 .remove { justify-self: start; margin-top: 6px; padding: 6px 12px; font-size: 14px; }
 """
 

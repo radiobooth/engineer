@@ -402,3 +402,19 @@ def test_a_playlist_that_cant_be_read_never_makes_its_show_gone(tmp_path, monkey
     monkeypatch.undo()
     with pytest.raises(archive.ArchiveGone):  # readable, and not there: gone
         archive.archive_folder(shows, archive.Old("show_000000000000", ""))
+
+
+def test_a_show_folder_that_cant_be_read_never_makes_a_server_show_gone(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    plex.playlists.pop("5555")  # its playlist not found (as when its note couldn't be read)
+    real = Path.open
+
+    def flaky(self, *a, **k):
+        if self.parent == dest / FOLDER:
+            raise OSError(5, "I/O error")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    with pytest.raises(archive.ArchiveError, match="can't be read") as e:
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert not e.value.gone

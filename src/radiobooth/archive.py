@@ -82,6 +82,18 @@ def _playlists_readable(root: Path) -> None:
         raise ArchiveError("Your shows folder can't be read right now. Try again.") from None
 
 
+def _files_readable(folder: Path, what: str) -> None:
+    """Before saying a server show is gone: its breaks folder, and each file in it (its note too), can be read
+    now. Finding the show treats a note or folder it can't read as no show."""
+    try:
+        for path in folder.iterdir():
+            if path.is_file():
+                with path.open("rb") as f:
+                    f.read(1)
+    except OSError:
+        raise ArchiveError(f"{what} can't be read right now. Try again.") from None
+
+
 def listed(settings: dict, key: str) -> set[str]:
     found = settings.get(key)
     return {i for i in found if isinstance(i, str)} if isinstance(found, list) else set()
@@ -316,6 +328,7 @@ def archive_plex(
         done = playlist_target.made_file(archive, show.show_id)
         if done is None or playlist_target.marked_missing(done):
             _reachable(dest_root, breaks_folder)
+            _files_readable(folder, breaks_folder)
             raise ArchiveGone(
                 f"That show's playlist isn't in {name} any more, so there's nothing to archive."
             )
@@ -371,6 +384,7 @@ def archive_folder(
     if here is None and (done := playlist_target.made_file(archive, show.show_id)) is not None:
         if playlist_target.marked_missing(done):
             _reachable(root, "Your shows folder")
+            _playlists_readable(root)
             raise ArchiveGone("That show isn't in your shows folder any more.")
         # An archive that stopped after its file was made and its playlist removed: finish it.
         _finished(done, show.show_id)

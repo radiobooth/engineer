@@ -71,6 +71,17 @@ def _reachable(folder: Path, what: str) -> None:
         raise ArchiveError(f"{what} can't be reached right now. Try again.") from None
 
 
+def _playlists_readable(root: Path) -> None:
+    """Before saying a folder show is gone: every playlist in the shows folder could be read now (listing the
+    shows passes over one that can't be, which would make its show look gone)."""
+    try:
+        for playlist in root.glob("*.m3u8"):
+            with playlist.open("rb") as f:
+                f.read(1)
+    except OSError:
+        raise ArchiveError("Your shows folder can't be read right now. Try again.") from None
+
+
 def listed(settings: dict, key: str) -> set[str]:
     found = settings.get(key)
     return {i for i in found if isinstance(i, str)} if isinstance(found, list) else set()
@@ -367,6 +378,7 @@ def archive_folder(
         return playlist_target.OneFile(done, _seconds(done), 0)
     if here is None:
         _reachable(root, "Your shows folder")  # still: it wasn't an empty listing of one that dropped
+        _playlists_readable(root)
         raise ArchiveGone("That show isn't in your shows folder any more.")
     folder = None  # the show's breaks folder, named for the day it was made
     if here is not None:

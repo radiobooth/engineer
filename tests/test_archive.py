@@ -1,6 +1,7 @@
 """A show archived: one MP3 in an Archive folder, then out of the playlists."""
 
 import json
+from pathlib import Path
 
 import pytest
 from mutagen.mp3 import MP3
@@ -381,3 +382,23 @@ def test_a_listing_that_fails_after_the_folder_looked_fine_is_never_gone(plex_sh
     with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
         archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old("show_000000000000", "x"))
     assert not e.value.gone
+
+
+def test_a_playlist_that_cant_be_read_never_makes_its_show_gone(tmp_path, monkeypatch):
+    shows = tmp_path / "Booth shows"
+    shows.mkdir()
+    (shows / "Night drive.m3u8").write_text("#EXTM3U\n#BOOTH-SHOW:show_abc\n", encoding="utf-8")
+    real = Path.open
+
+    def flaky(self, *a, **k):
+        if self.suffix == ".m3u8":
+            raise OSError(5, "I/O error")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    with pytest.raises(archive.ArchiveError, match="can't be read") as e:
+        archive.archive_folder(shows, archive.Old("show_abc", ""))
+    assert not e.value.gone
+    monkeypatch.undo()
+    with pytest.raises(archive.ArchiveGone):  # readable, and not there: gone
+        archive.archive_folder(shows, archive.Old("show_000000000000", ""))

@@ -76,13 +76,13 @@ def _note(
     title: str,
     breaks: dict[str, str],
     *,
-    delivered: bool = False,
+    failed: bool = False,
 ) -> None:
     """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name).
-    `delivered` once the show's in the Music app: a note without it is a try that failed (see _tidy)."""
+    `failed`: a try that failed and couldn't take out what it put in (the next delivery does, see _tidy)."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
-    if delivered:
-        note["delivered"] = True
+    if failed:
+        note["failed"] = True
     part = folder / f"{NOTE}.part"  # whole or not at all: a catalog read meanwhile never sees half of it
     part.write_text(json.dumps(note), encoding="utf-8")
     os.replace(part, folder / NOTE)
@@ -91,24 +91,29 @@ def _note(
 def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str, settle: float, sleep):
     """Add a show's breaks (copied to `folder`) to the library and make its playlist, noting each step
     beside the breaks: (breaks noted, the playlist's track ids, its key, its name, the ids left out)."""
-    try:
-        added = app.add([(folder / name).resolve() for name in names.values()])
-    except MusicError as e:
-        # Stopped partway: the breaks that went in are noted, so they're found and taken out.
-        if partial := {pid: names[bid] for bid, pid in zip(names, e.added, strict=False) if pid}:
-            with contextlib.suppress(OSError):
-                _note(folder, package["show_id"], None, title, partial)
-        raise
-    found = dict(zip(names, added, strict=True))
-    breaks = {found[bid]: names[bid] for bid in names if found[bid]}
-    # The note straight away: it's how the show is found again, and how its breaks are left out of the
-    # library Radio Booth reads.
-    try:
-        _note(folder, package["show_id"], None, title, breaks)
-    except OSError as e:
-        with contextlib.suppress(MusicError):
-            app.delete_tracks(list(breaks))
-        raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
+    # One break at a time, each noted as soon as it's in: the note is how the show is found again and its
+    # breaks taken out, so an add that never answers loses track of one break at most (and that one is
+    # marked, never taken for a song).
+    found: dict[str, str | None] = {}
+    breaks: dict[str, str] = {}
+    for bid, name in names.items():
+        try:
+            (pid,) = app.add([(folder / name).resolve()])
+        except MusicError as e:
+            pid = next((x for x in e.added if x), None)  # in before it stopped
+            if pid:
+                with contextlib.suppress(OSError):
+                    _note(folder, package["show_id"], None, title, breaks | {pid: name})
+            raise
+        found[bid] = pid
+        if pid:
+            breaks[pid] = name
+        try:
+            _note(folder, package["show_id"], None, title, breaks)
+        except OSError as e:
+            with contextlib.suppress(MusicError):
+                app.delete_tracks(list(breaks))
+            raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
     if lost := sorted(bid for bid, pid in found.items() if not pid):
         raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
     if settle:
@@ -161,12 +166,23 @@ def deliver(
         # the listener's devices with nothing to remove it). Music not answering, it stays, marked and noted,
         # for the next delivery to tidy up. With no note (it's not known which breaks went in), the folder
         # stays too: its breaks are marked, so they're never taken for songs.
-        with contextlib.suppress(Exception):
-            if (folder / NOTE).is_file():
+        if (folder / NOTE).is_file():
+            try:
                 _take_out(
                     app, find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True)
                 )
                 shutil.rmtree(folder)
+            except Exception:
+                with contextlib.suppress(OSError):
+                    note = _read_note(folder)
+                    _note(
+                        folder,
+                        package["show_id"],
+                        note.get("playlist_key"),
+                        str(note.get("title") or title),
+                        note.get("breaks") if isinstance(note.get("breaks"), dict) else {},
+                        failed=True,
+                    )
         raise
     expected = [pid for pid in wanted if pid not in set(missing)]
     have = expected
@@ -189,8 +205,6 @@ def deliver(
                 app.fill_playlist(key, expected)
     except MusicError as e:
         log.warning("Couldn't check the playlist %r in the Music app: %s", made_title, e)
-    with contextlib.suppress(OSError):
-        _note(folder, package["show_id"], key, made_title, breaks, delivered=True)
     left = len(missing) + max(0, len(expected) - len(have))
     return MusicDelivery(
         playlist_key=key,
@@ -258,27 +272,16 @@ def find_show(
     return MusicShow(show_id, title, folder, str(key) if key else None, items or [], dict(breaks))
 
 
-TIDY_AFTER_S = 3600  # a failed try's note this old is tidied up (never one a delivery still running wrote)
-
-
 def _tidy(app: MusicApp, dest_root: Path, skip: Path) -> None:
-    """Take out what failed tries left in the Music app when it didn't answer then: the shows noted but never
-    delivered whose playlist isn't whole (a delivered show whose last note couldn't be written stays)."""
+    """Take out what failed tries left in the Music app when it didn't answer then (their notes say so)."""
     for f in dest_root.iterdir():
         if f == skip or not SHOW_FOLDER.match(f.name):
             continue
         note = _read_note(f)
-        try:
-            old = time.time() - (f / NOTE).stat().st_mtime > TIDY_AFTER_S
-        except OSError:
-            continue
-        if not note or note.get("delivered") or not old:
+        if not note.get("failed"):
             continue
         with contextlib.suppress(Exception):
             show = find_show(app, dest_root, str(note.get("show_id") or ""), folder=f, any_playlist=True)
-            played = {t["id"] for t in show.items}
-            if show.playlist_key and show.breaks and set(show.breaks) <= played:
-                continue  # whole: delivered after all
             _take_out(app, show)
             shutil.rmtree(f)
 

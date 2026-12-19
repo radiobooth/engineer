@@ -348,7 +348,6 @@ def test_a_show_is_delivered_as_a_playlist_with_its_breaks(delivered):
         "playlist_key": done.playlist_key,
         "title": "Wipers On",
         "breaks": {b1: "01.mp3", b2: "02.mp3"},
-        "delivered": True,
     }
     assert music.playlists[done.playlist_key]["ids"] == [b1, "s1", "s2", b2]
     assert music.tracks[b1]["location"] == str((folder / "01.mp3").resolve())
@@ -680,8 +679,8 @@ def test_a_failed_delivery_takes_out_what_it_put_in(tmp_path):
     dest.mkdir()
     music = FakeMusic()
     music.song("s1", "One")
-    real = music.op_add
-    music.op_add = lambda paths: {"ids": real(paths[:1])["ids"] + [None], "stopped": None}
+    real, takes = music.op_add, iter([True, False])
+    music.op_add = lambda paths: real(paths) if next(takes) else {"ids": [None], "stopped": None}
     with pytest.raises(MusicError, match=r"didn't add breaks \['b2'\]"):
         target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     assert not any(t.get("genre") == "Radio Booth" for t in music.tracks.values()) and not music.playlists
@@ -839,26 +838,29 @@ def test_a_part_filled_playlist_a_cut_short_try_left_is_taken_out_on_the_next(tm
 
 
 def test_the_next_delivery_tidies_up_a_failed_show_music_didnt_answer_for(tmp_path):
-    import os
-    import time
-
     dest = tmp_path / "breaks"
     dest.mkdir()
     music = FakeMusic()
     music.song("s1", "One")
     music.song("s2", "Two")
     app = MusicApp(dest, runner=music)
-    failed = target.deliver(app, make_show(tmp_path), None, dest, sleep=no_sleep)
-    note = failed.folder / target.NOTE
-    left = json.loads(note.read_text())
-    left.pop("delivered")
-    music.playlists[failed.playlist_key]["ids"] = music.playlists[failed.playlist_key]["ids"][:2]
-    note.write_text(json.dumps(left))
-    hour_ago = time.time() - target.TIDY_AFTER_S - 60
-    os.utime(note, (hour_ago, hour_ago))
-    other = make_show(tmp_path, title="Next", show_id="show_bbbbbb222222")
-    done = target.deliver(app, other, None, dest, sleep=no_sleep)
-    assert list(music.playlists) == [done.playlist_key] and not failed.folder.exists()
+    real_fill, real_find = music.op_fill_playlist, music.op_playlist
+
+    def busy(*args, **kwargs):
+        raise applemusic.MusicUnreachable("The Music app didn't answer.")
+
+    music.op_fill_playlist = music.op_playlist = music.op_delete_tracks = busy  # stuck, tidying up too
+    with pytest.raises(applemusic.MusicUnreachable):
+        target.deliver(app, make_show(tmp_path), None, dest, sleep=no_sleep)
+    (folder,) = dest.iterdir()
+    assert json.loads((folder / target.NOTE).read_text())["failed"] is True
+    del music.op_delete_tracks
+    music.op_fill_playlist, music.op_playlist = real_fill, real_find
+    done = target.deliver(
+        app, make_show(tmp_path, title="Next", show_id="show_bbbbbb222222"), None, dest, sleep=no_sleep
+    )
+    assert list(music.playlists) == [done.playlist_key] and not folder.exists()
+    assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
 
 
 def test_a_song_music_wont_put_in_the_playlist_is_left_out(tmp_path):

@@ -3,7 +3,8 @@
 There's no server to sign in to: Radio Booth asks the Music app on this Mac, through macOS's own scripting
 (`osascript`, JavaScript for Automation, nothing to install), as Shortcuts and other Mac apps do. macOS
 asks the listener once whether Radio Booth may control Music. Only metadata is read: titles, artists,
-albums, genres, composers, works, ratings and lengths; never where the files are.
+albums, genres, composers, works, ratings and lengths; never where the files are (the script checks on
+this Mac which songs' files are missing, and only says which).
 
 Every song in the library counts, wherever it plays from: files on this Mac, songs in iCloud Music Library
 (bought, matched or uploaded) and songs added from an Apple Music subscription. Songs the Music app can't
@@ -62,6 +63,9 @@ COLUMNS = (
 # cloudStatus values of songs the Music app can't play (normalized: lower case, no spaces). Not
 # "ineligible": a file on this Mac that iCloud won't take still plays here.
 UNPLAYABLE = {"removed", "error", "nolongeravailable", "prerelease"}
+# cloudStatus values of songs only on this Mac (no copy in iCloud to play instead): one of these whose file is
+# missing can't be played at all.
+LOCAL_ONLY = {"", "unknown", "ineligible", "notuploaded", "localonly"}
 
 # macOS error numbers osascript reports (in brackets at the end of its message)
 NOT_ALLOWED = -1743  # the listener said no (or hasn't been asked) to Radio Booth controlling Music
@@ -93,10 +97,19 @@ function playlistById(Music, id) {
   return found.length > 0 ? found[0] : null;
 }
 
+// Errors that are about asking at all (macOS said no, Music busy or quit), never about one detail: these go
+// on to osascript's error output, so the listener is told what's wrong.
+const FATAL = [-1743, -1712, -600];
+
+function fatal(e) { return FATAL.indexOf(e.errorNumber) >= 0; }
+
 function columns(tracks, names) {
   const out = {};
   for (const name of names) {
-    try { out[name] = tracks[name](); } catch (e) { out[name] = null; }
+    try { out[name] = tracks[name](); } catch (e) {
+      if (name === 'persistentID' || fatal(e)) throw e;
+      out[name] = null;  // a detail an older Music app doesn't have
+    }
   }
   return out;
 }
@@ -116,7 +129,17 @@ const OPS = {
     return {version: Music.version(), tracks: library(Music).tracks.length};
   },
   tracks: function (Music, args) {
-    return columns(library(Music).tracks, args.columns);
+    const lib = library(Music);
+    const out = columns(lib.tracks, args.columns);
+    // The songs whose file isn't where the library says (shown with "!" in Music): only their ids, never
+    // where any file is.
+    let missing = null;
+    try {
+      const ids = lib.fileTracks.persistentID();
+      const where = lib.fileTracks.location();
+      missing = ids.filter(function (id, i) { return !where[i]; });
+    } catch (e) { if (fatal(e)) throw e; }
+    return Object.assign(out, {missingFiles: missing});
   },
   add: function (Music, args) {
     return args.paths.map(function (p) {
@@ -155,6 +178,19 @@ const OPS = {
     if (playlist === null) return {error: 'not_found'};
     Music.delete(playlist);
     return true;
+  },
+  locations: function (Music, args) {
+    // Where the library keeps these tracks' files: Radio Booth's own breaks only, to delete the copies the
+    // Music app made of them in its media folder. Used on this Mac, never sent anywhere.
+    const lib = library(Music);
+    return args.ids.map(function (id) {
+      const track = trackById(lib, id);
+      if (track === null) return null;
+      try { const where = track.location(); return where ? where.toString() : null; } catch (e) {
+        if (fatal(e)) throw e;
+        return null;
+      }
+    });
   },
   delete_tracks: function (Music, args) {
     const lib = library(Music);
@@ -364,6 +400,16 @@ class MusicApp:
             return False
         return True
 
+    def locations(self, ids: list[str]) -> dict[str, str]:
+        """Where the library keeps these tracks' files (Radio Booth's own breaks only): id -> path, for the
+        ones that have a file. Stays on this Mac."""
+        if not ids:
+            return {}
+        out = self.call("locations", ids=ids)
+        if not isinstance(out, list) or len(out) != len(ids):
+            raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (locations).")
+        return {i: str(p) for i, p in zip(ids, out, strict=True) if isinstance(p, str) and p}
+
     def delete_tracks(self, ids: list[str]) -> int:
         """Take these tracks out of the library (only ever Radio Booth's own breaks)."""
         if not ids:
@@ -453,6 +499,7 @@ def build_catalog(
     cols = app.tracks()
     skip = ours() if ours else set()
     ids = cols["persistentID"]
+    lost = {str(x) for x in cols.get("missingFiles") or []}  # files moved or deleted outside Music
     tracks, skipped, seen = [], 0, set()
     unused = state.setdefault("unused", []) if state is not None else []
     for i in range(len(ids)):
@@ -460,7 +507,8 @@ def build_catalog(
         if not pid or pid in skip or pid in seen:
             continue
         seen.add(pid)
-        track = to_track({c: _at(cols.get(c), i) for c in COLUMNS})
+        song = {c: _at(cols.get(c), i) for c in COLUMNS}
+        track = None if pid in lost and _norm(song.get("cloudStatus")) in LOCAL_ONLY else to_track(song)
         if track is None:
             skipped += 1
             unused.append(pid)

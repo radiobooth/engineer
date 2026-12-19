@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import logging
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -37,6 +38,8 @@ from radiobooth.targets.plex import (
 )
 
 __all__ = ["show_folder", "shows_here"]  # shared with Plex: a show's breaks folder is found the same way
+
+log = logging.getLogger(__name__)
 
 SETTLE_S = 20  # seconds between adding breaks and making the playlist, and again before checking it
 FILLS = 2  # times a playlist that came out short is filled again
@@ -73,18 +76,25 @@ def deliver(
     folder = dest_root / folder_name(package)
     if not folder.resolve().is_relative_to(dest_root.resolve()):
         raise MusicError(f"Refusing to write outside {dest_root}.")
+    if (folder / NOTE).is_file():
+        # An earlier try at this show: take out what it made (its playlist, its breaks) so a retry never
+        # leaves a second playlist, or breaks no note names.
+        old = find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True)
+        _take_out(app, old)
     names = copy_breaks(show_dir, package, folder)
     added = app.add([(folder / name).resolve() for name in names.values()])
     found = dict(zip(names, added, strict=True))
-    if lost := sorted(bid for bid, pid in found.items() if not pid):
-        raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
-    breaks = {found[bid]: names[bid] for bid in names}
-    # The note first: it's how the show is found again, and how its breaks are left out of the library
-    # Radio Booth reads, so a folder that can't take it fails the delivery before anything else is made.
+    breaks = {found[bid]: names[bid] for bid in names if found[bid]}
+    # The note straight away: it's how the show is found again, and how its breaks are left out of the
+    # library Radio Booth reads. A folder that can't take it fails the delivery, its breaks taken out again.
     try:
         _note(folder, package["show_id"], None, title, breaks)
     except OSError as e:
+        with contextlib.suppress(MusicError):
+            app.delete_tracks(list(breaks))
         raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
+    if lost := sorted(bid for bid, pid in found.items() if not pid):
+        raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
     if settle:
         sleep(settle)  # iCloud Music Library takes the new files in before a playlist uses them
     wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
@@ -96,17 +106,25 @@ def deliver(
     with contextlib.suppress(OSError):  # without its id the playlist is found by name and breaks
         _note(folder, package["show_id"], key, made_title, breaks)
     have = expected
-    for n in range(FILLS + 1):
-        if settle:
-            sleep(settle)
-        got = app.playlist(key)
-        if got is None:
-            raise MusicError(f"The playlist {made_title!r} is gone from the Music app.")
-        have = [t["id"] for t in got[1]]
-        if have == expected:
-            break
-        if n < FILLS:
-            app.fill_playlist(key, expected)
+    # The playlist is made: failing now would make a second one on the retry. What goes wrong checking it is
+    # logged, and the show is delivered as it is.
+    try:
+        for n in range(FILLS + 1):
+            if settle:
+                sleep(settle)
+            got = app.playlist(key)
+            if got is None:
+                log.warning(
+                    "The playlist %r went from the Music app while Radio Booth checked it.", made_title
+                )
+                break
+            have = [t["id"] for t in got[1]]
+            if have == expected:
+                break
+            if n < FILLS:
+                app.fill_playlist(key, expected)
+    except MusicError as e:
+        log.warning("Couldn't check the playlist %r in the Music app: %s", made_title, e)
     left = len(missing) + max(0, len(expected) - len(have))
     return MusicDelivery(
         playlist_key=key,
@@ -139,10 +157,17 @@ def _playing(app: MusicApp, title: str, breaks: dict) -> tuple[str | None, list[
 
 
 def find_show(
-    app: MusicApp, dest_root: Path, show_id: str, hint: str = "", folder: Path | None = None
+    app: MusicApp,
+    dest_root: Path,
+    show_id: str,
+    hint: str = "",
+    folder: Path | None = None,
+    *,
+    any_playlist: bool = False,
 ) -> MusicShow:
     """A delivered show: its breaks folder and its playlist (from the note beside the breaks). The playlist
-    is None when it's been deleted in the Music app, or no longer plays the show's breaks."""
+    is None when it's been deleted in the Music app, or no longer plays the show's breaks. `any_playlist`:
+    the note's playlist whatever it plays (a delivery cut short, taken out before trying again)."""
     folder = folder or show_folder(dest_root, show_id, hint)
     if folder is None:
         raise MusicError("That show's breaks aren't in Radio Booth's breaks folder any more.")
@@ -155,7 +180,8 @@ def find_show(
     elif breaks and note.get("title"):
         key, items = _playing(app, str(note["title"]), breaks)
     played = {t["id"] for t in items or []}
-    if items is None or not breaks or not set(breaks) <= played:
+    whole = items is not None and bool(breaks) and set(breaks) <= played
+    if not whole and not (any_playlist and note.get("playlist_key") and items is not None):
         # Deleted, or no longer the show (its breaks taken out): never looked for elsewhere, so a playlist of
         # the listener's own is never taken for it, and deleted on Remove.
         key, items = None, None
@@ -200,8 +226,41 @@ def remove_found(app, dest_root: Path, library: str | None, show: MusicShow) -> 
     """Delete a show `find_show` found: its playlist, its breaks in the library, then its breaks folder."""
     if not show.folder.resolve().is_relative_to(dest_root.resolve()):
         raise MusicError(f"Refusing to delete outside {dest_root}.")
+    _take_out(app, show)
+    shutil.rmtree(show.folder)
+
+
+def _media_copies(app: MusicApp, show: MusicShow) -> list[Path]:
+    """The copies the Music app made of a show's breaks in its own media folder ("Copy files to Music Media
+    folder when adding to Library"): files the library has for the show's breaks, outside Radio Booth's
+    folder, the same size as Radio Booth's own copy beside the note."""
+    try:
+        where = app.locations(list(show.breaks))
+    except MusicError:
+        return []
+    out = []
+    for pid, path in where.items():
+        copy, ours = Path(path), show.folder / show.breaks[pid]
+        try:
+            if copy.resolve().is_relative_to(show.folder.resolve()):
+                continue  # Radio Booth's own: the folder goes as a whole
+            if copy.is_file() and ours.is_file() and copy.stat().st_size == ours.stat().st_size:
+                out.append(copy)
+        except OSError:
+            continue
+    return out
+
+
+def _take_out(app: MusicApp, show: MusicShow) -> None:
+    """Take a show out of the Music app: its playlist, its breaks, and any copies of the breaks the Music app
+    made in its media folder (with the album and artist folders that leaves empty)."""
+    copies = _media_copies(app, show)
     if show.playlist_key:
         app.delete_playlist(show.playlist_key)  # gone already: its breaks still go
     with contextlib.suppress(MusicNotFound):
         app.delete_tracks(list(show.breaks))
-    shutil.rmtree(show.folder)
+    for copy in copies:
+        with contextlib.suppress(OSError):
+            copy.unlink()
+            for empty in (copy.parent, copy.parent.parent):
+                empty.rmdir()  # only when nothing else is in it

@@ -138,6 +138,7 @@ jobs:
       - run: >-
           uv run --locked --group build pyinstaller --onefile --name booth ${{ matrix.brand }}
           ${{ steps.cert.outputs.identity && format('--codesign-identity {0}', steps.cert.outputs.identity) || '' }}
+          ${{ steps.cert.outputs.identity && '--osx-entitlements-file packaging/macos/entitlements.plist' || '' }}
           --add-data LICENSE:. --add-data NOTICES.txt:.
           src/radiobooth/__main__.py
         shell: bash
@@ -316,7 +317,8 @@ jobs:
       # (codesign checks they're signed, and the app's seal covers them as they are).
       - if: steps.signing.outputs.sign == 'true'
         run: |
-          codesign --force --options runtime --timestamp --sign "$IDENTITY" "dist/Radio Booth.app"
+          codesign --force --options runtime --timestamp --entitlements packaging/macos/entitlements.plist \
+            --sign "$IDENTITY" "dist/Radio Booth.app"
           codesign --verify --deep --strict --verbose=2 "dist/Radio Booth.app"
           for exe in "Radio Booth" booth-arm64 booth-x86_64; do
             codesign --display --verbose=2 "dist/Radio Booth.app/Contents/MacOS/$exe" 2>&1 | tee codesign.txt

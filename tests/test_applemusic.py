@@ -22,13 +22,14 @@ from radiobooth.targets import applemusic as target
 class FakeMusic:
     """The Music app's library and playlists, answering SCRIPT's ops as the real one would (as far as the
     tests need). `cut_short`: how many times a new or refilled playlist loses its last item soon after (the
-    iCloud Music Library quirk). `refused`: macOS says no to Radio Booth controlling Music."""
+    iCloud Music Library quirk). `refused`: macOS says no to Radio Booth controlling Music. `media`: "Copy
+    files to Music Media folder when adding to Library" is on, copying added files into this folder."""
 
-    def __init__(self, cut_short=0, refused=False):
+    def __init__(self, cut_short=0, refused=False, media: Path | None = None):
         self.tracks: dict[str, dict] = {}
         self.playlists: dict[str, dict] = {}
         self.calls: list[tuple[str, dict]] = []
-        self.cut_short, self.refused = cut_short, refused
+        self.cut_short, self.refused, self.media = cut_short, refused, media
         self.n = 0
 
     def _id(self) -> str:
@@ -64,12 +65,18 @@ class FakeMusic:
 
     def op_tracks(self, columns):
         rows = list(self.tracks.values())
-        return {c: [r.get(c) for r in rows] for c in columns}
+        missing = [r["persistentID"] for r in rows if r.get("class") == "fileTrack" and r.get("file_gone")]
+        return {c: [r.get(c) for r in rows] for c in columns} | {"missingFiles": missing}
+
+    def op_locations(self, ids):
+        return [self.tracks[i].get("location") if i in self.tracks else None for i in ids]
 
     def op_add(self, paths):
         out = []
         for p in paths:
-            same = next((t for t in self.tracks.values() if t.get("location") == p), None)
+            same = next(
+                (t for t in self.tracks.values() if p in (t.get("location"), t.get("added_from"))), None
+            )
             if same:
                 out.append(same["persistentID"])
                 continue
@@ -77,7 +84,13 @@ class FakeMusic:
                 out.append(None)
                 continue
             pid = self._id()
-            self.song(pid, Path(p).stem, "Radio Booth DJ", Path(p), genre="Radio Booth")
+            where = Path(p)
+            if self.media:
+                where = self.media / "Radio Booth DJ" / Path(p).parent.name / f"{pid} {Path(p).name}"
+                where.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(p, where)
+            self.song(pid, Path(p).stem, "Radio Booth DJ", where, genre="Radio Booth")
+            self.tracks[pid]["added_from"] = p
             out.append(pid)
         return out
 
@@ -581,3 +594,105 @@ def test_never_changes_play_counts_or_ratings():
     assert not re.findall(r"\.\w+\s*=(?!=)", script)
     for word in ("playedCount", "playedDate", "skippedCount", "skippedDate", "loved", "disliked"):
         assert word not in script
+
+
+def test_songs_whose_files_are_missing_are_left_out_unless_icloud_has_them():
+    music = FakeMusic()
+    music.song("S1", "Here")
+    music.song("S2", "Moved away", file_gone=True, cloudStatus="unknown")
+    music.song("S3", "Only here", file_gone=True, cloudStatus="ineligible")
+    music.song("S4", "In iCloud", file_gone=True, cloudStatus="uploaded")
+    catalog, skipped = applemusic.build_catalog(MusicApp(runner=music))
+    assert [t["id"] for t in catalog["tracks"]] == ["S1", "S4"] and skipped == 2
+
+
+def test_the_script_passes_on_being_refused_instead_of_a_missing_detail(tmp_path):
+    # columns() leaves out a detail an older Music app lacks, but never hides macOS saying no (or Music
+    # not answering) behind it: that has to reach osascript's error output.
+    if not shutil.which("node"):
+        pytest.skip("node isn't here to run the script")
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        applemusic.SCRIPT
+        + """
+function thrower(n) { return function () { const e = new Error('x'); e.errorNumber = n; throw e; }; }
+const out = columns({persistentID: () => ['A'], work: thrower(-1728)}, ['persistentID', 'work']);
+let refused = 'not thrown';
+try { columns({persistentID: () => ['A'], work: thrower(-1743)}, ['persistentID', 'work']); }
+catch (e) { refused = e.errorNumber; }
+console.log(JSON.stringify({out: out, refused: refused}));
+"""
+    )
+    got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
+    assert json.loads(got.stdout) == {"out": {"persistentID": ["A"], "work": None}, "refused": -1743}
+
+
+def test_a_failed_check_after_the_playlist_is_made_still_delivers(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    music.song("s2", "Two")
+
+    def busy(id):
+        raise applemusic.MusicUnreachable("The Music app didn't answer.")
+
+    music.op_playlist = busy
+    done = target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
+    assert list(music.playlists) == [done.playlist_key]
+
+
+def test_a_retry_takes_out_what_the_first_try_made(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic(cut_short=99)
+    music.song("s1", "One")
+    music.song("s2", "Two")
+    app, show = MusicApp(dest, runner=music), make_show(tmp_path)
+    first = target.deliver(app, show, None, dest, sleep=no_sleep)  # its playlist cut short
+    second = target.deliver(app, show, None, dest, sleep=no_sleep)
+    assert list(music.playlists) == [second.playlist_key] != [first.playlist_key]
+    assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
+
+
+def test_breaks_added_before_one_failed_are_noted_and_never_become_songs(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    real = music.op_add
+    music.op_add = lambda paths: real(paths[:1]) + [None]
+    with pytest.raises(MusicError, match=r"didn't add breaks \['b2'\]"):
+        target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
+    added = {k for k, t in music.tracks.items() if t.get("genre") == "Radio Booth"}
+    assert len(added) == 1 and target.ours(dest) == added
+
+
+def test_remove_deletes_the_copies_the_music_app_made_of_the_breaks(tmp_path):
+    dest, media = tmp_path / "breaks", tmp_path / "Media"
+    dest.mkdir()
+    (media / "The Band").mkdir(parents=True)
+    music = FakeMusic(media=media)
+    music.song("s1", "One", location=media / "The Band" / "one.mp3")
+    music.song("s2", "Two")
+    (media / "The Band" / "one.mp3").write_bytes(b"song")
+    app = MusicApp(dest, runner=music)
+    target.deliver(app, make_show(tmp_path), None, dest, sleep=no_sleep)
+    assert len(list((media / "Radio Booth DJ").rglob("*.mp3"))) == 2
+    assert target.remove(app, dest, None, "show_abcdef123456")
+    assert not (media / "Radio Booth DJ").exists()  # the copies, and the folders they leave empty
+    assert (media / "The Band" / "one.mp3").exists()  # never the listener's songs
+
+
+def test_checking_apple_music_again_keeps_the_breaks_folder_it_has(tmp_path, monkeypatch):
+    import threading
+
+    monkeypatch.setattr(config, "path", lambda: tmp_path / "home" / "config.json")
+    monkeypatch.setattr(websetup, "default_music_breaks", lambda home=None: tmp_path / "Radio Booth")
+    chosen = tmp_path / "My breaks"
+    config.update(websetup.apple_music_settings(chosen))
+    saved = threading.Event()
+    setup = websetup.WebSetup(lambda: "", "", on_saved=saved.set)
+    setup.music_app = lambda: MusicApp(runner=FakeMusic())
+    setup.start_apple_music()
+    assert saved.wait(5) and config.load()["breaks_dir"] == str(chosen)

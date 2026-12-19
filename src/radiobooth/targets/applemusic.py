@@ -69,9 +69,20 @@ def mark_break(path: Path) -> None:
         log.warning("Couldn't mark %s as a break: %s", path, e)
 
 
-def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, breaks: dict[str, str]) -> None:
-    """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name)."""
+def _note(
+    folder: Path,
+    show_id: str,
+    playlist_id: str | None,
+    title: str,
+    breaks: dict[str, str],
+    *,
+    delivered: bool = False,
+) -> None:
+    """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name).
+    `delivered` once the show's in the Music app: a note without it is a try that failed (see _tidy)."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
+    if delivered:
+        note["delivered"] = True
     part = folder / f"{NOTE}.part"  # whole or not at all: a catalog read meanwhile never sees half of it
     part.write_text(json.dumps(note), encoding="utf-8")
     os.replace(part, folder / NOTE)
@@ -133,6 +144,8 @@ def deliver(
     folder = dest_root / folder_name(package)
     if not folder.resolve().is_relative_to(dest_root.resolve()):
         raise MusicError(f"Refusing to write outside {dest_root}.")
+    with contextlib.suppress(Exception):
+        _tidy(app, dest_root, folder)
     if (folder / NOTE).is_file():
         # An earlier try at this show: take out what it made (its playlist, its breaks) so a retry never
         # leaves a second playlist, or breaks no note names.
@@ -145,10 +158,15 @@ def deliver(
         breaks, wanted, key, made_title, missing = _put_in(app, package, folder, names, title, settle, sleep)
     except BaseException:
         # Failed shows aren't tried again: take out what this try put in the Music app (it would sync to
-        # the listener's devices with nothing to remove it). Music not answering, it stays, marked and noted.
+        # the listener's devices with nothing to remove it). Music not answering, it stays, marked and noted,
+        # for the next delivery to tidy up. With no note (it's not known which breaks went in), the folder
+        # stays too: its breaks are marked, so they're never taken for songs.
         with contextlib.suppress(Exception):
-            _take_out(app, find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True))
-            shutil.rmtree(folder)
+            if (folder / NOTE).is_file():
+                _take_out(
+                    app, find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True)
+                )
+                shutil.rmtree(folder)
         raise
     expected = [pid for pid in wanted if pid not in set(missing)]
     have = expected
@@ -171,6 +189,8 @@ def deliver(
                 app.fill_playlist(key, expected)
     except MusicError as e:
         log.warning("Couldn't check the playlist %r in the Music app: %s", made_title, e)
+    with contextlib.suppress(OSError):
+        _note(folder, package["show_id"], key, made_title, breaks, delivered=True)
     left = len(missing) + max(0, len(expected) - len(have))
     return MusicDelivery(
         playlist_key=key,
@@ -196,13 +216,14 @@ def _playing(
     app: MusicApp, title: str, breaks: dict, *, partial: bool = False
 ) -> tuple[str | None, list[dict] | None]:
     """The playlist called `title` that plays all of these breaks: for a show whose note never got its
-    playlist's id. `partial`: or one that's empty, or plays only some of them (a try cut short)."""
+    playlist's id. `partial`: or one that plays only some of them (a try cut short; never an empty one,
+    which could be the listener's own)."""
     for key in app.find_playlists(title):
         got = app.playlist(key)
         if got is None:
             continue
         played = {t["id"] for t in got[1]}
-        if (breaks and set(breaks) <= played) or (partial and (not played or set(breaks) & played)):
+        if breaks and (set(breaks) <= played or (partial and set(breaks) & played)):
             return key, got[1]
     return None, None
 
@@ -235,6 +256,31 @@ def find_show(
         key, items = _playing(app, str(note["title"]), breaks, partial=any_playlist)
     title = note.get("title") or hint or folder.name
     return MusicShow(show_id, title, folder, str(key) if key else None, items or [], dict(breaks))
+
+
+TIDY_AFTER_S = 3600  # a failed try's note this old is tidied up (never one a delivery still running wrote)
+
+
+def _tidy(app: MusicApp, dest_root: Path, skip: Path) -> None:
+    """Take out what failed tries left in the Music app when it didn't answer then: the shows noted but never
+    delivered whose playlist isn't whole (a delivered show whose last note couldn't be written stays)."""
+    for f in dest_root.iterdir():
+        if f == skip or not SHOW_FOLDER.match(f.name):
+            continue
+        note = _read_note(f)
+        try:
+            old = time.time() - (f / NOTE).stat().st_mtime > TIDY_AFTER_S
+        except OSError:
+            continue
+        if not note or note.get("delivered") or not old:
+            continue
+        with contextlib.suppress(Exception):
+            show = find_show(app, dest_root, str(note.get("show_id") or ""), folder=f, any_playlist=True)
+            played = {t["id"] for t in show.items}
+            if show.playlist_key and show.breaks and set(show.breaks) <= played:
+                continue  # whole: delivered after all
+            _take_out(app, show)
+            shutil.rmtree(f)
 
 
 def refresh(app: MusicApp, library: str | None = None) -> None:

@@ -348,6 +348,7 @@ def test_a_show_is_delivered_as_a_playlist_with_its_breaks(delivered):
         "playlist_key": done.playlist_key,
         "title": "Wipers On",
         "breaks": {b1: "01.mp3", b2: "02.mp3"},
+        "delivered": True,
     }
     assert music.playlists[done.playlist_key]["ids"] == [b1, "s1", "s2", b2]
     assert music.tracks[b1]["location"] == str((folder / "01.mp3").resolve())
@@ -821,7 +822,7 @@ console.log(JSON.stringify(OPS.tracks({}, {columns: ['persistentID', 'name']})))
     assert out["persistentID"] == ["A", "X", "B"] and out["name"] == ["a", "x", "b"]
 
 
-def test_an_empty_playlist_a_cut_short_try_left_is_taken_out_on_the_next(tmp_path):
+def test_a_part_filled_playlist_a_cut_short_try_left_is_taken_out_on_the_next(tmp_path):
     dest = tmp_path / "breaks"
     dest.mkdir()
     music = FakeMusic()
@@ -831,6 +832,66 @@ def test_an_empty_playlist_a_cut_short_try_left_is_taken_out_on_the_next(tmp_pat
     first = target.deliver(app, show, None, dest, sleep=no_sleep)
     note = first.folder / target.NOTE
     note.write_text(json.dumps(json.loads(note.read_text()) | {"playlist_key": None}))
-    music.playlists[first.playlist_key]["ids"] = []  # made, its id never noted, never filled
+    music.playlists[first.playlist_key]["ids"] = music.playlists[first.playlist_key]["ids"][:1]  # cut short
+    music.playlists["MINE"] = {"name": "Wipers On", "ids": []}  # the listener's own, empty: never taken
     second = target.deliver(app, show, None, dest, sleep=no_sleep)
-    assert list(music.playlists) == [second.playlist_key]
+    assert set(music.playlists) == {second.playlist_key, "MINE"}
+
+
+def test_the_next_delivery_tidies_up_a_failed_show_music_didnt_answer_for(tmp_path):
+    import os
+    import time
+
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    music.song("s2", "Two")
+    app = MusicApp(dest, runner=music)
+    failed = target.deliver(app, make_show(tmp_path), None, dest, sleep=no_sleep)
+    note = failed.folder / target.NOTE
+    left = json.loads(note.read_text())
+    left.pop("delivered")
+    music.playlists[failed.playlist_key]["ids"] = music.playlists[failed.playlist_key]["ids"][:2]
+    note.write_text(json.dumps(left))
+    hour_ago = time.time() - target.TIDY_AFTER_S - 60
+    os.utime(note, (hour_ago, hour_ago))
+    other = make_show(tmp_path, title="Next", show_id="show_bbbbbb222222")
+    done = target.deliver(app, other, None, dest, sleep=no_sleep)
+    assert list(music.playlists) == [done.playlist_key] and not failed.folder.exists()
+
+
+def test_a_song_music_wont_put_in_the_playlist_is_left_out(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("node isn't here to run the script")
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        applemusic.SCRIPT
+        + """
+const put = [];
+const Music = {duplicate: function (t) {
+  if (t === 'B') { const e = new Error('x'); e.errorNumber = -10000; throw e; }
+  put.push(t);
+}};
+const lib = {tracks: {whose: function (q) { return [q.persistentID]; }}};
+console.log(JSON.stringify({missing: fill(Music, lib, {}, ['A', 'B', 'C']), put: put}));
+"""
+    )
+    got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
+    assert json.loads(got.stdout) == {"missing": ["B"], "put": ["A", "C"]}
+
+
+def test_an_add_that_never_answered_keeps_the_marked_breaks_folder(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+
+    def hung(paths):
+        raise applemusic.MusicUnreachable("The Music app didn't answer.")
+
+    music.op_add = hung
+    with pytest.raises(applemusic.MusicUnreachable):
+        target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
+    (folder,) = dest.iterdir()  # which breaks went in isn't known: their files stay, marked
+    assert _comment(folder / "01.mp3") == applemusic.BREAK_MARK

@@ -124,7 +124,10 @@ function fill(Music, lib, playlist, ids) {
   for (const id of ids) {
     const track = trackById(lib, id);
     if (track === null) { missing.push(id); continue; }
-    Music.duplicate(track, {to: playlist});
+    try { Music.duplicate(track, {to: playlist}); } catch (e) {
+      if (fatal(e)) throw e;
+      missing.push(id);  // a song the Music app won't put in a playlist (no longer available, say)
+    }
   }
   return missing;
 }

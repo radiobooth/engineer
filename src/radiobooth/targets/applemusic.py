@@ -3,17 +3,15 @@
 The show's break files are copied into Radio Booth's breaks folder (a folder of its own, a show to a folder,
 as for Plex), added to the Music app's library, and a playlist of the listener's songs and the breaks in
 running order is made there. A small note beside the breaks names the show, its playlist and the breaks'
-persistent IDs in the library, to find it again: to copy it whole into a folder, mix it into one file,
-archive or remove it. Removing a show takes its playlist and its breaks out of the library (never the
-listener's songs).
+persistent IDs in the library, to find it again and remove it. Removing a show takes its playlist and its
+breaks out of the library (never the listener's songs).
+
+Shows in Apple Music are playlists only: songs added from an Apple Music subscription have no file Radio Booth
+may copy or mix, so there's no copy, one file, phone download or archive (engine.PLAYLIST_ONLY).
 
 iCloud Music Library: a playlist that takes a file just added to the library can be cut short a few seconds
 later, until iCloud has the new file. So the breaks go into the library first, the playlist is made a
 little later, and it's checked once more after that and filled again if it came out short.
-
-Archived shows (archive.py) sit in the breaks folder's Archive folder: `refresh` adds any new one to the
-library, takes out any that's gone, and has the Music app read the others' tags again. A note in the Archive
-folder keeps their persistent IDs.
 """
 
 from __future__ import annotations
@@ -26,14 +24,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from radiobooth.sources.applemusic import MusicApp, MusicError, MusicNotFound
-from radiobooth.targets import plex as plex_target
-from radiobooth.targets.playlist import ARCHIVE
 from radiobooth.targets.plex import (
     NOTE,
     SHOW_FOLDER,
     Delivery,
-    Song,
-    _fetch,
     _read_note,
     copy_breaks,
     folder_name,
@@ -46,7 +40,6 @@ __all__ = ["show_folder", "shows_here"]  # shared with Plex: a show's breaks fol
 
 SETTLE_S = 20  # seconds between adding breaks and making the playlist, and again before checking it
 FILLS = 2  # times a playlist that came out short is filled again
-ARCHIVE_NOTE = ".booth-music.json"  # in the Archive folder: each archived show's file name -> persistent ID
 
 
 @dataclass
@@ -170,98 +163,13 @@ def find_show(
     return MusicShow(show_id, title, folder, str(key) if key else None, items or [], dict(breaks))
 
 
-def songs(show: MusicShow) -> list[Song]:
-    out = []
-    for t in show.items:
-        name = show.breaks.get(t["id"])
-        where = Path(t["location"]) if t.get("location") else None
-        ext = Path(name).suffix if name else (where.suffix if where and where.suffix else ".m4a")
-        artist = str(t.get("artist") or "")
-        title = str(t.get("title") or name or t["id"])
-        album = None
-        if t.get("album"):
-            album = f"{t['album']}|{t.get('album_artist') or artist}|{t.get('disc') or 1}"
-        seconds = t.get("seconds")
-        out.append(
-            Song(
-                label=f"{artist} - {title}" if artist and not name else title,
-                seconds=round(seconds) if isinstance(seconds, int | float) else 0,
-                kind="break" if name else "song",
-                ext=ext,
-                local=show.folder / name if name else None,
-                part_key=None if name else t["id"],
-                album=None if name else album,
-                track=(t.get("track") or None) if not name else None,
-                artist=artist,
-            )
-        )
-    return out
-
-
-def _playlist_show(app, dest_root: Path, show_id: str, hint: str) -> tuple[MusicShow, list[Song]]:
-    show = find_show(app, dest_root, show_id, hint)
-    if show.playlist_key is None:
-        raise MusicError("That show's playlist isn't in the Music app any more.")
-    return show, songs(show)
-
-
-def copy_out(app, dest_root: Path, copies: Path, show_id: str, hint: str = "", progress=None):
-    """Copy a show whole into `copies/<title>/`: songs from their files on this Mac, breaks from their
-    folder. A song that plays from iCloud or Apple Music has no file here: it's left out, and counted."""
-    from radiobooth.targets import playlist
-
-    show, items = _playlist_show(app, dest_root, show_id, hint)
-    entries = [(f"{s.seconds or -1},{s.label}", s.ext, lambda dest, s=s: _fetch(app, s, dest)) for s in items]
-    return playlist.write_copy(copies, show.title, show_id, entries, progress)
-
-
-def one_file(app, dest_root: Path, copies: Path, show_id: str, hint: str = "", progress=None):
-    """Mix a show into `copies/<title>.mp3` (see targets/plex.py's one_file)."""
-    show, _items = _playlist_show(app, dest_root, show_id, hint)
-    return mix(app, show, copies, progress)
-
-
-def mix(app, show: MusicShow, copies: Path, progress=None):
-    return plex_target.mix(app, show, copies, progress, items=songs(show))
-
-
-# Archived shows
-
-
-def _archive_ids(archive: Path) -> dict[str, str]:
-    try:
-        noted = json.loads((archive / ARCHIVE_NOTE).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return {}
-    return {str(k): str(v) for k, v in noted.items()} if isinstance(noted, dict) else {}
-
-
 def refresh(app: MusicApp, library: str | None = None) -> None:
-    """Keep the archived shows in the library as they are in the Archive folder: new ones added, removed
-    ones taken out, the others' tags read again (after they were tagged for the Radio Booth shelf, say)."""
-    if app.dest is None:
-        return
-    archive = app.dest / ARCHIVE
-    if not archive.is_dir():
-        return
-    noted = _archive_ids(archive)
-    files = sorted(p.name for p in archive.glob("*.mp3") if not p.name.startswith(".") and p.is_file())
-    gone = [pid for name, pid in noted.items() if name not in files]
-    new = [name for name in files if name not in noted]
-    kept = {name: pid for name, pid in noted.items() if name in files}
-    if gone:
-        app.delete_tracks(gone)
-    if new:
-        for name, pid in zip(new, app.add([(archive / n).resolve() for n in new]), strict=True):
-            if pid:
-                kept[name] = pid
-    app.refresh([pid for name, pid in kept.items() if name not in new])
-    (archive / ARCHIVE_NOTE).write_text(json.dumps(kept), encoding="utf-8")
+    """Nothing to do: the Music app has no folder to scan (and shows in Apple Music are never archived)."""
 
 
 def ours(dest_root: Path) -> set[str]:
     """The persistent IDs of Radio Booth's own tracks in the library: every show's breaks (from the notes
-    beside them) and the archived shows. The catalog leaves them out."""
+    beside them). The catalog leaves them out."""
     out: set[str] = set()
     try:
         folders = list(dest_root.iterdir())
@@ -272,7 +180,6 @@ def ours(dest_root: Path) -> set[str]:
             note = _read_note(f)
             if isinstance(note.get("breaks"), dict):
                 out |= {str(k) for k in note["breaks"]}
-    out |= set(_archive_ids(dest_root / ARCHIVE).values())
     return out
 
 
@@ -298,5 +205,3 @@ def remove_found(app, dest_root: Path, library: str | None, show: MusicShow) -> 
     with contextlib.suppress(MusicNotFound):
         app.delete_tracks(list(show.breaks))
     shutil.rmtree(show.folder)
-    with contextlib.suppress(MusicError):  # an archive's new file, say: added at the next refresh otherwise
-        refresh(app, library)

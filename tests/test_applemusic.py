@@ -1,5 +1,5 @@
 """Apple Music (the Music app on a Mac), against a fake Music app: everything but osascript itself, which
-needs a Mac (see docs/apple-music-testing.md for what to try on a real one)."""
+needs a Mac (engineer PR #88 lists what to try on a real one)."""
 
 import json
 import shutil
@@ -104,10 +104,7 @@ class FakeMusic:
         if playlist.pop("pending_cut", False):
             playlist["ids"] = playlist["ids"][:-1]  # iCloud hadn't registered the file: cut short
         rows = [self.tracks[i] for i in playlist["ids"] if i in self.tracks]
-        names = ("persistentID", "name", "artist", "albumArtist", "album", "discNumber", "trackNumber")
-        cols = {c: [r.get(c) for r in rows] for c in names}
-        cols["duration"] = [r.get("duration") for r in rows]
-        cols["location"] = [r.get("location") for r in rows]
+        cols = {c: [r.get(c) for r in rows] for c in ("persistentID", "name", "artist", "duration")}
         return {"name": playlist["name"], "tracks": cols}
 
     def op_find_playlists(self, name):
@@ -126,12 +123,6 @@ class FakeMusic:
                 for p in self.playlists.values():
                     p["ids"] = [x for x in p["ids"] if x != i]
         return gone
-
-    def op_locations(self, ids):
-        return {i: (self.tracks[i].get("location") if i in self.tracks else None) for i in ids}
-
-    def op_refresh(self, ids):
-        return True
 
 
 def no_sleep(_s):
@@ -408,22 +399,10 @@ def test_a_retried_delivery_finds_its_breaks_already_in_the_library(tmp_path):
     assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
 
 
-def test_a_delivered_show_is_found_copied_mixed_and_removed(tmp_path, delivered):
+def test_a_delivered_show_is_found_and_removed(tmp_path, delivered):
     music, app, dest, done = delivered
     show = target.find_show(app, dest, "show_abcdef123456")
     assert show.playlist_key == done.playlist_key and show.title == "Wipers On"
-    items = target.songs(show)
-    assert [(s.kind, s.label, s.ext) for s in items] == [
-        ("break", "01", ".mp3"),
-        ("song", "The Band - One", ".mp3"),
-        ("song", "The Band - Two", ".mp3"),
-        ("break", "02", ".mp3"),
-    ]
-    assert items[0].local == done.folder / "01.mp3" and items[1].part_key == "s1"
-    copy = target.copy_out(app, dest, tmp_path / "Copies", "show_abcdef123456")
-    assert copy.files == 4 and copy.missing == 0
-    made = target.one_file(app, dest, tmp_path / "Copies", "show_abcdef123456")
-    assert made.path.name == "Wipers On.mp3" and made.missing == 0
     assert target.shows_here(dest, {"show_abcdef123456": "Wipers On", "show_other00000": "x"}) == {
         "show_abcdef123456"
     }
@@ -431,13 +410,7 @@ def test_a_delivered_show_is_found_copied_mixed_and_removed(tmp_path, delivered)
     target.remove_found(app, dest, None, show)
     assert done.playlist_key not in music.playlists and not done.folder.exists()
     assert not set(breaks) & set(music.tracks) and {"s1", "s2"} <= set(music.tracks)  # never their songs
-
-
-def test_a_song_that_plays_from_icloud_is_left_out_of_a_copy(tmp_path, delivered):
-    music, app, dest, _ = delivered
-    music.tracks["s2"]["location"] = None  # not downloaded to this Mac
-    copy = target.copy_out(app, dest, tmp_path / "Copies", "show_abcdef123456")
-    assert copy.files == 3 and copy.missing == 1
+    assert target.remove(app, dest, None, "show_abcdef123456") is False  # gone already
 
 
 def test_a_playlist_deleted_or_changed_isnt_the_show_any_more(tmp_path, delivered):
@@ -446,8 +419,6 @@ def test_a_playlist_deleted_or_changed_isnt_the_show_any_more(tmp_path, delivere
     playlist["ids"] = playlist["ids"][1:]  # its first break taken out: a playlist of the listener's now
     show = target.find_show(app, dest, "show_abcdef123456")
     assert show.playlist_key is None
-    with pytest.raises(MusicError, match="isn't in the Music app any more"):
-        target.copy_out(app, dest, tmp_path / "Copies", "show_abcdef123456")
     target.remove_found(app, dest, None, show)  # its breaks go; the playlist stays
     assert done.playlist_key in music.playlists and not done.folder.exists()
     with pytest.raises(MusicError, match="breaks aren't in"):
@@ -459,26 +430,6 @@ def test_a_note_without_its_playlist_finds_it_by_name_and_breaks(tmp_path, deliv
     note = done.folder / target.NOTE
     note.write_text(json.dumps(json.loads(note.read_text()) | {"playlist_key": None}))
     assert target.find_show(app, dest, "show_abcdef123456").playlist_key == done.playlist_key
-
-
-def test_an_archived_show_goes_into_the_library_and_its_playlist_out(tmp_path, delivered, monkeypatch):
-    music, app, dest, done = delivered
-    monkeypatch.setattr(config, "path", lambda: tmp_path / "home" / "config.json")
-    made = archive.archive_plex(
-        app, dest, None, tmp_path / "Copies", archive.Old("show_abcdef123456", "Wipers On"), target=target
-    )
-    assert made.path.parent == dest / archive.ARCHIVE and done.playlist_key not in music.playlists
-    noted = json.loads((dest / archive.ARCHIVE / target.ARCHIVE_NOTE).read_text())
-    (pid,) = noted.values()
-    assert music.tracks[pid]["location"] == str(made.path.resolve())
-    assert target.ours(dest) == {pid}  # never a song for later shows
-    # Taken out of the archive folder: out of the library too, at the next refresh.
-    made.path.unlink()
-    target.refresh(app)
-    assert (
-        pid not in music.tracks
-        and json.loads((dest / archive.ARCHIVE / target.ARCHIVE_NOTE).read_text()) == {}
-    )
 
 
 # The engine and setup
@@ -522,6 +473,19 @@ def test_a_station_reads_delivers_and_says_its_one_library(tmp_path, monkeypatch
     assert station.deliver(make_show(tmp_path)) == "Wipers On"
     assert [t["id"] for t in station.catalog()["tracks"]] == ["s1", "s2"]  # its breaks aren't songs
     assert station.look()["tracks"]
+    assert station.one_file is None  # playlists only: no file for the phone
+
+
+def test_shows_in_apple_music_are_playlists_only(tmp_path, monkeypatch):
+    from radiobooth.link import Link
+
+    monkeypatch.setattr(config, "path", lambda: tmp_path / "home" / "config.json")
+    settings = {"music_source": "applemusic", "breaks_dir": str(tmp_path)}
+    assert engine.playlist_only(settings) and not engine.playlist_only({})
+    assert archive.where(settings) is None
+    wired = settings | {"server": "https://booth.example", "device_token": "t"}
+    (out, _people) = engine.desks(wired, lambda m: None, lambda server, token: Link(server, token))
+    assert out[0][1].archive is None and out[0][1].one_file is None  # the phone's asks are answered "can't"
 
 
 def test_a_refusal_from_macos_asks_the_listener_to_fix_it(tmp_path, monkeypatch):

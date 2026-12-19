@@ -114,6 +114,19 @@ def applemusic_settings(settings: dict) -> tuple[dict, list[str]]:
     return found, [] if found["dest"] else ["BOOTH_BREAKS_DIR"]
 
 
+# Shows in Apple Music play only as playlists there: songs added from an Apple Music subscription have no
+# file Radio Booth may copy or mix, so copies, one files, phone downloads and archives aren't offered
+# (Thomas, 12-19).
+PLAYLIST_ONLY = (
+    "Shows in Apple Music play there, as a playlist: Radio Booth doesn't copy, mix, download or archive them."
+)
+
+
+def playlist_only(settings: dict) -> bool:
+    """Whether this setup's shows are only ever playlists (no copy, one file, phone download or archive)."""
+    return applemusic_mode(settings)
+
+
 def plex_mode(settings: dict) -> bool:
     """Music in Plex (the setup when no other is chosen)."""
     return not (folder_mode(settings) or subsonic_mode(settings) or applemusic_mode(settings))
@@ -673,30 +686,15 @@ def applemusic_station(
         finally:
             mark(False)
 
-    def one_file(show_id: str, title: str, into: Path) -> Path:
-        """The show as one MP3 in `into`, for the listener's phone (see `station`). The caller holds
-        MIXING."""
-        from radiobooth.archive import ARCHIVE
-
-        made = playlist_target.made_file(copies_folder(settings), show_id)
-        if (made is None or playlist_target.marked_missing(made)) and archived(show_id):
-            made = playlist_target.made_file(dest / ARCHIVE, show_id) or made
-        if made is not None:
-            return playlist_target.phone_copy(made, into)
-        return allowed(lambda: applemusic_target.one_file(app, dest, into, show_id, title)).path
-
     def libraries() -> dict | None:
         """The one library here, for check-ins (so Booth DJ forgets a choice from an earlier setup)."""
         return {"libraries": applemusic_source.library_names(), "library": applemusic_source.LIBRARY}
 
-    return Station(
-        scratch=lambda: copies_folder(settings),
+    return Station(  # no one_file: shows in Apple Music are playlists only (PLAYLIST_ONLY)
         catalog=catalog,
         deliver=deliver_show,
         log=log,
-        one_file=one_file,
         busy=mark,
-        mixing=playlist_target.MIXING,
         look=look,
         libraries=Libraries(libraries),
     )
@@ -942,7 +940,7 @@ def desks(
             log(f"{name}: {msg}")
 
         out.append((link(p["device_token"]), station(settings, said, person=p, **station_args)))
-    archiving = archiver(settings)
+    archiving = None if playlist_only(settings) else archiver(settings)
     for _, st in out:
         st.archive = archiving
     return out, people

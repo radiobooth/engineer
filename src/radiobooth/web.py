@@ -375,6 +375,8 @@ class App:
         ):
             what = "archive" if kind == "archive" else "copy"
             raise SetupError(f"Radio Booth can't {what} that show here.")
+        if engine.playlist_only(settings):
+            raise SetupError(engine.PLAYLIST_ONLY)
         if kind == "archive":  # into the Archive folder beside the breaks (or in the shows folder)
             found = archive.where(settings)
             if found is None:

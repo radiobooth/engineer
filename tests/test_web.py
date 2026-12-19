@@ -1300,3 +1300,14 @@ def test_telling_survives_settings_trouble_and_run_once_waits_for_it(tmp_path, m
     waited.join(5)
     assert not waited.is_alive() and engine.TELLING.lock.acquire(blocking=False)
     assert log == ["Couldn't rename this computer for the people sharing it yet (damaged)."]
+
+
+def test_apple_music_shows_are_playlists_only_on_the_page(booth, tmp_path):
+    app, port, key, _ = booth
+    config.update({"music_source": "applemusic", "breaks_dir": str(tmp_path)})
+    state = json.loads(call(port, "GET", "/api/state", headers={"Cookie": f"{web.COOKIE}={key}"})[2])
+    assert state["music"]["kind"] == "applemusic" and state["music"]["server_name"] == "Apple Music"
+    assert state["music"]["applemusic"] == {"dest": str(tmp_path)} and state["music"]["mac"] is False
+    for kind in ("folder", "file", "archive"):
+        status, data = act(port, key, "copy_show", {"show_id": "show_abcdef123456", "kind": kind})
+        assert status == 422 and "as a playlist" in data["error"], kind

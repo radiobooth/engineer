@@ -347,7 +347,9 @@ def list_shows(app, who: str | None, whose: str, every: bool = False, person: st
         if file := phone_file(s):
             say(f"   {file}")
         say(f"   {minutes}{ago(s.get('created_at'))}{made_by(s)} · {s.get('show_id')}")
-    if any(can_act(s) for s in listed):
+    if any(can_act(s) for s in listed) and engine.playlist_only(settings):
+        say("\nRemove one when you're done: booth shows remove N")
+    elif any(can_act(s) for s in listed):
         say(
             "\nTake one with you, archive it or remove it when you're done: booth shows copy N, booth shows"
             " file N, booth shows archive N, booth shows remove N"
@@ -374,12 +376,17 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
             " of it are deleted. Your music stays where it is. Want to keep it? Archive it instead: it"
             " becomes one MP3 in the Archive folder, out of your playlists. [y = remove, a = archive, N] "
         )
+        if engine.playlist_only(settings):
+            question = (
+                f"Remove {name!r} from {where}? Its playlist and DJ breaks are deleted. Your music stays"
+                " where it is. [y/N] "
+            )
         try:
             said = ask(question).strip().lower()
         except (EOFError, KeyboardInterrupt):
             say("\nNothing removed.")
             return 1
-        if said in ("a", "archive"):
+        if said in ("a", "archive") and not engine.playlist_only(settings):
             return archive_show(app, show)
         if said not in ("y", "yes"):
             say("Nothing removed.")

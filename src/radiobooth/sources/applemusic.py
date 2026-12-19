@@ -3,8 +3,7 @@
 There's no server to sign in to: Radio Booth asks the Music app on this Mac, through macOS's own scripting
 (`osascript`, JavaScript for Automation, nothing to install), as Shortcuts and other Mac apps do. macOS
 asks the listener once whether Radio Booth may control Music. Only metadata is read: titles, artists,
-albums, genres, composers, works, ratings and lengths; file locations are read only for a copy or one file
-the listener asked for, on this Mac, and never reach the catalog.
+albums, genres, composers, works, ratings and lengths; never where the files are.
 
 Every song in the library counts, wherever it plays from: files on this Mac, songs in iCloud Music Library
 (bought, matched or uploaded) and songs added from an Apple Music subscription. Songs the Music app can't
@@ -23,7 +22,6 @@ from __future__ import annotations
 
 import json
 import re
-import shutil
 import subprocess
 import sys
 from collections.abc import Callable, Iterable
@@ -103,13 +101,6 @@ function columns(tracks, names) {
   return out;
 }
 
-function locationOf(track) {
-  try {
-    const where = track.location();
-    return where ? where.toString() : null;
-  } catch (e) { return null; }
-}
-
 function fill(Music, lib, playlist, ids) {
   const missing = [];
   for (const id of ids) {
@@ -150,12 +141,7 @@ const OPS = {
   playlist: function (Music, args) {
     const playlist = playlistById(Music, args.id);
     if (playlist === null) return {error: 'not_found'};
-    const tracks = playlist.tracks;
-    const cols = columns(tracks, ['persistentID', 'name', 'artist', 'albumArtist', 'album', 'discNumber',
-                                  'trackNumber', 'duration']);
-    const locations = [];
-    for (let i = 0; i < (cols.persistentID || []).length; i++) locations.push(locationOf(tracks[i]));
-    cols.location = locations;
+    const cols = columns(playlist.tracks, ['persistentID', 'name', 'artist', 'duration']);
     return {name: playlist.name(), tracks: cols};
   },
   find_playlists: function (Music, args) {
@@ -178,23 +164,6 @@ const OPS = {
       if (track !== null) { Music.delete(track); gone++; }
     }
     return gone;
-  },
-  locations: function (Music, args) {
-    const lib = library(Music);
-    const out = {};
-    for (const id of args.ids) {
-      const track = trackById(lib, id);
-      out[id] = track === null ? null : locationOf(track);
-    }
-    return out;
-  },
-  refresh: function (Music, args) {
-    const lib = library(Music);
-    for (const id of args.ids) {
-      const track = trackById(lib, id);
-      if (track !== null) { try { Music.refresh(track); } catch (e) {} }
-    }
-    return true;
   },
 };
 
@@ -316,8 +285,8 @@ def answer(stdout: str, op: str) -> object:
 
 
 class MusicApp:
-    """The Music app on this Mac. `dest`: Radio Booth's breaks folder, whose Archive folder `refresh` keeps
-    in the library (see targets/applemusic.py). `runner`: how each op is run (osascript; a fake in tests)."""
+    """The Music app on this Mac. `dest`: Radio Booth's breaks folder. `runner`: how each op is run
+    (osascript; a fake in tests)."""
 
     name = NAME
     base_url = "music://this-mac"  # stands for "where" in the show history, as a server's address does
@@ -368,8 +337,8 @@ class MusicApp:
         return [str(x) for x in (out or {}).get("missing") or []] if isinstance(out, dict) else []
 
     def playlist(self, playlist_id: str) -> tuple[str, list[dict]] | None:
-        """A playlist's name and tracks ({"id", "title", "artist", "album_artist", "album", "disc", "track",
-        "seconds", "location"}), or None when the Music app has no such playlist."""
+        """A playlist's name and tracks ({"id", "title", "artist", "seconds"}), or None when the Music app has
+        no such playlist."""
         try:
             out = self.call("playlist", id=playlist_id)
         except MusicNotFound:
@@ -377,17 +346,7 @@ class MusicApp:
         cols = out.get("tracks") if isinstance(out, dict) else None
         if not isinstance(cols, dict) or not isinstance(cols.get("persistentID"), list):
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (playlist).")
-        keys = {
-            "id": "persistentID",
-            "title": "name",
-            "artist": "artist",
-            "album_artist": "albumArtist",
-            "album": "album",
-            "disc": "discNumber",
-            "track": "trackNumber",
-            "seconds": "duration",
-            "location": "location",
-        }
+        keys = {"id": "persistentID", "title": "name", "artist": "artist", "seconds": "duration"}
         n = len(cols["persistentID"])
         items = [{k: _at(cols.get(c), i) for k, c in keys.items()} for i in range(n)]
         return str(out.get("name") or ""), items
@@ -406,32 +365,11 @@ class MusicApp:
         return True
 
     def delete_tracks(self, ids: list[str]) -> int:
-        """Take these tracks out of the library (only ever Radio Booth's own breaks and archived shows)."""
+        """Take these tracks out of the library (only ever Radio Booth's own breaks)."""
         if not ids:
             return 0
         out = self.call("delete_tracks", ids=ids)
         return out if isinstance(out, int) else 0
-
-    def locations(self, ids: list[str]) -> dict[str, str | None]:
-        """Where each track's file is on this Mac; None for one that isn't here (in iCloud, say)."""
-        out = self.call("locations", ids=ids)
-        return {str(k): (str(v) if v else None) for k, v in out.items()} if isinstance(out, dict) else {}
-
-    def refresh(self, ids: list[str]) -> None:
-        """Have the Music app read these tracks' tags from their files again."""
-        if ids:
-            self.call("refresh", ids=ids)
-
-    def download(self, track_id: str, dest: Path) -> None:
-        """Copy one of the library's songs to `dest`, on this Mac, for a copy of a show the listener asked
-        for. MusicError for a song with no file here (one that plays from iCloud or Apple Music)."""
-        where = self.locations([track_id]).get(track_id)
-        if not where:
-            raise MusicError("That song isn't downloaded to this Mac (it plays from iCloud or Apple Music).")
-        try:
-            shutil.copyfile(where, dest)
-        except FileNotFoundError:
-            raise MusicError("That song's file isn't where the Music app says it is.") from None
 
 
 def _at(values, i: int):

@@ -454,6 +454,8 @@ const inFolder = () => !!(last && last.music && last.music.kind === "folder");
 const serverName = () => (last && last.music && last.music.server_name) || "Plex";
 const onServer = (text) => text.replace("Plex", serverName());
 const arrives = () => inFolder() ? "in your shows folder" : "in " + serverName();
+// Apple Music: shows play only as playlists there (subscription songs have no file to copy, mix or archive).
+const playlistOnly = () => !!(last && last.music && last.music.kind === "applemusic");
 
 async function post(action, body = {}) {
   const r = await fetch("/api/" + action, {
@@ -864,6 +866,7 @@ function renderShows(list, listed = true, more = false) {
     li.append(m);
     if (!s.for_computer && s.status === "delivered" && s.on_disk) {
       li.append(removeAsk === s.show_id ? removeChoice(s)
+        : playlistOnly() ? el("div", {className: "show-actions"}, removeButton(s))
         : el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
     }
     return li;
@@ -985,7 +988,10 @@ function removeButton(s) {
 function removeChoice(s) {
   const where = inFolder() ? "your shows folder" : serverName();
   const box = el("div", {className: "remove-ask"});
-  box.append(el("p", {textContent: "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist," +
+  box.append(el("p", {textContent: playlistOnly()
+    ? "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist and DJ breaks are deleted. Your" +
+      " music stays where it is."
+    : "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist," +
     " DJ breaks and any copy or one file Radio Booth made of it are deleted. Want to keep it? Archive it" +
     " instead: it becomes one MP3 in the Archive folder of " + archiveWhere() + ", out of your playlists." +
     " Your music stays where it is either way."}));
@@ -1003,7 +1009,8 @@ function removeChoice(s) {
   };
   const no = el("button", {type: "button", className: "quiet remove", textContent: "Cancel"});
   no.onclick = () => { removeAsk = null; reshow(); };
-  box.append(el("div", {className: "show-actions"}, keep, gone, no));
+  box.append(playlistOnly() ? el("div", {className: "show-actions"}, gone, no)
+    : el("div", {className: "show-actions"}, keep, gone, no));
   return box;
 }
 

@@ -79,10 +79,10 @@ this computer, for a copy or one file you asked for.
 With music in Apple Music, Booth Engineer talks only to the Music app on the same Mac, through macOS's own
 scripting (`osascript` running JavaScript for Automation), after macOS has asked you whether Radio Booth may
 control Music. Nothing goes over the network for it, and nothing goes to Apple from Booth Engineer. It reads
-song details (the catalog above, without file locations), adds the DJ's breaks and archived shows to your
-library from Radio Booth's breaks folder, makes and deletes the show playlists it delivered, and takes its
-own breaks out of your library when a show is removed. It reads a song's file location only to copy that
-file on this Mac, for a copy or one file you asked for. With iCloud Music Library on, the Music app syncs the
+song details (the catalog above, never where the files are), adds the DJ's breaks to your library from Radio
+Booth's breaks folder, makes and deletes the show playlists it delivered, and takes its own breaks out of
+your library when a show is removed. Shows in Apple Music are never copied, mixed into one file, archived or
+sent to your phone. With iCloud Music Library on, the Music app syncs the
 breaks and playlists to your other devices, as it does anything in your library: that's Apple's doing, not
 Radio Booth's.
 

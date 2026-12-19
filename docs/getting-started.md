@@ -265,8 +265,11 @@ page.
 Each show's DJ breaks are added to your library (as songs by your DJ, in an album named after the show) and
 the show is a playlist of your songs and those breaks. With iCloud Music Library on, the Music app syncs them
 to your iPhone and other devices too. Removing a show on Radio Booth's page takes its playlist and its breaks
-out of your library, never your own songs. Copies of a show and one-file shows need each song's file on this
-Mac: songs that play from iCloud or Apple Music are left out of those (they play fine in the playlist).
+out of your library, never your own songs.
+
+Shows in Apple Music play there, as playlists: there's no **Make one file**, **Copy to a folder**,
+**Archive** or download to your phone for them. (Songs added from an Apple Music subscription have no file
+Radio Booth may copy, and the playlist already plays on all your Apple devices.)
 
 Windows has no way for Radio Booth to read the Apple Music app's library. On Windows, use
 **It's in a folder** with your Apple Music media folder instead.

@@ -208,8 +208,17 @@ class Link:
         body = gzip.compress(json.dumps(catalog, ensure_ascii=False).encode("utf-8", "replace"))
         self._call("PUT", url, body, {"Content-Type": "application/json", "Content-Encoding": "gzip"})
 
-    def report(self, show_id: str, *, playlist: str | None = None, error: str | None = None) -> None:
+    def report(
+        self,
+        show_id: str,
+        *,
+        playlist: str | None = None,
+        error: str | None = None,
+        delivered_to: str | None = None,
+    ) -> None:
         result = {"ok": True, "playlist": playlist} if error is None else {"ok": False, "error": error[:500]}
+        if error is None and delivered_to:
+            result["delivers_to"] = delivered_to
         self.post(f"/v0/shows/{show_id}/result", result)
 
     # A show as one file, for the listener's phone
@@ -581,7 +590,8 @@ def deliver(link: Link, station: Station, item: dict) -> dict:
             station.log(f"{show_id}: delivery failed: {e}")
             return {"error": GENERIC_FAILURE}
     station.log(f"{show_id}: playlist {playlist!r} is ready to play.")
-    return {"playlist": playlist}
+    # Where it went, as said at check-in: the computer may deliver elsewhere by the time this is reported.
+    return {"playlist": playlist} | ({"delivered_to": link.delivers_to} if link.delivers_to else {})
 
 
 def give_up(link: Link, station: Station, show_id: str, e: Exception) -> bool:

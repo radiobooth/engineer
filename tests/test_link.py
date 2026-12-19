@@ -219,13 +219,16 @@ def test_run_sends_catalog_then_delivers_and_reports(dj, tmp_path):
     ]
     log, delivered = [], []
     link = Link(dj.url, "be_secret")
+    link.delivers_to = "plex"  # said at check-in, and with the result: where this show went
     for _ in range(3):
         run(link, station(log, delivered), once=True)
     # A track the catalog can't hold is left out, and the local log says so.
     assert dj.catalogs == [{"protocol": "radiobooth/catalog@0", "tracks": [TRACK]}]
     assert any("left out 1 tracks" in line and "no title" in line for line in log)
     assert delivered == [["breaks/01.mp3", "breaks/02.mp3", "breaks/03.mp3", "show.json"]]
-    assert dj.results == [("show_1", {"ok": True, "playlist": "Wipers On, Long Way Home"})]
+    assert dj.results == [
+        ("show_1", {"ok": True, "playlist": "Wipers On, Long Way Home", "delivers_to": "plex"})
+    ]
     # Signed download URLs carry no token; API calls do.
     assert all(auth is None for m, path, auth in dj.calls if path.startswith("/files/"))
     assert all(auth == "Bearer be_secret" for m, path, auth in dj.calls if path.startswith("/v0/"))

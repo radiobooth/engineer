@@ -136,7 +136,8 @@ Booth Engineer downloads each file in `files` from its signed URL (these request
 every break against its `sha256` in [`show.json`](show-package.schema.json), and delivers it to your music
 server. Then it reports how that went:
 
-`POST /v0/shows/{show_id}/result` with `{"ok": true, "playlist": "Playlist title"}` or
+`POST /v0/shows/{show_id}/result` with `{"ok": true, "playlist": "Playlist title", "delivers_to": "plex"}`
+(`delivers_to`: where this show went, as in the check-in; Booth DJ keeps it with the show) or
 `{"ok": false, "error": "Delivery failed on this machine; ..."}` → `204`. The error sent is always that fixed
 sentence: the real reason can name local folders or your Plex address, so it stays in Booth Engineer's own
 log. Booth DJ deletes its copy of the package after this. If the report itself doesn't get through, Booth

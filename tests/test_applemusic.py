@@ -568,3 +568,16 @@ def test_setup_on_the_page(tmp_path, monkeypatch):
             break
         threading.Event().wait(0.05)
     assert "Automation" in refused.state()["error"]
+
+
+def test_never_changes_play_counts_or_ratings():
+    # Radio Booth only reads the listener's library: it never sets a song's stars, plays, skips or loves in
+    # Music (its own play history lives in history.py). Any property assignment in the script fails this.
+    import re
+
+    from radiobooth.sources import applemusic
+
+    script = applemusic.SCRIPT
+    assert not re.findall(r"\.\w+\s*=(?!=)", script)
+    for word in ("playedCount", "playedDate", "skippedCount", "skippedDate", "loved", "disliked"):
+        assert word not in script

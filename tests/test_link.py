@@ -46,6 +46,7 @@ class FakeDJ:
         self.catalogs, self.results, self.files = [], [], {}
         self.checkins, self.renames, self.name = [], [], None
         self.file_calls, self.uploads, self.file_replies = [], {}, {}
+        self.archive_calls, self.archive_replies = [], {}
         self.catalog_reply = (202, {"status": "making"})
         dj = self
 
@@ -98,6 +99,11 @@ class FakeDJ:
                             "url": f"{dj.url}/upload/{show_id}?sig=1",
                             "headers": {"Content-Type": "audio/mpeg"},
                         }
+                    return self.reply(status, reply) if reply is not None else self.reply(204, raw=b"")
+                if "/archive/" in self.path:
+                    step = self.path.rsplit("/", 1)[1]
+                    dj.archive_calls.append((self.path.split("/")[3], step, data))
+                    status, reply = dj.archive_replies.get(step, (204, None))
                     return self.reply(status, reply) if reply is not None else self.reply(204, raw=b"")
                 if self.path.endswith("/result"):
                     dj.results.append((self.path.split("/")[3], data))
@@ -1075,3 +1081,85 @@ def test_pairing_again_keeps_the_name_it_has_now(dj, cfg, monkeypatch):
     page = websetup.WebSetup(lambda: dj.url, None, on_saved=lambda: None)
     config.update({"name": "nash"})  # renamed on the phone while the page was open
     assert page.pair("ABCD-2345") == "nash" and dj.pairs[-1]["name"] == "nash"
+
+
+# Archiving a show its listener removes on their phone
+
+
+def archive_it(dj, st, show_id="show_a"):
+    from radiobooth import link as link_module
+
+    handle(Link(dj.url, "be_secret"), st, {"show_id": show_id, "action": "archive", "title": "Wipers"})
+    running = link_module._sending.get(f"archive:{show_id}")
+    if running:
+        running.join(10)
+    return [(step, data) for _, step, data in dj.archive_calls]
+
+
+def test_a_show_removed_on_the_phone_is_archived_here_first(dj, tmp_path):
+    from radiobooth import archive
+
+    log, marks, asked, held = [], [], [], []
+    lock = threading.Lock()
+
+    def archive_here(show_id, title):
+        asked.append((show_id, title))
+        held.append(lock.locked())
+        return archive.playlist_target.OneFile(tmp_path / "Wipers.mp3", 60.0, 0)
+
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=log.append, busy=marks.append, mixing=lock)
+    st.archive = archive_here
+    assert archive_it(dj, st) == [("making", {}), ("result", {"ok": True})]
+    assert asked == [("show_a", "Wipers")] and held == [True]  # one show mixed at a time
+    assert marks == [True, False] and any("archived as" in line for line in log)
+
+
+def test_a_show_archived_already_is_reported_archived(dj):
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=lambda m: None)
+    st.archive = lambda show_id, title: None  # in the config's list of archived shows
+    assert archive_it(dj, st)[-1] == ("result", {"ok": True})
+
+
+def test_an_archive_that_fails_says_only_whether_the_show_is_gone(dj):
+    from radiobooth import archive
+
+    log = []
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=log.append)
+
+    def gone(show_id, title):
+        raise archive.ArchiveGone("That show isn't in your shows folder any more.")
+
+    st.archive = gone
+    assert archive_it(dj, st)[-1] == ("result", {"ok": False, "why": "gone"})
+
+    def broken(show_id, title):
+        raise OSError("C:/Users/me/Booth shows is full")
+
+    dj.archive_calls.clear()
+    st.archive = broken
+    assert archive_it(dj, st, "show_b")[-1] == ("result", {"ok": False, "why": "failed"})
+    assert any("is full" in line for line in log)  # the reason stays here
+
+
+def test_an_archive_nobody_wants_any_more_stops_before_it_starts(dj):
+    dj.archive_replies["making"] = (409, {"error": "Nobody is waiting"})
+    asked, log = [], []
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=log.append)
+    st.archive = lambda show_id, title: asked.append(show_id)
+    assert archive_it(dj, st) == [("making", {})]
+    assert asked == [] and any("isn't wanted any more" in line for line in log)
+
+
+def test_a_setup_that_cant_archive_says_it_failed(dj):
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=lambda m: None)
+    assert archive_it(dj, st) == [("result", {"ok": False, "why": "failed"})]
+
+
+def test_an_archive_booth_dj_refuses_is_reported_failed_once(dj):
+    dj.archive_replies["making"] = (400, {"error": "No"})
+    st = Station(catalog=lambda: {}, deliver=lambda d: "", log=lambda m: None)
+    st.archive = lambda show_id, title: None
+    assert archive_it(dj, st) == [("making", {}), ("result", {"ok": False, "why": "failed"})]
+    dj.archive_calls.clear()
+    dj.archive_replies = {"result": (400, {"error": "No"})}
+    assert archive_it(dj, st, "show_b") == [("making", {}), ("result", {"ok": True})]  # not sent twice

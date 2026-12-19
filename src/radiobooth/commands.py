@@ -364,15 +364,19 @@ def remove_show(app, show: dict, sure: bool, ask: Callable[[str], str] = input) 
             )
         question = (
             f"Remove {name!r} from {where}? Its playlist, DJ breaks and any copy or one file Radio Booth made"
-            " of it are deleted. Your music stays where it is. [y/N] "
+            " of it are deleted. Your music stays where it is. Want to keep it? Archive it instead: it"
+            " becomes one MP3 in the Archive folder, out of your playlists. [y = remove, a = archive, N] "
         )
         try:
-            if ask(question).strip().lower() not in ("y", "yes"):
-                say("Nothing removed.")
-                return 0
+            said = ask(question).strip().lower()
         except (EOFError, KeyboardInterrupt):
             say("\nNothing removed.")
             return 1
+        if said in ("a", "archive"):
+            return archive_show(app, show)
+        if said not in ("y", "yes"):
+            say("Nothing removed.")
+            return 0
     app.remove_show(show["show_id"], str(show.get("title") or "")[:200])
     say(f"Removed {name!r} from {where}.")
     return 0

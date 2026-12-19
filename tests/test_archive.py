@@ -1,6 +1,7 @@
 """A show archived: one MP3 in an Archive folder, then out of the playlists."""
 
 import json
+from pathlib import Path
 
 import pytest
 from mutagen.mp3 import MP3
@@ -341,3 +342,79 @@ def test_an_archived_show_that_cant_be_read_is_tried_again_next_start(tmp_path, 
     said = []
     assert archive.relabel(settings, said.append) == 0
     assert "the share dropped" in said[0] and "archive_labels" not in config.load()
+
+
+def test_archiving_again_after_it_finished_finds_the_archived_file(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    monkeypatch.setattr(archive, "_archived", lambda show_id: None)  # its config note couldn't be saved
+    done = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    monkeypatch.undo()
+    again = archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert again.path == done.path  # archived, not "gone"
+    with pytest.raises(archive.ArchiveGone):  # one that never was here is gone
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old("show_000000000000", "x"))
+
+
+def test_a_folder_that_cant_be_reached_is_never_said_to_be_gone(plex_show, tmp_path):
+    plex, _, copies = plex_show
+    for call in (
+        lambda: archive.archive_plex(
+            plex, tmp_path / "offline", "Radio Booth", copies, archive.Old(SHOW, TITLE)
+        ),
+        lambda: archive.archive_folder(tmp_path / "unplugged", archive.Old(SHOW, TITLE)),
+    ):
+        with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
+            call()
+        assert not e.value.gone
+
+
+def test_a_listing_that_fails_after_the_folder_looked_fine_is_never_gone(plex_show, monkeypatch, tmp_path):
+    plex, dest, copies = plex_show
+    looks = iter([True, False])  # there at first; then listing it fails (a share blipping)
+    real = archive._reachable
+
+    def blipping(folder, what):
+        if not next(looks, False):
+            raise archive.ArchiveError(f"{what} can't be reached right now. Try again.")
+        real(folder, what)
+
+    monkeypatch.setattr(archive, "_reachable", blipping)
+    with pytest.raises(archive.ArchiveError, match="can't be reached") as e:
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old("show_000000000000", "x"))
+    assert not e.value.gone
+
+
+def test_a_playlist_that_cant_be_read_never_makes_its_show_gone(tmp_path, monkeypatch):
+    shows = tmp_path / "Booth shows"
+    shows.mkdir()
+    (shows / "Night drive.m3u8").write_text("#EXTM3U\n#BOOTH-SHOW:show_abc\n", encoding="utf-8")
+    real = Path.open
+
+    def flaky(self, *a, **k):
+        if self.suffix == ".m3u8":
+            raise OSError(5, "I/O error")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    with pytest.raises(archive.ArchiveError, match="can't be read") as e:
+        archive.archive_folder(shows, archive.Old("show_abc", ""))
+    assert not e.value.gone
+    monkeypatch.undo()
+    with pytest.raises(archive.ArchiveGone):  # readable, and not there: gone
+        archive.archive_folder(shows, archive.Old("show_000000000000", ""))
+
+
+def test_a_show_folder_that_cant_be_read_never_makes_a_server_show_gone(plex_show, monkeypatch):
+    plex, dest, copies = plex_show
+    plex.playlists.pop("5555")  # its playlist not found (as when its note couldn't be read)
+    real = Path.open
+
+    def flaky(self, *a, **k):
+        if self.parent == dest / FOLDER:
+            raise OSError(5, "I/O error")
+        return real(self, *a, **k)
+
+    monkeypatch.setattr(Path, "open", flaky)
+    with pytest.raises(archive.ArchiveError, match="can't be read") as e:
+        archive.archive_plex(plex, dest, "Radio Booth", copies, archive.Old(SHOW, TITLE))
+    assert not e.value.gone

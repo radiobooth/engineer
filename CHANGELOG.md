@@ -4,6 +4,12 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.5.21
+
+- **Keep a show you're removing.** Removing a show now offers to archive it instead: it becomes one MP3 in
+  the Archive folder, out of your playlists. Removing a show on your phone offers the same, and this
+  computer archives it before it leaves your Radio Booth. `booth shows remove` asks too.
+
 ## 0.5.20
 
 - **See which assistant made a show.** Shows your AI assistant made through Radio Booth's connector now say

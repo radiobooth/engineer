@@ -190,6 +190,27 @@ this computer doesn't pick it up within 10 minutes, takes more than an hour to m
 upload before its link runs out. Booth DJ offers **Get the file** only for shows delivered by Booth Engineer
 0.5.0 or later.
 
+## Archiving a show you remove on your phone
+
+When you remove a delivered show on your phone's Booth page, it offers to archive it first, as **Archive** on
+Booth's page does: the show becomes one MP3 in the Archive folder, and its playlist and breaks go. It all
+happens on this computer; nothing is uploaded. Booth DJ offers it only for shows delivered by Booth Engineer
+0.5.21 or later.
+
+A check-in lists the show with `"action": "archive"` (and its `title`) on the account's Booth Engineer that
+delivered it, until it hears how it went. Booth Engineer then, on a thread of its own so check-ins carry on:
+
+1. `POST /v0/shows/{show_id}/archive/making` `{}` → `204`: it's on it.
+2. Archives the show (one show is copied, mixed or archived at a time, so it may wait for one on the page).
+3. `POST /v0/shows/{show_id}/archive/result` `{"ok": true}` (archived, or archived already), or `{"ok": false,
+   "why": "gone" | "failed"}` → `204`. `gone`: the show isn't on this computer any more (removed on Booth's
+   page, say). The reason itself stays in Booth's log: it can name local folders.
+
+Once it's archived, Booth DJ removes the show from your Radio Booth, as **Remove from Radio Booth** does.
+When it couldn't be, the show stays, and the phone page says why. Either step answers `409` once nobody's
+waiting for the archive any more (you removed the show without it meanwhile). If the network drops, Booth
+Engineer stops, and starts over when the next check-in asks again.
+
 ## Is this in my collection?
 
 When the listener's own AI assistant asks Radio Booth whether they have a record (`check_collection`, through

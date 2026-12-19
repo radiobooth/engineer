@@ -346,7 +346,7 @@ def apple_music_step(settings: dict, *, ask, offer_keep: bool = True, app=None) 
             say(str(e))
             if not yes("Try again?", ask):
                 raise
-    suggest = websetup.default_music_breaks()
+    suggest = websetup.apple_music_breaks(settings)
     say("The DJ's breaks go into a folder of their own and into your Music library from there.")
     while True:
         typed = ask(f"Which folder? [{suggest}] ").strip() or str(suggest)

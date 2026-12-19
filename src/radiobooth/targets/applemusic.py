@@ -19,6 +19,7 @@ from __future__ import annotations
 import contextlib
 import json
 import logging
+import os
 import shutil
 import time
 from dataclasses import dataclass, field
@@ -53,7 +54,9 @@ class MusicDelivery(Delivery):
 def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, breaks: dict[str, str]) -> None:
     """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name)."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
-    (folder / NOTE).write_text(json.dumps(note), encoding="utf-8")
+    part = folder / f"{NOTE}.part"  # whole or not at all: a catalog read meanwhile never sees half of it
+    part.write_text(json.dumps(note), encoding="utf-8")
+    os.replace(part, folder / NOTE)
 
 
 def deliver(
@@ -82,7 +85,15 @@ def deliver(
         old = find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True)
         _take_out(app, old)
     names = copy_breaks(show_dir, package, folder)
-    added = app.add([(folder / name).resolve() for name in names.values()])
+    try:
+        added = app.add([(folder / name).resolve() for name in names.values()])
+    except MusicError as e:
+        # Stopped partway: the breaks that went in are noted, so they're never taken for songs, and the
+        # retry takes them out.
+        if partial := {pid: names[bid] for bid, pid in zip(names, e.added, strict=False) if pid}:
+            with contextlib.suppress(OSError):
+                _note(folder, package["show_id"], None, title, partial)
+        raise
     found = dict(zip(names, added, strict=True))
     breaks = {found[bid]: names[bid] for bid in names if found[bid]}
     # The note straight away: it's how the show is found again, and how its breaks are left out of the

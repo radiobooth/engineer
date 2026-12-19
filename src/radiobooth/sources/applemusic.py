@@ -63,6 +63,8 @@ COLUMNS = (
 # cloudStatus values of songs the Music app can't play (normalized: lower case, no spaces). Not
 # "ineligible": a file on this Mac that iCloud won't take still plays here.
 UNPLAYABLE = {"removed", "error", "nolongeravailable", "prerelease"}
+# Of those, the ones a file on this Mac still plays despite (an upload that failed).
+FILE_PLAYS = {"error"}
 # cloudStatus values of songs only on this Mac (no copy in iCloud to play instead): one of these whose file is
 # missing can't be played at all.
 LOCAL_ONLY = {"", "unknown", "ineligible", "notuploaded", "localonly"}
@@ -130,14 +132,28 @@ const OPS = {
   },
   tracks: function (Music, args) {
     const lib = library(Music);
-    const out = columns(lib.tracks, args.columns);
+    // Each detail is its own ask, so a track added or taken out meanwhile (iCloud syncing, say) would pair
+    // one song's id with the next one's title: read again until the ids are the same after as before.
+    let out = null;
+    for (let tries = 0; tries < 3 && out === null; tries++) {
+      const cols = columns(lib.tracks, args.columns);
+      const ids = cols.persistentID, again = lib.tracks.persistentID();
+      const lined = again.length === ids.length && again.every(function (id, i) { return id === ids[i]; })
+        && args.columns.every(function (c) { return cols[c] === null || cols[c].length === ids.length; });
+      if (lined) out = cols;
+    }
+    if (out === null) throw new Error('The library kept changing while Radio Booth read it.');
     // The songs whose file isn't where the library says (shown with "!" in Music): only their ids, never
     // where any file is.
     let missing = null;
     try {
       const ids = lib.fileTracks.persistentID();
       const where = lib.fileTracks.location();
-      missing = ids.filter(function (id, i) { return !where[i]; });
+      const again = lib.fileTracks.persistentID();
+      if (again.length === ids.length && where.length === ids.length
+          && again.every(function (id, i) { return id === ids[i]; })) {
+        missing = ids.filter(function (id, i) { return !where[i]; });
+      }
     } catch (e) {
       // Only a check: a big library slow to say where every file is (-1712) still reads. A refusal doesn't.
       if (fatal(e) && e.errorNumber !== -1712) throw e;
@@ -145,16 +161,19 @@ const OPS = {
     return Object.assign(out, {missingFiles: missing});
   },
   add: function (Music, args) {
-    return args.paths.map(function (p) {
+    // Stopped partway (macOS said no, Music busy), it still says which files went in, to be noted.
+    const ids = [];
+    for (const p of args.paths) {
       try {
         const added = Music.add(Path(p));
         const track = Array.isArray(added) ? added[0] : added;
-        return track ? track.persistentID() : null;
+        ids.push(track ? track.persistentID() : null);
       } catch (e) {
-        if (fatal(e)) throw e;
-        return null;  // a file the Music app won't take
+        if (fatal(e)) return {ids: ids, stopped: '(' + e.errorNumber + ')'};
+        ids.push(null);  // a file the Music app won't take
       }
-    });
+    }
+    return {ids: ids, stopped: null};
   },
   make_playlist: function (Music, args) {
     // Empty: its id is noted before anything goes in, so one cut short by an error is found and taken out.
@@ -225,6 +244,7 @@ class MusicError(PlexError):
     def __init__(self, message: str = "", code: int | None = None):
         PlexError.__init__(self, message)
         self.code = code  # the macOS error number, when osascript gave one
+        self.added: list[str | None] = []  # add: the files that went in before it stopped
 
 
 class MusicNotFound(MusicError):
@@ -360,9 +380,18 @@ class MusicApp:
         """Add files to the library (each found again if it's there already): their persistent IDs, None
         for one the Music app didn't take."""
         out = self.call("add", paths=[str(p) for p in paths])
-        if not isinstance(out, list) or len(out) != len(paths):
+        ids = out.get("ids") if isinstance(out, dict) else None
+        if not isinstance(ids, list) or len(ids) > len(paths):
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (add).")
-        return [str(x) if x else None for x in out]
+        added = [str(x) if x else None for x in ids]
+        if out.get("stopped"):
+            # Stopped partway: the error it stopped on, with the ids of the files added before (`added`).
+            error = error_from(f"execution error: it stopped adding files {out['stopped']}")
+            error.added = added
+            raise error
+        if len(added) != len(paths):
+            raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (add).")
+        return added
 
     def make_playlist(self, name: str) -> tuple[str, str]:
         """A new, empty playlist: (its persistent ID, its name). fill_playlist puts the tracks in."""
@@ -505,6 +534,7 @@ def build_catalog(
     skip = ours() if ours else set()
     ids = cols["persistentID"]
     lost = {str(x) for x in cols.get("missingFiles") or []}  # files moved or deleted outside Music
+    files_known = isinstance(cols.get("missingFiles"), list)
     tracks, skipped, seen = [], 0, set()
     unused = state.setdefault("unused", []) if state is not None else []
     for i in range(len(ids)):
@@ -513,7 +543,11 @@ def build_catalog(
             continue
         seen.add(pid)
         song = {c: _at(cols.get(c), i) for c in COLUMNS}
-        track = None if pid in lost and _norm(song.get("cloudStatus")) in LOCAL_ONLY else to_track(song)
+        status = _norm(song.get("cloudStatus"))
+        here = files_known and pid not in lost and _norm(song.get("class")) == "filetrack"
+        if here and status in FILE_PLAYS:
+            song["cloudStatus"] = None  # iCloud failed to take it, but its file plays here
+        track = None if pid in lost and status in LOCAL_ONLY else to_track(song)
         if track is None:
             skipped += 1
             unused.append(pid)

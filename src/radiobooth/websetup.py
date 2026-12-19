@@ -138,10 +138,10 @@ def connect_music(app: applemusic.MusicApp | None = None) -> applemusic.MusicApp
     return app
 
 
-def _apple_music_breaks() -> Path:
+def apple_music_breaks(settings: dict | None = None) -> Path:
     """The breaks folder an Apple Music setup keeps: the one it has already (chosen in `booth setup`, say, and
     holding the notes earlier shows are found by), else the one of its own in the Music folder."""
-    settings = config.load()
+    settings = config.load() if settings is None else settings
     if engine.applemusic_mode(settings) and (saved := engine.applemusic_settings(settings)[0]["dest"]):
         return Path(saved).expanduser()
     return default_music_breaks()
@@ -507,7 +507,7 @@ class WebSetup:
         def work():
             connect_music(self.music_app() if self.music_app else None)
             self._check()
-            dest = check_breaks_dir(str(_apple_music_breaks()), existing=False)
+            dest = check_breaks_dir(str(apple_music_breaks()), existing=False)
             with self._lock:
                 if run_id != self._run_id:
                     raise _Superseded

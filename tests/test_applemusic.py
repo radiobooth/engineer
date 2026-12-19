@@ -30,6 +30,7 @@ class FakeMusic:
         self.playlists: dict[str, dict] = {}
         self.calls: list[tuple[str, dict]] = []
         self.cut_short, self.refused, self.media = cut_short, refused, media
+        self.stop_adding: int | None = None  # Music stops answering after adding this many files
         self.n = 0
 
     def _id(self) -> str:
@@ -92,7 +93,9 @@ class FakeMusic:
             self.song(pid, Path(p).stem, "Radio Booth DJ", where, genre="Radio Booth")
             self.tracks[pid]["added_from"] = p
             out.append(pid)
-        return out
+            if self.stop_adding is not None and len(out) >= self.stop_adding:
+                return {"ids": out, "stopped": "(-1712)"}
+        return {"ids": out, "stopped": None}
 
     def op_make_playlist(self, name):
         pid = self._id()
@@ -391,7 +394,7 @@ def test_breaks_the_music_app_wont_add_fail_the_delivery(tmp_path):
     dest = tmp_path / "breaks"
     dest.mkdir()
     music = FakeMusic()
-    music.op_add = lambda paths: [None for _ in paths]
+    music.op_add = lambda paths: {"ids": [None for _ in paths], "stopped": None}
     with pytest.raises(MusicError, match=r"didn't add breaks \['b1', 'b2'\]"):
         target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     assert not music.playlists
@@ -659,7 +662,7 @@ def test_breaks_added_before_one_failed_are_noted_and_never_become_songs(tmp_pat
     music = FakeMusic()
     music.song("s1", "One")
     real = music.op_add
-    music.op_add = lambda paths: real(paths[:1]) + [None]
+    music.op_add = lambda paths: {"ids": real(paths[:1])["ids"] + [None], "stopped": None}
     with pytest.raises(MusicError, match=r"didn't add breaks \['b2'\]"):
         target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     added = {k for k, t in music.tracks.items() if t.get("genre") == "Radio Booth"}
@@ -727,10 +730,65 @@ def test_the_script_passes_on_being_refused_when_adding_breaks(tmp_path):
 function Path(p) { return p; }
 function refusing(n) { return {add: function () { const e = new Error('x'); e.errorNumber = n; throw e; }}; }
 const odd = OPS.add(refusing(-50), {paths: ['/a.mp3']});
-let refused = 'not thrown';
-try { OPS.add(refusing(-1743), {paths: ['/a.mp3']}); } catch (e) { refused = e.errorNumber; }
+const refused = OPS.add(refusing(-1743), {paths: ['/a.mp3', '/b.mp3']});
 console.log(JSON.stringify({odd: odd, refused: refused}));
 """
     )
     got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
-    assert json.loads(got.stdout) == {"odd": [None], "refused": -1743}
+    assert json.loads(got.stdout) == {
+        "odd": {"ids": [None], "stopped": None},
+        "refused": {"ids": [], "stopped": "(-1743)"},
+    }
+    music = FakeMusic()
+    music.op_add = lambda paths: {"ids": [], "stopped": "(-1743)"}
+    with pytest.raises(MusicAuthError):
+        MusicApp(runner=music).add([Path("/a.mp3")])
+
+
+def test_breaks_added_before_music_stopped_answering_are_noted(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    music.song("s2", "Two")
+    music.stop_adding = 1
+    app, show = MusicApp(dest, runner=music), make_show(tmp_path)
+    with pytest.raises(applemusic.MusicUnreachable):
+        target.deliver(app, show, None, dest, sleep=no_sleep)
+    added = {k for k, t in music.tracks.items() if t.get("genre") == "Radio Booth"}
+    assert len(added) == 1 and target.ours(dest) == added
+    music.stop_adding = None
+    target.deliver(app, show, None, dest, sleep=no_sleep)  # the retry takes the first one out
+    assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
+
+
+def test_a_file_icloud_failed_to_take_still_counts_but_not_a_removed_song():
+    music = FakeMusic()
+    music.song("S1", "Upload failed", cloudStatus="error")
+    music.song("S2", "Upload failed, file gone", cloudStatus="error", file_gone=True)
+    music.song("S3", "Removed from Apple Music", cloudStatus="removed", **{"class": "sharedTrack"})
+    catalog, skipped = applemusic.build_catalog(MusicApp(runner=music))
+    assert [t["id"] for t in catalog["tracks"]] == ["S1"] and skipped == 2
+
+
+def test_the_script_reads_again_when_the_library_changes_while_it_reads(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("node isn't here to run the script")
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        applemusic.SCRIPT
+        + """
+let asks = 0;
+const ids = [['A', 'B'], ['A', 'X', 'B'], ['A', 'X', 'B'], ['A', 'X', 'B']];
+const lib = {
+  tracks: {persistentID: function () { return ids[Math.min(asks++, 3)]; },
+           name: function () { return asks < 2 ? ['a', 'b'] : ['a', 'x', 'b']; }},
+  fileTracks: {persistentID: function () { return []; }, location: function () { return []; }},
+};
+library = function () { return lib; };
+console.log(JSON.stringify(OPS.tracks({}, {columns: ['persistentID', 'name']})));
+"""
+    )
+    got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
+    out = json.loads(got.stdout)
+    assert out["persistentID"] == ["A", "X", "B"] and out["name"] == ["a", "x", "b"]

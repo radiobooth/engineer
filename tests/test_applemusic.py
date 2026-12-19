@@ -94,12 +94,10 @@ class FakeMusic:
             out.append(pid)
         return out
 
-    def op_make_playlist(self, name, ids):
+    def op_make_playlist(self, name):
         pid = self._id()
-        have = [i for i in ids if i in self.tracks]
-        self.playlists[pid] = {"name": name, "ids": have}
-        self._shorten(self.playlists[pid])
-        return {"id": pid, "name": name, "missing": [i for i in ids if i not in self.tracks]}
+        self.playlists[pid] = {"name": name, "ids": []}
+        return {"id": pid, "name": name}
 
     def _get(self, pid):
         if pid not in self.playlists:
@@ -366,7 +364,7 @@ def test_a_playlist_icloud_cut_short_is_filled_again(tmp_path):
     music.song("s2", "Two")
     done = target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     assert len(music.playlists[done.playlist_key]["ids"]) == 4 and done.left_out == 0
-    assert [op for op, _ in music.calls].count("fill_playlist") == 1
+    assert [op for op, _ in music.calls].count("fill_playlist") == 2  # filling it, then again
 
 
 def test_a_playlist_that_stays_short_is_kept_and_says_so(tmp_path):
@@ -377,7 +375,7 @@ def test_a_playlist_that_stays_short_is_kept_and_says_so(tmp_path):
     music.song("s2", "Two")
     done = target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     assert done.playlist_key in music.playlists and done.left_out == 1
-    assert [op for op, _ in music.calls].count("fill_playlist") == target.FILLS
+    assert [op for op, _ in music.calls].count("fill_playlist") == 1 + target.FILLS
 
 
 def test_songs_gone_from_the_library_are_left_out(tmp_path):
@@ -696,3 +694,43 @@ def test_checking_apple_music_again_keeps_the_breaks_folder_it_has(tmp_path, mon
     setup.music_app = lambda: MusicApp(runner=FakeMusic())
     setup.start_apple_music()
     assert saved.wait(5) and config.load()["breaks_dir"] == str(chosen)
+
+
+def test_a_playlist_an_error_cut_short_is_taken_out_on_the_retry(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    music.song("s2", "Two")
+    app, show = MusicApp(dest, runner=music), make_show(tmp_path)
+    real = music.op_fill_playlist
+
+    def stuck(id, ids):
+        music.playlists[id]["ids"] = ids[:1]  # Music stopped answering partway
+        raise applemusic.MusicUnreachable("The Music app didn't answer.")
+
+    music.op_fill_playlist = stuck
+    with pytest.raises(applemusic.MusicUnreachable):
+        target.deliver(app, show, None, dest, sleep=no_sleep)
+    music.op_fill_playlist = real
+    done = target.deliver(app, show, None, dest, sleep=no_sleep)
+    assert list(music.playlists) == [done.playlist_key]
+
+
+def test_the_script_passes_on_being_refused_when_adding_breaks(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("node isn't here to run the script")
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        applemusic.SCRIPT
+        + """
+function Path(p) { return p; }
+function refusing(n) { return {add: function () { const e = new Error('x'); e.errorNumber = n; throw e; }}; }
+const odd = OPS.add(refusing(-50), {paths: ['/a.mp3']});
+let refused = 'not thrown';
+try { OPS.add(refusing(-1743), {paths: ['/a.mp3']}); } catch (e) { refused = e.errorNumber; }
+console.log(JSON.stringify({odd: odd, refused: refused}));
+"""
+    )
+    got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
+    assert json.loads(got.stdout) == {"odd": [None], "refused": -1743}

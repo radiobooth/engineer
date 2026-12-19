@@ -138,7 +138,10 @@ const OPS = {
       const ids = lib.fileTracks.persistentID();
       const where = lib.fileTracks.location();
       missing = ids.filter(function (id, i) { return !where[i]; });
-    } catch (e) { if (fatal(e)) throw e; }
+    } catch (e) {
+      // Only a check: a big library slow to say where every file is (-1712) still reads. A refusal doesn't.
+      if (fatal(e) && e.errorNumber !== -1712) throw e;
+    }
     return Object.assign(out, {missingFiles: missing});
   },
   add: function (Music, args) {
@@ -147,13 +150,16 @@ const OPS = {
         const added = Music.add(Path(p));
         const track = Array.isArray(added) ? added[0] : added;
         return track ? track.persistentID() : null;
-      } catch (e) { return null; }
+      } catch (e) {
+        if (fatal(e)) throw e;
+        return null;  // a file the Music app won't take
+      }
     });
   },
   make_playlist: function (Music, args) {
+    // Empty: its id is noted before anything goes in, so one cut short by an error is found and taken out.
     const playlist = Music.make({new: 'userPlaylist', withProperties: {name: args.name}});
-    const missing = fill(Music, library(Music), playlist, args.ids);
-    return {id: playlist.persistentID(), name: playlist.name(), missing: missing};
+    return {id: playlist.persistentID(), name: playlist.name()};
   },
   fill_playlist: function (Music, args) {
     const playlist = playlistById(Music, args.id);
@@ -358,13 +364,12 @@ class MusicApp:
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (add).")
         return [str(x) if x else None for x in out]
 
-    def make_playlist(self, name: str, ids: list[str]) -> tuple[str, str, list[str]]:
-        """A new playlist with these tracks in this order: (its persistent ID, its name, the ids that aren't
-        in the library any more, left out)."""
-        out = self.call("make_playlist", name=name, ids=ids)
+    def make_playlist(self, name: str) -> tuple[str, str]:
+        """A new, empty playlist: (its persistent ID, its name). fill_playlist puts the tracks in."""
+        out = self.call("make_playlist", name=name)
         if not isinstance(out, dict) or not out.get("id"):
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (make_playlist).")
-        return str(out["id"]), str(out.get("name") or name), [str(x) for x in out.get("missing") or []]
+        return str(out["id"]), str(out.get("name") or name)
 
     def fill_playlist(self, playlist_id: str, ids: list[str]) -> list[str]:
         """Empty a playlist and put these tracks in it, in this order: the ids left out (not in the

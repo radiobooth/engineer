@@ -654,7 +654,7 @@ function render(s) {
   $("people-text").textContent = people.length
     ? "Radio Booth makes shows for " + [own, ...people.map((p) => p.name)].join(", ") + "."
     : "Radio Booth makes shows for " + (s.account.account_name || "your account") + ". Someone else with their own Radio Booth account can use it too.";
-  if (people.length && !plexUsersAsked && !files && !sub) {  // whom their playlists can be shared with, asked for once
+  if (people.length && !plexUsersAsked && !files && !sub && !am) {  // whom their playlists can be shared with, asked for once
     plexUsersAsked = true;
     fetch("/api/plex_users", {cache: "no-store"}).then((r) => r.json().then((d) => {
       if (!r.ok) throw new Error(d.error || "Radio Booth didn't answer.");
@@ -666,7 +666,7 @@ function render(s) {
       setTimeout(() => { plexUsersAsked = false; }, 30000);  // ask again on a later refresh
     });
   }
-  const peopleKey = JSON.stringify([own, people, plexUsers, files, sub, subName]);
+  const peopleKey = JSON.stringify([own, people, plexUsers, files, sub, subName, am]);
   if (peopleKey !== peopleShown) {
     peopleShown = peopleKey;
     const ul = $("people");
@@ -679,6 +679,7 @@ function render(s) {
       st.className = "st" + (p.unpaired ? " failed" : "");
       st.textContent = p.unpaired ? "This computer was removed from their Radio Booth. Add them again with a new code."
         : "Their playlists start with “" + p.name + ":”" + (files ? "." :
+          am ? " and are in this Mac's Music library." :
           sub ? " and are public in " + subName + ", for everyone with an account there." :
           p.plex_user ? ". New ones are shared with " + p.plex_user.title + " in Plex." : ". They stay in your Plex.");
       const share = document.createElement("label");
@@ -711,7 +712,7 @@ function render(s) {
         await post("remove_person", {id: p.id}).catch((x) => error("settings-error", x.message));
         refresh();
       }, true));
-      li.append(t, st, ...(files || sub ? [] : [share]), actions);
+      li.append(t, st, ...(files || sub || am ? [] : [share]), actions);
       return li;
     }));
     show(ul, people.length > 0);

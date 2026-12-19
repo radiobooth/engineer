@@ -98,13 +98,16 @@ def deliver(
     if settle:
         sleep(settle)  # iCloud Music Library takes the new files in before a playlist uses them
     wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
-    key, made_title, missing = app.make_playlist(title, wanted)
+    # Made empty and noted before it's filled: a playlist an error cuts short is still found, and taken out
+    # before trying again.
+    key, made_title = app.make_playlist(title)
+    with contextlib.suppress(OSError):  # without its id the playlist is found by name and breaks
+        _note(folder, package["show_id"], key, made_title, breaks)
+    missing = app.fill_playlist(key, wanted)
     if lost := sorted(set(breaks) & set(missing)):
         app.delete_playlist(key)
         raise MusicError(f"The Music app lost {len(lost)} of the show's breaks before the playlist was made.")
     expected = [pid for pid in wanted if pid not in set(missing)]
-    with contextlib.suppress(OSError):  # without its id the playlist is found by name and breaks
-        _note(folder, package["show_id"], key, made_title, breaks)
     have = expected
     # The playlist is made: failing now would make a second one on the retry. What goes wrong checking it is
     # logged, and the show is delivered as it is.

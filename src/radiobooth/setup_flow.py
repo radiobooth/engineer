@@ -355,7 +355,8 @@ def apple_music_step(settings: dict, *, ask, offer_keep: bool = True, app=None) 
             break
         except SetupError as e:
             say(str(e))
-    say(f"The DJ's breaks go into {dest}.\n")
+    say(f"The DJ's breaks go into {dest}. With iCloud Music Library on, the Music app syncs them and the")
+    say("show playlists to your other devices too.\n")
     return settings | websetup.apple_music_settings(dest)
 
 

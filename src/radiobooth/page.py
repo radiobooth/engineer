@@ -592,7 +592,8 @@ function render(s) {
     : plexDone && files ? "Using the music in " + s.music.folder + ". Shows go to " + s.music.shows_folder + "."
     : plexDone && sub ? "Using your music in " + subName + " at " + subMusic.url + (subMusic.music ? ", library " + JSON.stringify(subMusic.music) : "")
       + ", signed in as " + JSON.stringify(subMusic.user) + ". The DJ's breaks go in " + subMusic.dest + "."
-    : plexDone && am ? "Using your music in Apple Music on this Mac. Shows become playlists there; the DJ's breaks go in " + amDest + "."
+    : plexDone && am ? "Using your music in Apple Music on this Mac. Shows become playlists there; the DJ's breaks go in " + amDest
+      + ". With iCloud Music Library on, the Music app syncs those playlists and breaks to your other devices."
     : plexDone ? (s.plex.music ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "." : "Using your Plex music library.")
     : st.step === "working" && st.kind === "applemusic" ? "Asking the Music app... If your Mac asks whether Radio Booth may control Music, click OK."
     : st.step === "working" ? "Looking at your Plex server..."

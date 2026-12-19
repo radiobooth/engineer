@@ -1,5 +1,6 @@
 """Booth Engineer's work, the same for `booth run` and the app: check in with Booth DJ, read the library
-when a show asks for it, deliver finished shows into Plex, Navidrome (or another Subsonic server) or a folder.
+when a show asks for it, deliver finished shows into Plex, Navidrome (or another Subsonic server), the Music
+app on a Mac (Apple Music) or a folder.
 
 `station` builds what the link loop needs from the saved settings. `Engine` runs that loop in the background
 for the app, and keeps what its Booth page shows: whether Booth is connected, what it did lately, and what
@@ -23,12 +24,14 @@ from radiobooth import config, history, lookup, plexshare
 from radiobooth.link import Link, LinkError, Station, shared_name
 from radiobooth.link import run_all as run_desks
 from radiobooth.link import sending as link_sending
+from radiobooth.sources import applemusic as applemusic_source
 from radiobooth.sources import folder as folder_source
 from radiobooth.sources import plex as plex_source
 from radiobooth.sources import plexworks
 from radiobooth.sources import subsonic as subsonic_source
 from radiobooth.sources.plex import PlexAuthError, PlexClient
 from radiobooth.sources.subsonic import SubsonicClient
+from radiobooth.targets import applemusic as applemusic_target
 from radiobooth.targets import playlist as playlist_target
 from radiobooth.targets import plex as plex_target
 from radiobooth.targets import subsonic as subsonic_target
@@ -99,6 +102,23 @@ def subsonic_settings(settings: dict) -> tuple[dict, list[str]]:
     return found, missing
 
 
+def applemusic_mode(settings: dict) -> bool:
+    """Music in the Music app on this Mac (Apple Music), shows as playlists there."""
+    return setting(settings, "BOOTH_SOURCE", "music_source") == "applemusic"
+
+
+def applemusic_settings(settings: dict) -> tuple[dict, list[str]]:
+    """What making shows from the Music app needs (only the folder for the breaks, on this Mac), and the
+    names of what's missing."""
+    found = {"dest": setting(settings, "BOOTH_BREAKS_DIR", "breaks_dir")}
+    return found, [] if found["dest"] else ["BOOTH_BREAKS_DIR"]
+
+
+def plex_mode(settings: dict) -> bool:
+    """Music in Plex (the setup when no other is chosen)."""
+    return not (folder_mode(settings) or subsonic_mode(settings) or applemusic_mode(settings))
+
+
 def needs(settings: dict) -> tuple[dict, list[str], list[str]]:
     """For whichever kind of setup this is: its settings, what's missing, and the folders it needs."""
     if folder_mode(settings):
@@ -107,18 +127,22 @@ def needs(settings: dict) -> tuple[dict, list[str], list[str]]:
     if subsonic_mode(settings):
         found, missing = subsonic_settings(settings)
         return found, missing, [found["dest"]]
+    if applemusic_mode(settings):
+        found, missing = applemusic_settings(settings)
+        return found, missing, [found["dest"]]
     found, missing = delivery_settings(settings)
     return found, missing, [found["dest"]]
 
 
 @dataclass
 class Server:
-    """The music server shows are delivered into (Plex, or a Subsonic server such as Navidrome): how to reach
-    it, the target module that delivers to it (targets/plex.py or targets/subsonic.py, which work alike),
+    """The music server shows are delivered into (Plex, a Subsonic server such as Navidrome, or the Music app
+    on this Mac): how to reach it, the target module that delivers to it (targets/plex.py, targets/subsonic.py
+    or targets/applemusic.py, which work alike),
     the breaks folder as seen from here, and the breaks library's name (None for a Subsonic server whose
     breaks share the music's library)."""
 
-    client: PlexClient | SubsonicClient
+    client: PlexClient | SubsonicClient | applemusic_source.MusicApp
     target: ModuleType
     dest: Path
     library: str | None
@@ -136,6 +160,12 @@ def music_server(settings: dict) -> Server | None:
         client = SubsonicClient(found["url"], found["user"], found["password"], kind=found["kind"])
         dest = Path(found["dest"]).expanduser()
         return Server(client, subsonic_target, dest, found["library"], client.name)
+    if applemusic_mode(settings):
+        found, missing = applemusic_settings(settings)
+        if missing:
+            return None
+        dest = Path(found["dest"]).expanduser()
+        return Server(applemusic_source.MusicApp(dest), applemusic_target, dest, None, applemusic_source.NAME)
     found, missing = delivery_settings(settings)
     if missing:
         return None
@@ -147,6 +177,8 @@ def server_name(settings: dict) -> str:
     """What the listener calls where shows go, for messages: Plex, Navidrome (or "your music server")..."""
     if subsonic_mode(settings):
         return subsonic_source.server_name(settings.get("subsonic_kind"))
+    if applemusic_mode(settings):
+        return applemusic_source.NAME
     return "Plex"
 
 
@@ -204,6 +236,8 @@ def station(
         return folder_station(settings, log, busy, on_delivered, who, prefix, on_scan, reading)
     if subsonic_mode(settings):
         return subsonic_station(settings, log, on_plex_refused, busy, on_delivered, who, prefix, music)
+    if applemusic_mode(settings):
+        return applemusic_station(settings, log, on_plex_refused, busy, on_delivered, who, prefix)
     share_with = person.get("plex_user") if person else None
     found, _ = delivery_settings(settings)
     plex = PlexClient(found["url"], found["token"])
@@ -570,6 +604,104 @@ def subsonic_station(
     )
 
 
+def applemusic_station(
+    settings: dict,
+    log: Callable[[str], None],
+    on_refused: Callable[[], None] | None,
+    busy: Callable[[bool], None] | None,
+    on_delivered: Callable[[str], None] | None,
+    who: str | None,
+    prefix: str,
+) -> Station:
+    """`station` for music in the Music app on this Mac (Apple Music), delivered as playlists there. Each
+    other person sharing this Booth gets their playlists in the same library, their name before each
+    title."""
+    found, _ = applemusic_settings(settings)
+    dest = Path(found["dest"]).expanduser()
+    app = applemusic_source.MusicApp(dest)
+    mark = busy or (lambda on: None)
+
+    def allowed(step):
+        """`step()`; when macOS doesn't let Radio Booth control Music, the page says only the listener can
+        fix that (as a refused sign-in)."""
+        try:
+            return step()
+        except applemusic_source.MusicAuthError:
+            if on_refused:
+                on_refused()
+            raise
+
+    def catalog(during_scan: bool = False, library_asked: str | None = None) -> dict:
+        mark(True)
+        try:
+            state: dict = {}
+            try:
+                read = allowed(
+                    lambda: applemusic_source.build_catalog(
+                        app, library_asked, lambda: applemusic_target.ours(dest), state=state
+                    )
+                )
+            except applemusic_source.MusicNoSuchLibrary as e:
+                raise plex_source.LibraryGone(str(e)) from None
+            return history.annotate(read[0], who, where=app.base_url, also=state.get("unused", ()))
+        finally:
+            mark(False)
+
+    def look() -> dict:
+        """The library for a collection check (lookup.py): no history noted."""
+        mark(True)
+        try:
+            return allowed(
+                lambda: applemusic_source.build_catalog(app, None, lambda: applemusic_target.ours(dest))
+            )[0]
+        finally:
+            mark(False)
+
+    def deliver_show(show_dir: Path) -> str:
+        mark(True)
+        try:
+            done = allowed(lambda: applemusic_target.deliver(app, show_dir, None, dest, prefix=prefix))
+            if done.left_out:
+                log(
+                    f"Left {done.left_out} tracks out of {done.title!r}: they're no longer in the Music app's"
+                    " library, or it wouldn't keep them in the playlist."
+                )
+            remember(show_dir, log, who)
+            if on_delivered:
+                on_delivered(done.title)
+            return done.title
+        finally:
+            mark(False)
+
+    def one_file(show_id: str, title: str, into: Path) -> Path:
+        """The show as one MP3 in `into`, for the listener's phone (see `station`). The caller holds
+        MIXING."""
+        from radiobooth.archive import ARCHIVE
+
+        made = playlist_target.made_file(copies_folder(settings), show_id)
+        if (made is None or playlist_target.marked_missing(made)) and archived(show_id):
+            made = playlist_target.made_file(dest / ARCHIVE, show_id) or made
+        if made is not None:
+            return playlist_target.phone_copy(made, into)
+        return allowed(lambda: applemusic_target.one_file(app, dest, into, show_id, title)).path
+
+    def libraries() -> dict | None:
+        """The one library here, for check-ins (so Booth DJ forgets a choice from an earlier setup)."""
+        return {"libraries": applemusic_source.library_names(), "library": applemusic_source.LIBRARY}
+
+    return Station(
+        scratch=lambda: copies_folder(settings),
+        catalog=catalog,
+        deliver=deliver_show,
+        log=log,
+        one_file=one_file,
+        busy=mark,
+        mixing=playlist_target.MIXING,
+        look=look,
+        libraries=Libraries(libraries),
+    )
+
+
 class FolderBusy(Exception):
     """The music folder is being read in the background: ask again later. The show waits for it (however
     long the first read of a big folder takes, until Booth DJ gives up), and the phone page says so."""
@@ -784,7 +916,15 @@ def desks(
         log(f"Couldn't look at the archived shows ({e}).")
     people = [p for p in config.people(settings) if p["id"] not in skip]
     server = settings["server"]
-    delivers_to = "playlist" if folder_mode(settings) else "subsonic" if subsonic_mode(settings) else "plex"
+    delivers_to = (
+        "playlist"
+        if folder_mode(settings)
+        else "subsonic"
+        if subsonic_mode(settings)
+        else "applemusic"
+        if applemusic_mode(settings)
+        else "plex"
+    )
 
     def link(token: str) -> Link:
         out = link_for(server, token)

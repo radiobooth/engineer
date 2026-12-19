@@ -135,6 +135,7 @@ def test_the_app_bundle_is_put_together(tmp_path):
     info = plistlib.loads((app / "Contents" / "Info.plist").read_bytes())
     assert info["CFBundleExecutable"] == macapp.LAUNCHER and info["CFBundleIdentifier"] == macapp.BUNDLE_ID
     assert info["CFBundleShortVersionString"] == "0.1.3"
+    assert "Music app" in info["NSAppleEventsUsageDescription"]  # else macOS refuses Apple Music unasked
     macos = app / "Contents" / "MacOS"
     assert (macos / "Radio Booth").read_bytes() == b"launcher"
     assert sys.platform == "win32" or (macos / "booth-x86_64").stat().st_mode & 0o111

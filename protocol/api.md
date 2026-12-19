@@ -51,7 +51,8 @@ their Plex user on Booth's page, Booth Engineer then shares each of their new pl
 
 `POST /v0/checkin` `{"version": "0.0.1", "delivers_to": "plex"}` about once a minute: Booth Engineer's
 version, and where it puts finished shows, `"plex"` (a Plex playlist), `"subsonic"` (a playlist in Navidrome
-or another Subsonic-API server, from 0.5.18) or `"playlist"` (a playlist file in the Booth shows folder, for
+or another Subsonic-API server, from 0.5.18), `"applemusic"` (a playlist in the Music app on a Mac, from the
+release after 0.5.21) or `"playlist"` (a playlist file in the Booth shows folder, for
 music in a plain folder), so Booth DJ's pages can say where a show arrives. `delivers_to` is optional;
 versions before 0.3.0 don't send it.
 

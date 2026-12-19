@@ -826,6 +826,7 @@ def test_music_in_a_folder_set_up_listed_and_removed_on_the_page(booth, monkeypa
         "shows_folder": str(shows.resolve()),
         "server_name": None,
         "suggest": None,
+        "mac": False,
     }
     wait_for(lambda: app.engine.report is not None)  # read straight after setup, before pairing
     assert app.engine.report["used"] == 1

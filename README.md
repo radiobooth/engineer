@@ -93,7 +93,8 @@ Radio Booth's page (or `booth setup`) asks for two things:
 
 1. **Your music.** Choose **It's in Plex** and sign in to Plex (Radio Booth never sees your password),
    **It's in Navidrome** and sign in with its address, a user name and password (gonic and other Subsonic
-   servers work too), or **It's in a folder** and name your music folder and a folder for your shows. With
+   servers work too), on a Mac **It's in Apple Music** (nothing to sign in to: macOS asks whether Radio
+   Booth may use the Music app), or **It's in a folder** and name your music folder and a folder for your shows. With
    Plex, Radio Booth adds a small `Radio Booth` library for the DJ's breaks, so they never mix into your
    music; with Navidrome, you add one
    ([how](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#with-navidrome-or-another-subsonic-server)).
@@ -101,7 +102,7 @@ Radio Booth's page (or `booth setup`) asks for two things:
    code on the computer.
 
 When the light at the top of the page says **On air**, you're set. Ask for a show on your phone: it arrives
-under **Playlists** in Plex or Navidrome, or as a playlist in your shows folder.
+under **Playlists** in Plex, Navidrome or the Music app, or as a playlist in your shows folder.
 
 Music on a NAS or another computer? Read
 [Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer)
@@ -212,6 +213,8 @@ booth run     # stays connected; leave it running
 ```
 
 For a music folder instead of Plex, set `BOOTH_SOURCE=folder`, `BOOTH_MUSIC_FOLDER` and `BOOTH_SHOWS_FOLDER`.
+For Apple Music on a Mac, set `BOOTH_SOURCE=applemusic` and `BOOTH_BREAKS_DIR` (a folder of its own for the
+DJ's breaks, such as `~/Music/Radio Booth`).
 For Navidrome or another Subsonic server, set `BOOTH_SOURCE=subsonic`, `SUBSONIC_URL`, `SUBSONIC_USER`,
 `SUBSONIC_PASSWORD` and `BOOTH_BREAKS_DIR`, and `BOOTH_BREAKS_LIBRARY="Radio Booth"` when the breaks have a
 library of their own (`BOOTH_MUSIC_LIBRARY` picks the music library; left out, every other one is read).

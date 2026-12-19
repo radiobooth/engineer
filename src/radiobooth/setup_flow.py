@@ -27,7 +27,13 @@ SOURCES = {
     "plex": "In Plex",
     "folder": "In a folder of music files (MP3, FLAC and the like)",
     "subsonic": "In Navidrome, or another Subsonic server (gonic, Airsonic...)",
+    "applemusic": "In Apple Music, the Music app on this Mac",
 }
+
+
+def sources(platform: str = sys.platform) -> list[str]:
+    """Where the music can be, on this computer: Apple Music only on a Mac."""
+    return [k for k in SOURCES if k != "applemusic" or platform == "darwin"]
 
 
 def guided(
@@ -43,12 +49,14 @@ def guided(
     secret=None,
 ) -> int:
     """The whole setup. keep_pairing=False when the saved pairing is known to be dead, so it isn't offered.
-    `source` ("plex", "subsonic" or "folder") skips asking where the music is; `music` and `shows` name the
-    folders for "folder" (asked for when left out). `secret` asks for a password without showing it."""
+    `source` ("plex", "subsonic", "applemusic" or "folder") skips asking where the music is; `music` and
+    `shows` name the folders for "folder" (asked for when left out). `secret` asks for a password without
+    showing it."""
     say("Radio Booth setup\n")
-    say("Radio Booth reads the titles and details of your music, in Plex, Navidrome or a folder of music")
-    say("files, to plan shows, and puts each finished show where you listen: into Plex or Navidrome, or into")
-    say("a folder as a playlist file. Your music files never leave this computer.\n")
+    say("Radio Booth reads the titles and details of your music, in Plex, Navidrome, Apple Music or a")
+    say("folder of music files, to plan shows, and puts each finished show where you listen: into Plex,")
+    say("Navidrome or Apple Music, or into a folder as a playlist file. Your music files never leave this")
+    say("computer.\n")
     try:
         before = config.load()
         settings = music_step(
@@ -137,12 +145,14 @@ def music_step(
         if kept and yes(f"{kept} Keep it?", ask):
             say("")
             return settings
-        source = onboard.choose("Where's your music?", list(SOURCES), SOURCES.get, ask, say)
+        source = onboard.choose("Where's your music?", sources(), SOURCES.get, ask, say)
         say("")
     if source == "folder":
         return folder_step(settings, ask=ask, music=music, shows=shows)
     if source == "subsonic":
         return subsonic_step(settings, ask=ask, secret=secret, offer_keep=not asked)
+    if source == "applemusic":
+        return apple_music_step(settings, ask=ask, offer_keep=not asked)
     # Named on the command line: a Plex setup that works can still be kept (asked here, when not named).
     return plex_step(settings, ask=ask, open_browser=open_browser, offer_keep=not asked)
 
@@ -156,6 +166,8 @@ def current_music(settings: dict) -> str | None:
         return f"Your music is set up: the folder {found['music']}, with shows going to {found['shows']}."
     if engine.subsonic_mode(settings):
         return current_subsonic(settings)
+    if engine.applemusic_mode(settings):
+        return current_apple_music(settings)
     keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
     if not (all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()):
         return None
@@ -306,6 +318,47 @@ def subsonic_step(settings: dict, *, ask, secret=None, offer_keep: bool = True) 
     }
 
 
+def current_apple_music(settings: dict) -> str | None:
+    """An Apple Music setup that's there, in a few words, else None."""
+    found, missing = engine.applemusic_settings(settings)
+    if missing or not Path(found["dest"]).expanduser().is_dir():
+        return None
+    return f"Apple Music is already set up (the DJ's breaks go into {found['dest']})."
+
+
+def apple_music_step(settings: dict, *, ask, offer_keep: bool = True, app=None) -> dict:
+    """Music in the Music app on this Mac: check Radio Booth may control it, and the folder for the breaks
+    (its own folder in the Music folder unless the listener names another)."""
+    from radiobooth import websetup
+
+    say("Step 2 of 3: Apple Music")
+    kept = offer_keep and engine.applemusic_mode(settings) and current_apple_music(settings)
+    if kept and yes(f"{kept} Keep it?", ask):
+        say("")
+        return settings
+    say("Radio Booth reads your library from the Music app and makes each show a playlist there. If macOS")
+    say("asks whether Radio Booth (or Terminal) may control Music, click OK.")
+    while True:
+        try:
+            websetup.connect_music(app)
+            break
+        except SetupError as e:
+            say(str(e))
+            if not yes("Try again?", ask):
+                raise
+    suggest = websetup.default_music_breaks()
+    say("The DJ's breaks go into a folder of their own and into your Music library from there.")
+    while True:
+        typed = ask(f"Which folder? [{suggest}] ").strip() or str(suggest)
+        try:
+            dest = websetup.check_breaks_dir(typed, existing=False)
+            break
+        except SetupError as e:
+            say(str(e))
+    say(f"The DJ's breaks go into {dest}.\n")
+    return settings | websetup.apple_music_settings(dest)
+
+
 def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> dict:
     settings = dict(settings)
     client_id = settings.setdefault("plex_client_id", onboard.new_client_id())
@@ -316,8 +369,7 @@ def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> 
     if (
         offer_keep
         and ready
-        and not engine.folder_mode(settings)
-        and not engine.subsonic_mode(settings)
+        and engine.plex_mode(settings)
         and still_signed_in(settings["plex_url"], settings["plex_token"])
         and yes(f"Plex is already set up (music from {settings['music_library']!r}). Keep it?", ask)
     ):

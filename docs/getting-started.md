@@ -80,6 +80,12 @@ straight away. Shows become playlists of that user's. If your server has more th
 with your music. Then Radio Booth asks for the folder the DJ's breaks go into: see
 [With Navidrome](#with-navidrome-or-another-subsonic-server), which is worth reading first.
 
+**Your music in Apple Music (Mac).** Click **It's in Apple Music**. There's nothing to sign in to: macOS
+asks once whether Radio Booth may control Music. Click **OK**. Radio Booth reads your library from the Music
+app, and makes each show a playlist there; the DJ's breaks go into a `Radio Booth` folder in your Music folder
+and into your library from there. Every song in your library counts, whether it's on this Mac, in iCloud Music
+Library or added from an Apple Music subscription. See [With Apple Music](#with-apple-music-on-a-mac).
+
 **Your music in a folder.** Click **It's in a folder**. Type (or paste) the folder your music is in, and the
 folder for your shows; Radio Booth suggests both. To copy a folder's path, click the address bar in File Explorer,
 or in Finder select the folder, hold **Option** and choose **Copy as Pathname**. A shared folder on a NAS or
@@ -247,6 +253,23 @@ then show up among your albums, under your DJ's station name.
 Navidrome notices new files in its folders by itself within seconds, so a show arrives even if Radio Booth's
 user isn't an admin; with an admin, Radio Booth also asks it to scan straight away. The people sharing your
 Radio Booth get their playlists in the same Navidrome account, made public so they see them in their own.
+
+### With Apple Music (on a Mac)
+
+Radio Booth needs to run on the Mac whose Music app has your library, and that Mac needs to be awake when a
+show is made. The first time, macOS asks whether Radio Booth may control Music: click **OK**. If you clicked
+**Don't Allow**, open **System Settings > Privacy & Security > Automation**, find Radio Booth (or the
+Terminal you run `booth` in) and turn on **Music**, then click **Check Apple Music again** on Radio Booth's
+page.
+
+Each show's DJ breaks are added to your library (as songs by your DJ, in an album named after the show) and
+the show is a playlist of your songs and those breaks. With iCloud Music Library on, the Music app syncs them
+to your iPhone and other devices too. Removing a show on Radio Booth's page takes its playlist and its breaks
+out of your library, never your own songs. Copies of a show and one-file shows need each song's file on this
+Mac: songs that play from iCloud or Apple Music are left out of those (they play fine in the playlist).
+
+Windows has no way for Radio Booth to read the Apple Music app's library. On Windows, use
+**It's in a folder** with your Apple Music media folder instead.
 
 ### With a folder
 

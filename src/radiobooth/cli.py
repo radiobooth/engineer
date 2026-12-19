@@ -131,6 +131,13 @@ def build_parser() -> argparse.ArgumentParser:
                 help="your music is in Navidrome or another Subsonic server (gonic, Airsonic...)",
             )
             where.add_argument(
+                "--apple-music",
+                action="store_const",
+                const="applemusic",
+                dest="source",
+                help="your music is in the Music app on this Mac (Apple Music)",
+            )
+            where.add_argument(
                 "--folder",
                 metavar="MUSIC",
                 help="your music is in this folder of music files (not in a music server)",
@@ -246,6 +253,8 @@ def index(args: argparse.Namespace) -> int:
 
     if engine.subsonic_mode(config.load()):
         return index_subsonic(args)
+    if engine.applemusic_mode(config.load()):
+        return index_applemusic(args)
     from radiobooth.sources import plexworks
     from radiobooth.sources.plex import PlexClient, PlexError, build_catalog, music_sections, scanning
 
@@ -336,6 +345,38 @@ def index_subsonic(args: argparse.Namespace) -> int:
     return 0
 
 
+def index_applemusic(args: argparse.Namespace) -> int:
+    """`booth index` for music in the Music app on this Mac (Apple Music)."""
+    from radiobooth import catalog as catalogs
+    from radiobooth import config, engine, history
+    from radiobooth.sources import applemusic
+    from radiobooth.targets import applemusic as applemusic_target
+
+    found, missing = engine.applemusic_settings(config.load())
+    if missing:
+        print(f"booth index: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
+        return 1
+    try:
+        dest = Path(found["dest"]).expanduser()
+        app = applemusic.MusicApp(dest)
+        catalog, skipped = applemusic.build_catalog(app, args.library, lambda: applemusic_target.ours(dest))
+        catalog, left_out, _ = catalogs.check(history.annotate(catalog, fresh=False, where=app.base_url))
+        skipped += left_out
+    except applemusic.PlexError as e:
+        print(f"booth index: {e}", file=sys.stderr)
+        return 1
+    out = Path(args.output)
+    out.write_text(json.dumps(catalog, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+    tracks = catalog["tracks"]
+    print(
+        f"Wrote {len(tracks)} tracks from Apple Music to {out} ({skipped} left out: not songs, songs the"
+        " Music app can't play, or no title, artist or length).",
+        file=sys.stderr,
+    )
+    print(f"Field coverage: {coverage(tracks)}", file=sys.stderr)
+    return 0
+
+
 def scan(args: argparse.Namespace) -> int:
     from radiobooth import catalog as catalogs
     from radiobooth import config, engine, history
@@ -403,8 +444,13 @@ def deliver(args: argparse.Namespace) -> int:
     from radiobooth.sources.plex import PlexClient, PlexError
     from radiobooth.targets.plex import deliver as deliver_to_plex
 
-    if engine.subsonic_mode(saved := config.load()):
-        found, missing = engine.subsonic_settings(saved)
+    saved = config.load()
+    if engine.subsonic_mode(saved) or engine.applemusic_mode(saved):
+        found, missing = (
+            engine.subsonic_settings(saved)
+            if engine.subsonic_mode(saved)
+            else engine.applemusic_settings(saved)
+        )
         if missing:
             print(f"booth deliver: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
             return 1

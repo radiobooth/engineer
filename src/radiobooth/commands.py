@@ -108,6 +108,13 @@ def status(args: argparse.Namespace) -> int:
             say(f"Music: {name} at {found['url']} as {found['user']!r}{library}")
             breaks = f"its {found['library']!r} library" if found["library"] else "a folder it reads"
             say(f"Shows go into: {name}, with the DJ's breaks in {breaks} ({found['dest']})")
+    elif engine.applemusic_mode(settings):
+        found, missing = engine.applemusic_settings(settings)
+        if missing:
+            say(f"Music: Apple Music, not set up yet (missing {', '.join(missing)}). Run `booth setup`.")
+        else:
+            say("Music: Apple Music, the Music app on this Mac")
+            say(f"Shows go into: Apple Music, with the DJ's breaks in {found['dest']}")
     else:
         found, missing = engine.delivery_settings(settings)
         library = engine.setting(settings, "BOOTH_MUSIC_LIBRARY", "music_library")
@@ -131,7 +138,7 @@ def status(args: argparse.Namespace) -> int:
     else:
         say("Account: not connected yet. Run `booth pair` with a code from your phone.")
     people = config.people(settings)
-    plex_shares = not engine.subsonic_mode(settings)
+    plex_shares = not (engine.subsonic_mode(settings) or engine.applemusic_mode(settings))
     for p in people:
         user = p.get("plex_user") if plex_shares else None
         say(
@@ -537,13 +544,15 @@ def people(args: argparse.Namespace) -> int:
             )
             return 0
         settings = config.load()
-        if engine.folder_mode(settings) or engine.subsonic_mode(settings):
+        if not engine.plex_mode(settings):
             say(
                 "Sharing playlists with someone's own user is only for Plex."
                 + (
                     f" In {engine.server_name(settings)}, {name}'s playlists are public, for everyone with an"
                     " account there."
                     if engine.subsonic_mode(settings)
+                    else f" In Apple Music, {name}'s playlists are in this Mac's Music library."
+                    if engine.applemusic_mode(settings)
                     else ""
                 )
             )
@@ -563,7 +572,7 @@ def list_people(app) -> int:
     own = settings.get("account_name")
     say(f"Radio Booth here makes shows for {own + ' (its own account)' if own else 'its own account'}")
     found = config.people(settings)
-    plex_shares = not engine.subsonic_mode(settings)
+    plex_shares = not (engine.subsonic_mode(settings) or engine.applemusic_mode(settings))
     for p in found:
         user = p.get("plex_user") if plex_shares else None
         shared = f", shared with Plex user {user['title']}" if user else ""
@@ -593,7 +602,7 @@ def add_person(app, code: str | None, ask: Callable[[str], str] = input) -> int:
         f"Radio Booth makes shows for {name} too now, from the same music, with their name before each title."
     )
     settings = config.load()
-    if not engine.folder_mode(settings) and not engine.subsonic_mode(settings):
+    if engine.plex_mode(settings):
         say(f"To share their playlists with their Plex user: booth people plex {name!r}")
     return 0
 

@@ -37,6 +37,10 @@ def info_plist(v: str) -> dict:
         # No window of its own (Booth shows its page in the browser), so no Dock icon for it.
         "LSUIElement": True,
         "NSHumanReadableCopyright": f"{COPYRIGHT} GNU GPL v3 or later.",
+        # What macOS says when it asks whether Radio Booth may control the Music app (Apple Music setups):
+        # without it, macOS refuses without asking.
+        "NSAppleEventsUsageDescription": "Radio Booth reads your Apple Music library and puts each show you"
+        " ask for in the Music app as a playlist.",
     }
 
 

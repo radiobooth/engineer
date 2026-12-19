@@ -92,6 +92,7 @@ class FakeMusic:
                 shutil.copyfile(p, where)
             self.song(pid, Path(p).stem, "Radio Booth DJ", where, genre="Radio Booth")
             self.tracks[pid]["added_from"] = p
+            self.tracks[pid]["comment"] = _comment(Path(p))
             out.append(pid)
             if self.stop_adding is not None and len(out) >= self.stop_adding:
                 return {"ids": out, "stopped": "(-1712)"}
@@ -137,6 +138,17 @@ class FakeMusic:
                 for p in self.playlists.values():
                     p["ids"] = [x for x in p["ids"] if x != i]
         return gone
+
+
+def _comment(path: Path) -> str | None:
+    """A file's comment, as the Music app reads it on adding the file."""
+    from mutagen.id3 import ID3
+
+    try:
+        found = ID3(path).getall("COMM")
+    except Exception:
+        return None
+    return str(found[0].text[0]) if found else None
 
 
 def no_sleep(_s):
@@ -427,16 +439,22 @@ def test_a_delivered_show_is_found_and_removed(tmp_path, delivered):
     assert target.remove(app, dest, None, "show_abcdef123456") is False  # gone already
 
 
-def test_a_playlist_deleted_or_changed_isnt_the_show_any_more(tmp_path, delivered):
+def test_the_playlist_radio_booth_made_is_the_shows_even_changed_and_goes_on_remove(tmp_path, delivered):
     music, app, dest, done = delivered
     playlist = music.playlists[done.playlist_key]
-    playlist["ids"] = playlist["ids"][1:]  # its first break taken out: a playlist of the listener's now
+    playlist["ids"] = playlist["ids"][1:]  # a break taken out (by hand, or iCloud cut it)
     show = target.find_show(app, dest, "show_abcdef123456")
-    assert show.playlist_key is None
-    target.remove_found(app, dest, None, show)  # its breaks go; the playlist stays
-    assert done.playlist_key in music.playlists and not done.folder.exists()
+    assert show.playlist_key == done.playlist_key
+    target.remove_found(app, dest, None, show)
+    assert done.playlist_key not in music.playlists and not done.folder.exists()
     with pytest.raises(MusicError, match="breaks aren't in"):
         target.find_show(app, dest, "show_abcdef123456")
+
+
+def test_a_playlist_deleted_in_music_leaves_the_show_without_one(tmp_path, delivered):
+    music, app, dest, done = delivered
+    del music.playlists[done.playlist_key]
+    assert target.find_show(app, dest, "show_abcdef123456").playlist_key is None
 
 
 def test_a_note_without_its_playlist_finds_it_by_name_and_breaks(tmp_path, delivered):
@@ -656,7 +674,7 @@ def test_a_retry_takes_out_what_the_first_try_made(tmp_path):
     assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
 
 
-def test_breaks_added_before_one_failed_are_noted_and_never_become_songs(tmp_path):
+def test_a_failed_delivery_takes_out_what_it_put_in(tmp_path):
     dest = tmp_path / "breaks"
     dest.mkdir()
     music = FakeMusic()
@@ -665,8 +683,8 @@ def test_breaks_added_before_one_failed_are_noted_and_never_become_songs(tmp_pat
     music.op_add = lambda paths: {"ids": real(paths[:1])["ids"] + [None], "stopped": None}
     with pytest.raises(MusicError, match=r"didn't add breaks \['b2'\]"):
         target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
-    added = {k for k, t in music.tracks.items() if t.get("genre") == "Radio Booth"}
-    assert len(added) == 1 and target.ours(dest) == added
+    assert not any(t.get("genre") == "Radio Booth" for t in music.tracks.values()) and not music.playlists
+    assert not list(dest.iterdir())
 
 
 def test_remove_deletes_the_copies_the_music_app_made_of_the_breaks(tmp_path):
@@ -745,20 +763,29 @@ console.log(JSON.stringify({odd: odd, refused: refused}));
         MusicApp(runner=music).add([Path("/a.mp3")])
 
 
-def test_breaks_added_before_music_stopped_answering_are_noted(tmp_path):
+def test_breaks_left_when_music_stops_answering_are_noted_and_marked(tmp_path):
     dest = tmp_path / "breaks"
     dest.mkdir()
     music = FakeMusic()
     music.song("s1", "One")
     music.song("s2", "Two")
     music.stop_adding = 1
+    real = music.op_delete_tracks
+
+    def busy(ids):
+        raise applemusic.MusicUnreachable("The Music app didn't answer.")
+
+    music.op_delete_tracks = busy  # still not answering when Radio Booth tidies up
     app, show = MusicApp(dest, runner=music), make_show(tmp_path)
     with pytest.raises(applemusic.MusicUnreachable):
         target.deliver(app, show, None, dest, sleep=no_sleep)
     added = {k for k, t in music.tracks.items() if t.get("genre") == "Radio Booth"}
     assert len(added) == 1 and target.ours(dest) == added
-    music.stop_adding = None
-    target.deliver(app, show, None, dest, sleep=no_sleep)  # the retry takes the first one out
+    assert music.tracks[next(iter(added))]["comment"] == applemusic.BREAK_MARK
+    catalog, _ = applemusic.build_catalog(app)  # even without the notes
+    assert {t["id"] for t in catalog["tracks"]} == {"s1", "s2"}
+    music.stop_adding, music.op_delete_tracks = None, real
+    target.deliver(app, show, None, dest, sleep=no_sleep)  # a later try takes the first one out
     assert sum(1 for t in music.tracks.values() if t.get("genre") == "Radio Booth") == 2
 
 
@@ -792,3 +819,18 @@ console.log(JSON.stringify(OPS.tracks({}, {columns: ['persistentID', 'name']})))
     got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
     out = json.loads(got.stdout)
     assert out["persistentID"] == ["A", "X", "B"] and out["name"] == ["a", "x", "b"]
+
+
+def test_an_empty_playlist_a_cut_short_try_left_is_taken_out_on_the_next(tmp_path):
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music = FakeMusic()
+    music.song("s1", "One")
+    music.song("s2", "Two")
+    app, show = MusicApp(dest, runner=music), make_show(tmp_path)
+    first = target.deliver(app, show, None, dest, sleep=no_sleep)
+    note = first.folder / target.NOTE
+    note.write_text(json.dumps(json.loads(note.read_text()) | {"playlist_key": None}))
+    music.playlists[first.playlist_key]["ids"] = []  # made, its id never noted, never filled
+    second = target.deliver(app, show, None, dest, sleep=no_sleep)
+    assert list(music.playlists) == [second.playlist_key]

@@ -25,7 +25,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from radiobooth.sources.applemusic import MusicApp, MusicError, MusicNotFound
+from radiobooth.sources.applemusic import BREAK_MARK, MusicApp, MusicError, MusicNotFound
 from radiobooth.targets.plex import (
     NOTE,
     SHOW_FOLDER,
@@ -51,12 +51,66 @@ class MusicDelivery(Delivery):
     left_out: int = 0  # songs no longer in the library, or that the Music app wouldn't keep in the playlist
 
 
+def mark_break(path: Path) -> None:
+    """Mark a break file as Radio Booth's (its comment), so the library Radio Booth reads leaves it out
+    whatever happens to the notes. A file that can't take it relies on the notes alone."""
+    from mutagen import MutagenError
+    from mutagen.id3 import COMM, ID3, ID3NoHeaderError
+
+    try:
+        try:
+            tags = ID3(path)
+        except ID3NoHeaderError:
+            tags = ID3()
+        tags.delall("COMM")
+        tags.add(COMM(encoding=3, lang="eng", desc="", text=[BREAK_MARK]))
+        tags.save(path)
+    except (MutagenError, OSError) as e:
+        log.warning("Couldn't mark %s as a break: %s", path, e)
+
+
 def _note(folder: Path, show_id: str, playlist_id: str | None, title: str, breaks: dict[str, str]) -> None:
     """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name)."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
     part = folder / f"{NOTE}.part"  # whole or not at all: a catalog read meanwhile never sees half of it
     part.write_text(json.dumps(note), encoding="utf-8")
     os.replace(part, folder / NOTE)
+
+
+def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str, settle: float, sleep):
+    """Add a show's breaks (copied to `folder`) to the library and make its playlist, noting each step
+    beside the breaks: (breaks noted, the playlist's track ids, its key, its name, the ids left out)."""
+    try:
+        added = app.add([(folder / name).resolve() for name in names.values()])
+    except MusicError as e:
+        # Stopped partway: the breaks that went in are noted, so they're found and taken out.
+        if partial := {pid: names[bid] for bid, pid in zip(names, e.added, strict=False) if pid}:
+            with contextlib.suppress(OSError):
+                _note(folder, package["show_id"], None, title, partial)
+        raise
+    found = dict(zip(names, added, strict=True))
+    breaks = {found[bid]: names[bid] for bid in names if found[bid]}
+    # The note straight away: it's how the show is found again, and how its breaks are left out of the
+    # library Radio Booth reads.
+    try:
+        _note(folder, package["show_id"], None, title, breaks)
+    except OSError as e:
+        with contextlib.suppress(MusicError):
+            app.delete_tracks(list(breaks))
+        raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
+    if lost := sorted(bid for bid, pid in found.items() if not pid):
+        raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
+    if settle:
+        sleep(settle)  # iCloud Music Library takes the new files in before a playlist uses them
+    wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
+    # Made empty and noted before it's filled: a playlist an error cuts short is still found.
+    key, made_title = app.make_playlist(title)
+    with contextlib.suppress(OSError):  # without its id the playlist is found by name
+        _note(folder, package["show_id"], key, made_title, breaks)
+    missing = app.fill_playlist(key, wanted)
+    if lost := sorted(set(breaks) & set(missing)):
+        raise MusicError(f"The Music app lost {len(lost)} of the show's breaks before the playlist was made.")
+    return breaks, wanted, key, made_title, missing
 
 
 def deliver(
@@ -82,42 +136,20 @@ def deliver(
     if (folder / NOTE).is_file():
         # An earlier try at this show: take out what it made (its playlist, its breaks) so a retry never
         # leaves a second playlist, or breaks no note names.
-        old = find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True)
-        _take_out(app, old)
+        _take_out(app, find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True))
+        (folder / NOTE).unlink(missing_ok=True)
     names = copy_breaks(show_dir, package, folder)
+    for name in names.values():
+        mark_break(folder / name)
     try:
-        added = app.add([(folder / name).resolve() for name in names.values()])
-    except MusicError as e:
-        # Stopped partway: the breaks that went in are noted, so they're never taken for songs, and the
-        # retry takes them out.
-        if partial := {pid: names[bid] for bid, pid in zip(names, e.added, strict=False) if pid}:
-            with contextlib.suppress(OSError):
-                _note(folder, package["show_id"], None, title, partial)
+        breaks, wanted, key, made_title, missing = _put_in(app, package, folder, names, title, settle, sleep)
+    except BaseException:
+        # Failed shows aren't tried again: take out what this try put in the Music app (it would sync to
+        # the listener's devices with nothing to remove it). Music not answering, it stays, marked and noted.
+        with contextlib.suppress(Exception):
+            _take_out(app, find_show(app, dest_root, package["show_id"], folder=folder, any_playlist=True))
+            shutil.rmtree(folder)
         raise
-    found = dict(zip(names, added, strict=True))
-    breaks = {found[bid]: names[bid] for bid in names if found[bid]}
-    # The note straight away: it's how the show is found again, and how its breaks are left out of the
-    # library Radio Booth reads. A folder that can't take it fails the delivery, its breaks taken out again.
-    try:
-        _note(folder, package["show_id"], None, title, breaks)
-    except OSError as e:
-        with contextlib.suppress(MusicError):
-            app.delete_tracks(list(breaks))
-        raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
-    if lost := sorted(bid for bid, pid in found.items() if not pid):
-        raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
-    if settle:
-        sleep(settle)  # iCloud Music Library takes the new files in before a playlist uses them
-    wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
-    # Made empty and noted before it's filled: a playlist an error cuts short is still found, and taken out
-    # before trying again.
-    key, made_title = app.make_playlist(title)
-    with contextlib.suppress(OSError):  # without its id the playlist is found by name and breaks
-        _note(folder, package["show_id"], key, made_title, breaks)
-    missing = app.fill_playlist(key, wanted)
-    if lost := sorted(set(breaks) & set(missing)):
-        app.delete_playlist(key)
-        raise MusicError(f"The Music app lost {len(lost)} of the show's breaks before the playlist was made.")
     expected = [pid for pid in wanted if pid not in set(missing)]
     have = expected
     # The playlist is made: failing now would make a second one on the retry. What goes wrong checking it is
@@ -160,12 +192,17 @@ class MusicShow:
     breaks: dict[str, str] = field(default_factory=dict)  # a break's persistent ID -> its file name
 
 
-def _playing(app: MusicApp, title: str, breaks: dict) -> tuple[str | None, list[dict] | None]:
+def _playing(
+    app: MusicApp, title: str, breaks: dict, *, partial: bool = False
+) -> tuple[str | None, list[dict] | None]:
     """The playlist called `title` that plays all of these breaks: for a show whose note never got its
-    playlist's id."""
+    playlist's id. `partial`: or one that's empty, or plays only some of them (a try cut short)."""
     for key in app.find_playlists(title):
         got = app.playlist(key)
-        if got is not None and set(breaks) <= {t["id"] for t in got[1]}:
+        if got is None:
+            continue
+        played = {t["id"] for t in got[1]}
+        if (breaks and set(breaks) <= played) or (partial and (not played or set(breaks) & played)):
             return key, got[1]
     return None, None
 
@@ -189,16 +226,13 @@ def find_show(
     breaks = note.get("breaks") if isinstance(note.get("breaks"), dict) else {}
     key, items = note.get("playlist_key"), None
     if key:
+        # The one Radio Booth made (its id is the Music app's own): the show's, whatever's been done to it.
         got = app.playlist(str(key))
-        items = got[1] if got else None
-    elif breaks and note.get("title"):
-        key, items = _playing(app, str(note["title"]), breaks)
-    played = {t["id"] for t in items or []}
-    whole = items is not None and bool(breaks) and set(breaks) <= played
-    if not whole and not (any_playlist and note.get("playlist_key") and items is not None):
-        # Deleted, or no longer the show (its breaks taken out): never looked for elsewhere, so a playlist of
-        # the listener's own is never taken for it, and deleted on Remove.
-        key, items = None, None
+        key, items = (key, got[1]) if got else (None, None)
+    elif note.get("title"):
+        # Never noted: the playlist called this that plays all of the show's breaks, never one of the
+        # listener's own. Taking out a try cut short, also one it left empty or part filled.
+        key, items = _playing(app, str(note["title"]), breaks, partial=any_playlist)
     title = note.get("title") or hint or folder.name
     return MusicShow(show_id, title, folder, str(key) if key else None, items or [], dict(breaks))
 

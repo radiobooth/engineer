@@ -58,7 +58,10 @@ COLUMNS = (
     "movementNumber",
     "movementCount",
     "class",
+    "comment",  # only to know Radio Booth's own breaks (BREAK_MARK); never sent
 )
+
+BREAK_MARK = "Radio Booth break"  # the comment on every break Radio Booth adds to the library
 
 # cloudStatus values of songs the Music app can't play (normalized: lower case, no spaces). Not
 # "ineligible": a file on this Mac that iCloud won't take still plays here.
@@ -221,8 +224,10 @@ const OPS = {
     const lib = library(Music);
     let gone = 0;
     for (const id of args.ids) {
-      const track = trackById(lib, id);
-      if (track !== null) { Music.delete(track); gone++; }
+      try {
+        const track = trackById(lib, id);
+        if (track !== null) { Music.delete(track); gone++; }
+      } catch (e) { if (e.errorNumber !== -1728) throw e; }  // gone meanwhile: the rest still go
     }
     return gone;
   },
@@ -514,8 +519,8 @@ def to_track(song: dict) -> dict | None:
         if user_rated and isinstance(rating, int | float) and 0 < rating <= 100
         else None,
     }
-    if genre == ARCHIVE_GENRE:
-        return None  # an archived Radio Booth show
+    if genre == ARCHIVE_GENRE or _text(song.get("comment")) == BREAK_MARK:
+        return None  # an archived Radio Booth show, or one of its breaks
     return {k: v for k, v in track.items() if v is not None}
 
 

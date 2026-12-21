@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from radiobooth import __version__, config, engine, onboard, qr
+from radiobooth import __version__, config, engine, onboard, qr, update
 from radiobooth.onboard import SetupError
 
 SHOW_STATUS = {  # as the page says them
@@ -91,6 +91,9 @@ def status(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:
         return fail("status", f"couldn't read Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"Radio Booth {__version__}")
+    latest = update.latest_quickly()
+    if latest and update.newer(latest):
+        say(f"  Version {latest} is out. {update.how_to_update()}")
     if engine.folder_mode(settings):
         found, missing = engine.folder_settings(settings)
         if missing:

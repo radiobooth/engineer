@@ -59,7 +59,8 @@ sign-in link to open in any browser), Navidrome, Apple Music (on a Mac) or a fol
 account. If you'd rather use the browser, `booth app` opens Radio Booth's page instead. Without a browser,
 the command does everything the page does: see
 [Without a browser](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#without-a-browser).
-Update later with `uv tool upgrade radiobooth`.
+Installed this way, Radio Booth doesn't update itself (only the apps do): its log and `booth status` say
+when a new version is out. Update with `uv tool upgrade radiobooth`, then start it again.
 
 On Linux, setup can install a systemd user service, `radiobooth`, so Radio Booth starts by itself. See
 [Linux](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#linux) for running it on a headless
@@ -86,6 +87,10 @@ docker run -d --name booth --restart unless-stopped -e TZ=America/Chicago \
 Use your own folder and time zone. Music in a folder instead, updating, and what each step does are in
 [Docker](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#docker-for-example-on-a-nas).
 Everything else runs in the container with `docker exec`, for example `docker exec booth booth status`.
+The container doesn't update itself: its log and `booth status` say when a new version is out. Then pull the
+new image and start the container again on it (`docker pull ghcr.io/radiobooth/engineer`, then remove the
+`booth` container and run the second command again; with Compose, `docker compose pull` then
+`docker compose up -d`).
 
 ## First run
 

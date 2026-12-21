@@ -6,7 +6,8 @@ this computer, checks it against the release's SHA256SUMS, swaps it in and start
 downloads itself carries no "downloaded from the internet" mark, so Windows and macOS don't ask again.
 
 Only the double-click apps update themselves. The `booth` command (uv) and the Docker image are updated the
-way they were installed; for those the Booth page only says that a new version is out.
+way they were installed: for those Booth makes the same check, but only says that a new version is out (in its
+log, on its page and in `booth status`), with how to update it.
 """
 
 from __future__ import annotations
@@ -48,6 +49,30 @@ USER_AGENT = f"radiobooth/{__version__}"
 
 class UpdateError(Exception):
     pass
+
+
+def how_to_update(platform: str = sys.platform) -> str:
+    """How to update this Radio Booth, for listeners: the apps do it themselves, the rest as installed."""
+    if installed(platform) is not None:
+        return (
+            "Radio Booth installs it by itself when no show is on its way, or click Update now on its page."
+        )
+    from radiobooth import onboard
+
+    if onboard.in_container():
+        return (
+            "Update it by pulling the new image (ghcr.io/radiobooth/engineer) and starting the container "
+            "again, for example `docker compose pull` then `docker compose up -d`."
+        )
+    return "Update it with `uv tool upgrade radiobooth`, then start Radio Booth again."
+
+
+def latest_quickly(timeout: float = 5) -> str | None:
+    """The newest version, if GitHub answers within `timeout`; None otherwise. For `booth status`."""
+    try:
+        return latest_release(lambda url: fetch(url, timeout=timeout))["version"]
+    except UpdateError:
+        return None
 
 
 def version_tuple(text: str) -> tuple[int, ...] | None:
@@ -314,6 +339,7 @@ class Updater:
         self.state = "idle"  # idle | checking | available | installing | installed | failed
         self.message = ""
         self._release: dict | None = None
+        self._told: str | None = None  # the newest version the log has said is out
 
     def status(self) -> dict:
         return {
@@ -325,6 +351,7 @@ class Updater:
             "state": self.state,
             "message": self.message,
             "checked_at": self.checked_at,
+            "how": "" if self.can_install else how_to_update(),
         }
 
     def start(self) -> None:
@@ -357,6 +384,9 @@ class Updater:
         if newer(self.latest):
             self._release = release
             self.state = "available"
+            if not self.can_install and self._told != self.latest:  # once a version, not every few hours
+                self._told = self.latest
+                self._log(f"Radio Booth {self.latest} is out (this is {__version__}). {how_to_update()}")
         else:
             self.state = "idle"
 

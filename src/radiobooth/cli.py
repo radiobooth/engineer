@@ -596,6 +596,11 @@ def run(args: argparse.Namespace) -> int:
     scanner = engine.Engine()
     if not args.once:
         scanner.scan_music()
+        # Every few hours, ask GitHub what's out (a plain request, nothing about you or your music) and say in
+        # the log when there's a newer version, with how to update it. It never installs anything.
+        from radiobooth import update
+
+        update.Updater(busy=lambda: False, restart=lambda: None, auto=lambda: False, log=log).start()
 
     try:
         while True:

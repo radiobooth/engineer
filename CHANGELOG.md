@@ -4,6 +4,15 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.1
+
+- **The Windows app is signed.** Radio Booth for Windows now carries Radio Booth LLC's digital signature, so
+  Windows can tell it really comes from us. Windows may still say "Windows protected your PC" for a while,
+  until it gets to know Radio Booth: click **More info**, then **Run anyway**.
+- **Know when to update a command or Docker install.** Radio Booth installed with `uv tool` or as a Docker
+  image doesn't update itself (the Windows and Mac apps do). It now says when a new version is out, in its
+  log and in `booth status`, with how to update it.
+
 ## 0.6.0
 
 - **Shows in Apple Music.** On a Mac, Radio Booth can now make shows from your library in the Music app,

@@ -20,8 +20,8 @@ NEEDS_SETUP, NEEDS_PAIRING, ALREADY_RUNNING = 3, 4, 5
 
 COMMANDS = {
     "setup": (
-        "Set up Radio Booth step by step: choose your music (in Plex, Navidrome or a folder), connect to"
-        " your Radio Booth account."
+        "Set up Radio Booth step by step: choose your music (in Plex, Navidrome, Apple Music on a Mac or a"
+        " folder), connect to your Radio Booth account."
     ),
     "index": "Read your music library and write a catalog file (nothing leaves this machine).",
     "scan": (

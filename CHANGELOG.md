@@ -4,6 +4,15 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.0
+
+- **Shows in Apple Music.** On a Mac, Radio Booth can now make shows from your library in the Music app,
+  songs you bought and songs added from an Apple Music subscription alike, and deliver each show there as a
+  playlist with the DJ's breaks. Choose **It's in Apple Music** in setup and click **OK** when macOS asks
+  whether Radio Booth may control Music. Songs bought from the iTunes Store play in shows only on a Mac
+  authorized for your Apple Account (in Music: **Account > Authorizations**). Shows in Apple Music are
+  playlists only: no one file, copy, phone download or archive.
+
 ## 0.5.21
 
 - **Keep a show you're removing.** Removing a show now offers to archive it instead: it becomes one MP3 in

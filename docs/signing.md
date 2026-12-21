@@ -139,8 +139,11 @@ The workflow signs in to Azure as an app registration that trusts radiobooth/eng
    single tenant, no redirect URI. Note its **Application (client) ID** and **Directory (tenant) ID**.
 2. In it, **Certificates & secrets** > **Federated credentials** > **Add credential**, scenario **GitHub
    Actions deploying Azure resources**: organization `radiobooth`, repository `engineer`, entity type
-   **Environment**, environment `signing`. The subject shown must be
-   `repo:radiobooth/engineer:environment:signing`. No client secret.
+   **Environment**, environment `signing`. GitHub sends this repository's subject in its immutable form
+   (the repository was renamed after 2026-07-15), so the portal also asks for the organization ID
+   (`351797618`) and repository ID (`1443796831`), and the subject shown must be
+   `repo:radiobooth@351797618/engineer@1443796831:environment:signing`. The repository's **Settings > Actions >
+   OIDC** page shows the prefix GitHub uses. No client secret.
 3. The `radiobooth` Artifact Signing account > **Access control (IAM)** > **Add role assignment** > **Artifact
    Signing Certificate Profile Signer** (older portals: *Trusted Signing Certificate Profile Signer*) >
    members: *User, group, or service principal*, search for `radiobooth-engineer-release`. Nothing else: no

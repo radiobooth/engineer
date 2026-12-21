@@ -269,7 +269,14 @@ class App:
         found, _ = engine.folder_settings(settings)
         music = default_music_folder()
         out = {
-            "kind": "folder" if folders else "subsonic" if engine.subsonic_mode(settings) else "plex",
+            "kind": "folder"
+            if folders
+            else "subsonic"
+            if engine.subsonic_mode(settings)
+            else "applemusic"
+            if engine.applemusic_mode(settings)
+            else "plex",
+            "mac": self.platform == "darwin",  # Apple Music is offered only on a Mac
             "ready": music_ready(settings),
             "folder": found["music"] if folders else None,
             "shows_folder": found["shows"] if folders else None,
@@ -279,6 +286,8 @@ class App:
         if out["kind"] == "subsonic":  # never its password
             sub, _ = engine.subsonic_settings(settings)
             out["subsonic"] = {k: sub[k] for k in ("url", "user", "music", "library", "dest")}
+        if out["kind"] == "applemusic":
+            out["applemusic"] = {"dest": engine.applemusic_settings(settings)[0]["dest"]}
         return out
 
     def _plex_shows(self, settings: dict) -> tuple[engine.Server, Path] | None:
@@ -366,6 +375,8 @@ class App:
         ):
             what = "archive" if kind == "archive" else "copy"
             raise SetupError(f"Radio Booth can't {what} that show here.")
+        if engine.playlist_only(settings):
+            raise SetupError(engine.PLAYLIST_ONLY)
         if kind == "archive":  # into the Archive folder beside the breaks (or in the shows folder)
             found = archive.where(settings)
             if found is None:
@@ -650,7 +661,7 @@ class App:
     def _plex(self) -> tuple[str, str]:
         """The owner's Plex sign-in and the breaks library's name."""
         settings = config.load()
-        if engine.folder_mode(settings) or engine.subsonic_mode(settings):
+        if not engine.plex_mode(settings):
             raise SetupError("Sharing playlists with someone's own user is only for Plex.")
         found, missing = engine.delivery_settings(settings)
         if missing:
@@ -743,6 +754,9 @@ class App:
             self.setup.start_subsonic(
                 str(body.get("url") or ""), str(body.get("user") or ""), str(body.get("password") or "")
             )
+            return {}
+        if action == "applemusic":
+            self.setup.start_apple_music()
             return {}
         if action == "library":
             self.setup.change_library()

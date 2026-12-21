@@ -6,29 +6,41 @@
 # Getting started with Radio Booth
 
 Radio Booth makes radio shows from your own music, with a DJ talking between songs. You ask for a show on
-your phone ("Sunday morning coffee, an hour"), and a few minutes later it's a playlist in Plex. If you use
-Claude, ChatGPT or Gemini, you can also ask it for shows in a chat: see
+your phone ("Sunday morning coffee, an hour"), and a few minutes later it's a playlist where you already
+listen to your music. If you use Claude, ChatGPT or Gemini, you can also ask it for shows in a chat: see
 [Make shows with your own AI assistant](#make-shows-with-your-own-ai-assistant).
 
-This takes about 10 minutes, once.
+This takes about 10 minutes, once. Most of it is the same whatever you play your music with; where your
+music lives decides one step, and each setup has a page of its own for that.
+
+## Pick your setup
+
+| Your music is in | Shows arrive as | Radio Booth runs on | Read |
+| --- | --- | --- | --- |
+| **Plex** | A playlist in Plex and Plexamp, at home or away | Any Windows PC or Mac at home (or Linux, Docker) | [Plex](setup/plex.md) |
+| **Navidrome** (or another Subsonic server) | A playlist in Navidrome and Subsonic apps | Any Windows PC or Mac at home (or Linux, Docker) | [Navidrome](setup/navidrome.md) |
+| **Apple Music** (the Music app on a Mac) | A playlist in Music, synced to your iPhone with iCloud Music Library | The Mac with your Music library | [Apple Music](setup/apple-music.md) |
+| **A folder** of music files | A playlist file in a shows folder, for your music player | Any Windows PC or Mac at home (or Linux, Docker) | [A folder](setup/folder.md) |
+
+Everything below is the same for all four. Navidrome needs a folder for the DJ's breaks before step 4, so
+read [its page](setup/navidrome.md) first; the others only come in at step 4.
 
 ## What you need
 
-- **Your music**, either in **Plex Media Server** or simply as a folder of music files (MP3, FLAC, M4A and
-  the like). It can be on any computer in your home: a NAS, a media PC, an old computer in a closet, or the
-  one in front of you.
-- **A Windows PC or a Mac to run Radio Booth.** Either the computer your music is on, or any other one at home that
-  can reach it over your home network. It needs to be on and awake when you ask for a show, and doesn't need
-  to stay on otherwise.
+- **Your music**, in one of the setups above. Apart from Apple Music, it can be on any computer in your home:
+  a NAS, a media PC, an old computer in a closet, or the one in front of you.
+- **A Windows PC or a Mac to run Radio Booth.** Either the computer your music is on, or any other one at home
+  that can reach it over your home network. It needs to be on and awake when you ask for a show, and doesn't
+  need to stay on otherwise.
 - **Your phone**, with the sign-in link you were sent.
 
 ### Where should Radio Booth run?
 
-- **On the computer with your music** (it runs Plex, or your music folder is on its own drive): everything
-  is found for you. Follow the steps below as they are.
+- **On the computer with your music** (it runs Plex or Navidrome, has your Music library, or your music
+  folder is on its own drive): everything is found for you. Follow the steps below as they are.
 - **On another computer on your home network**, when your music lives on a NAS or another machine: this
-  works just as well. You connect that computer to the shared folder once, and paste its path into Radio Booth.
-  Read [Music on another computer](#music-on-another-computer) first, then follow the steps below.
+  works just as well. You connect that computer to the shared folder once, and paste its path into Radio
+  Booth. Read [Music on another computer](#music-on-another-computer) first, then follow the steps below.
 
 If your NAS can run apps itself (Docker), or the music computer runs Linux, Radio Booth can run there too: see
 [Other ways to set up Radio Booth](other-setups.md).
@@ -55,7 +67,7 @@ Go to the [latest release](https://github.com/radiobooth/engineer/releases/lates
 your PC", because Radio Booth is new and not yet known to Microsoft. Click **More info**, then **Run anyway**.
 
 **Mac:** double-click **Radio Booth** in Downloads. The first time, your Mac says it can't check Radio
-Radio Booth for malicious software, because Radio Booth is new and not yet registered with Apple. Click **Done**, then
+Booth for malicious software, because Radio Booth is new and not yet registered with Apple. Click **Done**, then
 open **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to "Radio Booth" and
 confirm with your password. (On macOS 11 or 12 it's **System Preferences > Security & Privacy**.) Radio Booth then
 moves itself into your Applications folder, so you can delete the download, and opens.
@@ -65,29 +77,20 @@ one). That's Radio Booth. There's no other window: Radio Booth runs in the backg
 
 ## 4. Follow the two steps on Radio Booth's page
 
-**Your music in Plex.** Click **It's in Plex**. Plex's own sign-in page opens in a new tab: sign in and allow
-Radio Booth. (Radio Booth never sees your Plex password.) Then come back to Radio Booth's tab. If you have more than one
-Plex server or music library, click the one with your music.
+**Your music.** Click the button for your setup. Each setup's page has the details, and what to do when your
+music is on another computer:
 
-Radio Booth then adds a small library to Plex called **Radio Booth**. The DJ's voice clips go there, so they never
-mix into your own music. If Plex runs on another computer, Radio Booth asks where that library's folder is from this
-computer instead: see [Music on another computer](#music-on-another-computer).
-
-**Your music in Navidrome.** Click **It's in Navidrome** (gonic, Airsonic and other Subsonic servers work
-too). Type its address as you open it in your browser (for example `http://192.168.1.20:4533`), and the user
-name and password you sign in to it with; best an admin's, so Radio Booth can ask it to look for new files
-straight away. Shows become playlists of that user's. If your server has more than one library, click the one
-with your music. Then Radio Booth asks for the folder the DJ's breaks go into: see
-[With Navidrome](#with-navidrome-or-another-subsonic-server), which is worth reading first.
-
-**Your music in a folder.** Click **It's in a folder**. Type (or paste) the folder your music is in, and the
-folder for your shows; Radio Booth suggests both. To copy a folder's path, click the address bar in File Explorer,
-or in Finder select the folder, hold **Option** and choose **Copy as Pathname**. A shared folder on a NAS or
-another computer works too ([how](#with-a-folder)). Click **Use these folders**,
-and Radio Booth starts reading your music's tags, with a progress bar. A big collection takes a while the first time
-(tens of minutes for tens of thousands of songs); after that Radio Booth only reads what's new. You can do the next
-step meanwhile. Each show arrives in your shows folder as a playlist: open it in your music player
-(foobar2000, MusicBee, VLC, Music on a Mac, and most others). Radio Booth never changes or moves your music files.
+- **It's in Plex**: sign in to Plex in the tab that opens and allow Radio Booth (it never sees your
+  password), then pick your music library. Radio Booth adds a small **Radio Booth** library to Plex for the
+  DJ's breaks, so they never mix into your music. [More](setup/plex.md)
+- **It's in Navidrome**: type its address, a user name and password, pick your music library, and say where
+  the breaks folder is. [More](setup/navidrome.md)
+- **It's in Apple Music** (only on a Mac): nothing to sign in to. macOS asks once whether Radio Booth may
+  control Music: click **OK**. Bought songs from the iTunes Store? Authorize this Mac for your Apple Account
+  first. [More](setup/apple-music.md)
+- **It's in a folder**: type or paste your music folder and a folder for your shows (Radio Booth suggests
+  both), click **Use these folders**, and Radio Booth reads your music's tags, with a progress bar. A big
+  collection takes a while the first time; you can do the next step meanwhile. [More](setup/folder.md)
 
 **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code**. Type the code into Radio Booth's
 page on the computer and click **Connect**. The code works once and lasts 10 minutes.
@@ -104,30 +107,42 @@ That's it.
 
 ## 5. Ask for a show
 
-On your phone's Radio Booth page, describe the show, pick a length and a DJ, and tap **Make the show**. (Radio Booth's page
-on the computer shows that page's QR code under **Make a show on your phone**: scan it with your phone's camera
-to open it. **Open it here** opens it on the computer instead.) The phone page tells you how it's going. When it says **In Plex**, open Plex and look under
-**Playlists**. With your music in a folder, it says **In your shows folder**: open the new playlist
-there in your music player. Radio Booth's page on the computer lists your latest shows too, under **Your shows**. **Remove** under a show there deletes its playlist and DJ breaks
-(in Plex, or in your shows folder). To take a show with you, click **Copy to a folder** under it: Radio Booth copies its songs and breaks into a folder
-of their own, numbered in order, and opens that folder. Drag it onto your phone, a USB stick or your car's
-drive, and it plays in order even in a player that ignores playlists. Or click **Make one file**: Radio Booth mixes
-the show into a single MP3, crossfaded like the radio, with a chapter for each song and break. Some players, VLC among them, don't show MP3
-chapters: open the `.cue` file next to the MP3 instead and they list every song and break. A 2-hour show
-takes a few minutes to make. With Plex, both go into `Copies` in the `Radio Booth shows` folder in your home
-folder (or in `BOOTH_SHOWS_FOLDER`, when that's set), and Radio Booth fetches the songs from your Plex server first.
+On your phone's Radio Booth page, describe the show, pick a length and a DJ, and tap **Make the show**. (Radio
+Booth's page on the computer shows that page's QR code under **Make a show on your phone**: scan it with your
+phone's camera to open it. **Open it here** opens it on the computer instead.) The phone page tells you how
+it's going, and says where the show is when it arrives:
 
-To keep your playlists short without losing a show, click **Archive** under it. The show becomes one MP3,
-made like **Make one file**, in an `Archive` folder (with Plex, it stays in your Radio Booth library, with every
-other archived show under the artist **Radio Booth**, newest first), and leaves your playlists.
+| Your setup | The phone says | Open |
+| --- | --- | --- |
+| Plex | **In Plex** | Plex or Plexamp, under **Playlists** |
+| Navidrome | **In your music server** | Navidrome or your Subsonic app, under **Playlists** |
+| Apple Music | **In Apple Music** | Music, under **Playlists** (on your iPhone too, with iCloud Music Library) |
+| A folder | **In your shows folder** | The new playlist in your shows folder, in your music player |
+
+Radio Booth's page on the computer lists your latest shows too, under **Your shows**, with buttons under each:
+
+- **Remove** deletes the show's playlist and its DJ breaks. Your own songs are never touched.
+- **Copy to a folder** copies the show's songs and breaks into a folder of their own, numbered in order, and
+  opens that folder. Drag it onto your phone, a USB stick or your car's drive, and it plays in order even in
+  a player that ignores playlists.
+- **Make one file** mixes the show into a single MP3, crossfaded like the radio, with a chapter for each song
+  and break. Some players, VLC among them, don't show MP3 chapters: open the `.cue` file next to the MP3
+  instead and they list every song and break. A 2-hour show takes a few minutes to make.
+- **Archive** keeps your playlists short without losing a show: it becomes one MP3, made like **Make one
+  file**, and leaves your playlists. With Plex or Navidrome it stays in your Radio Booth library, with every
+  other archived show under the artist **Radio Booth**, newest first; with a folder, it's in an `Archive`
+  folder in your shows folder.
+
+Shows in Apple Music are playlists only: they have **Remove**, but no copy, one file, archive or phone
+download ([why](setup/apple-music.md#where-your-shows-arrive)). Each setup's page says where copies go.
 
 If your account has a limit, your phone's Radio Booth page shows what's left above the form.
 
 ## 6. Tell us what you think
 
-Once a show is in Plex, your phone's Radio Booth page shows **How was it?** under it. Tap it to give the show 1 to 5
+Once a show has arrived, your phone's Radio Booth page shows **How was it?** under it. Tap it to give the show 1 to 5
 stars and, if you like, a note. Below that are the show's breaks (the bits where the DJ talks), numbered the
-same as in Plex. If the DJ got something wrong, said a name wrong, sounded off, or went on too long, tap
+same as in your playlist. If the DJ got something wrong, said a name wrong, sounded off, or went on too long, tap
 **Flag this break** and pick what happened. That's the most useful thing you can do for us: every rating and
 flag is read.
 
@@ -139,8 +154,8 @@ the people making Radio Booth talk.
 If you use Claude, ChatGPT or Gemini, you can connect it to Radio Booth and make shows by chatting with it.
 Your assistant already knows you and what you've talked about, so you can ask for something like "a two-hour
 show for our drive up north tomorrow, with the songs my dad loved". It picks the songs from your library and
-writes what the DJ says. Radio Booth then voices the DJ, in the voice you chose, and puts the show in Plex or
-your shows folder like any other show. Radio Booth needs to be set up on your computer first (steps 1 to 4 above).
+writes what the DJ says. Radio Booth then voices the DJ, in the voice you chose, and puts the show where your shows go, like any
+other show. Radio Booth needs to be set up on your computer first (steps 1 to 4 above).
 
 ### Connect it
 
@@ -166,7 +181,7 @@ Just ask in a chat: "Make me a Radio Booth show for Sunday morning, an hour." Yo
 needs (the length, the DJ and their voice), waits for Radio Booth on your computer to send your library, chooses
 the songs and writes the breaks. That takes a few minutes of work on its side. Before it sends the show off,
 ask to read the script: it can show you the whole show, song by song and break by break, and change what you
-don't like. A few minutes after it sends it, the show is in Plex (or your shows folder), and it's listed on
+don't like. A few minutes after it sends it, the show arrives like any other, and it's listed on
 your phone's Radio Booth page with your other shows, where you can rate it and flag breaks as usual.
 
 - Shows your assistant makes don't count against your shows. It can make up to 10 a day.
@@ -189,75 +204,22 @@ assistant**. It can't reach your Radio Booth from then on; to use it again, conn
 
 ## Music on another computer
 
-Your music is on a NAS, a media PC or another computer, and Radio Booth runs on a Windows PC or Mac in the same home.
-Radio Booth reaches your music over your home network; nothing is opened to the internet.
+Your music is on a NAS, a media PC or another computer, and Radio Booth runs on a Windows PC or Mac in the
+same home. Radio Booth reaches your music over your home network; nothing is opened to the internet. What it
+needs from that computer depends on your setup:
 
-### With Plex
+- **Plex**: Plex itself is reached over the network. Radio Booth only needs a folder for the DJ's breaks that
+  Plex watches and this computer can write to: [Plex on a NAS or another computer](setup/plex.md#plex-on-a-nas-or-another-computer).
+- **Navidrome**: the same, a folder for the breaks that Navidrome reads:
+  [Set up the breaks folder](setup/navidrome.md#set-up-the-breaks-folder-once).
+- **A folder**: the shared folder your music is in, and optionally your shows folder next to it:
+  [Music on a NAS or another computer](setup/folder.md#music-on-a-nas-or-another-computer).
+- **Apple Music**: Radio Booth runs on the Mac with your Music library, so there's nothing to connect.
 
-Radio Booth reads your library from Plex over the network by itself. The one thing it needs is a folder for the DJ's
-breaks that **Plex watches and this computer can write to**, so you set that up once.
+<a id="with-plex"></a><a id="with-navidrome-or-another-subsonic-server"></a><a id="with-apple-music-on-a-mac"></a><a id="with-a-folder"></a>
 
-**On the Plex side:**
-
-1. **Make a folder for the breaks** on the Plex computer, or on a drive it uses. Call it `Radio Booth`.
-   Keep it outside your music folders, so the DJ never shows up among your own songs. For example, on a
-   Synology NAS: a `Radio Booth` folder inside your shared folder for audio.
-2. **Add it to Plex as a music library named exactly `Radio Booth`.** In Plex, click **+** next to your
-   libraries (or **Settings > Manage > Libraries > Add Library**), choose **Music**, name it
-   `Radio Booth`, and add the folder from step 1.
-3. **Make sure your computer can write to it.** On a NAS, the folder is usually already in a shared folder;
-   check that the account you use from your computer can write there. Plex itself only needs to read it. (On
-   a Synology NAS, the Plex package needs read permission on that shared folder: **Control Panel > Shared
-   Folder > Edit > Permissions**, then the user `PlexMediaServer`.)
-
-**On the computer running Radio Booth:**
-
-1. **Connect to the shared folder and copy its path** (see [Copying a shared folder's path](#copying-a-shared-folders-path)).
-2. **Download and open Radio Booth** and click **It's in Plex**, as in steps 2 to 4 above. Radio Booth notices that Plex
-   runs on another computer, shows where the `Radio Booth` folder is there, and asks **where that same folder
-   is from this computer**. Paste the path you copied.
-
-If Radio Booth instead says to make a folder and a library, the `Radio Booth` library isn't in Plex yet (or has a
-different name). Do the Plex side above, then try again.
-
-### With Navidrome (or another Subsonic server)
-
-Radio Booth reads your library from Navidrome over the network, and makes each show a playlist there. Like
-Plex, it needs a folder for the DJ's breaks that **Navidrome reads and this computer can write to**.
-
-**On the Navidrome side** (Navidrome 0.58 or later):
-
-1. **Make a folder for the breaks**, outside your music folder: for example a `Radio Booth` folder next to
-   it on your NAS. If Navidrome runs in Docker, give its container that folder too, as it has your music
-   (for example `- /volume1/audio/radiobooth:/radiobooth:ro` under `volumes:`).
-2. **Add it as a library named exactly `Radio Booth`.** Signed in as an admin, open **Settings > Libraries**,
-   click **+**, name it `Radio Booth` and give the folder's path as Navidrome sees it (`/radiobooth` in the
-   example). Admins see every library; for any other user, open **Settings > Users**, click them and tick
-   `Radio Booth` under **Libraries**.
-
-Without a library of its own (an older Navidrome, or gonic with one music folder), Radio Booth can put the
-breaks in a `Radio Booth` folder inside your music folder instead. Shows work the same, but the DJ's breaks
-then show up among your albums, under your DJ's station name.
-
-**On the computer running Radio Booth:**
-
-1. **Connect to the shared folder and copy its path** (see [Copying a shared folder's path](#copying-a-shared-folders-path)).
-2. **Click It's in Navidrome**, sign in, and paste the path when Radio Booth asks where the breaks folder is.
-
-Navidrome notices new files in its folders by itself within seconds, so a show arrives even if Radio Booth's
-user isn't an admin; with an admin, Radio Booth also asks it to scan straight away. The people sharing your
-Radio Booth get their playlists in the same Navidrome account, made public so they see them in their own.
-
-### With a folder
-
-1. **Connect to the shared folder your music is in, and copy its path** (see below).
-2. **Click It's in a folder** on Radio Booth's page and paste it as your music folder.
-3. **For the shows folder**, either keep the one Radio Booth suggests on this computer, or put it on the NAS too
-   (for example a `Radio Booth shows` folder next to your music), so other computers and players at home can open
-   the shows. Radio Booth writes playlists that work from any computer that sees the same folder.
-
-The first read of a big collection over the network takes longer than from a local drive; Radio Booth shows a
-progress bar, and after that it only reads what's new.
+For each of these, you connect the computer running Radio Booth to the shared folder once, copy its path and
+paste it into Radio Booth, and keep it connected:
 
 ### Copying a shared folder's path
 
@@ -279,7 +241,7 @@ says **Didn't work** on your phone; reconnect the folder and ask again.
 - **Mac:** shared folders don't reconnect by themselves after a restart. To make them, open
   **System Settings > General > Login Items**, click **+** under "Open at Login", and choose the shared
   folder (it's under **Locations** in the Finder sidebar while connected). If your Mac asks whether Radio
-  Radio Booth may access files on a network volume, click **Allow**.
+  Booth may access files on a network volume, click **Allow**.
 
 Both computers need to be at home, on the same network. A shared folder across the internet isn't supported.
 
@@ -289,17 +251,17 @@ Someone else with their own Radio Booth account can use your Radio Booth too, so
 of their own. On Radio Booth's page, under **Settings**, click **Add another person**. On their phone, signed in to
 their own account, they tap **Get a pairing code**; type that code into Radio Booth's page and click **Add**.
 
-Their shows are made from the same music and go into the same Plex, with their name at the start of each
-playlist (for example "Jennifer: Rainy drive home"). They count against their own show time, and Radio Booth keeps
-a separate history for them, so their shows don't skip tracks just because they were in yours. They ask for
-shows on their own phone, signed in as themselves. On Radio Booth's page, **Whose shows** under **Your shows** picks
-whose shows are listed there.
+Their shows are made from the same music and arrive in the same place as yours, with their name at the start
+of each playlist (for example "Jennifer: Rainy drive home"). They count against their own show time, and Radio
+Booth keeps a separate history for them, so their shows don't skip tracks just because they were in yours.
+They ask for shows on their own phone, signed in as themselves. On Radio Booth's page, **Whose shows** under
+**Your shows** picks whose shows are listed there. To stop, click **Remove** next to their name.
 
-To have their shows show up in their own Plex, pick their Plex user under **Share their playlists in Plex
-with** next to their name. Radio Booth then shares each new playlist of theirs with them, and they find it in Plexamp
-under **Shared Playlists**. They need to be able to see the **Radio Booth** library in Plex too, or the DJ's
-breaks won't play for them; Radio Booth tells you if they can't. To stop, click **Remove** next to their
-name. If they also run Radio Booth on a computer of their own, shows they ask for on their phone may go to either
+With Plex, Radio Booth can also share their playlists to their own Plex account, and with Navidrome their
+playlists are public, so they see them signed in as themselves: see your setup's page
+([Plex](setup/plex.md#sharing-with-someone-at-home), [Navidrome](setup/navidrome.md#sharing-with-someone-at-home)).
+
+If they also run Radio Booth on a computer of their own, shows they ask for on their phone may go to either
 one, so it's simplest to keep just one.
 
 ## Listening away from home
@@ -309,6 +271,10 @@ the phone page. Radio Booth, on the computer at home, mixes the show into one MP
 takes a minute or two (the computer has to be on). Then tap **Download**. On an iPhone the file goes to
 **Files › Downloads**; on Android, to **Downloads**. Radio Booth deletes its copy an hour after you download
 it, or after a day if you don't.
+
+With Plex, Navidrome and Apple Music, their own apps play your shows away from home too, wherever they play
+your music. Shows in Apple Music have no **Get the file**: with iCloud Music Library they're on your iPhone
+already.
 
 ## What Radio Booth sends, and what it doesn't
 
@@ -321,7 +287,7 @@ too, and Radio Booth keeps them, encrypted, until the show is finished: see
 Anthropic, and Google Cloud's text-to-speech) process the parts they need, under business terms that don't
 let them train on it.
 
-Radio Booth does keep a short record of each show: what you asked for, its title, whether it reached Plex,
+Radio Booth does keep a short record of each show: what you asked for, its title, whether it arrived,
 and what it cost to make.
 
 Your music files never leave your computer, unless you ask to download a show on your phone: then that one
@@ -341,16 +307,19 @@ Radio Booth is doing and, if something needs you, what to do.
   Open **Radio Booth**; that starts it. Radio Booth's page should then say **On air**.
 - **"Didn't work".** The reason is shown under the show. Try again; if it keeps happening, tell us in the
   [Discord](https://discord.gg/aN2bNKB74y) what it says, and what Radio Booth's page shows under **What Radio Booth has been doing**.
-- **You want shows from another Plex library, changed your Plex setup, or moved your music.** On Radio
-  Booth's page, click **Change** next to **Change Radio Booth's setup**, then **Change Plex library** (or
-  **Change folders**), and pick the library. You don't need a new pairing code for this: your phone stays
-  connected.
+- **You want shows from another library, changed your setup, or moved your music.** On Radio Booth's page,
+  click **Change** next to **Change Radio Booth's setup**, then the button for your setup (**Change Plex
+  library**, **Change Navidrome settings**, **Check Apple Music again** or **Change folders**), or another
+  setup's button to switch. You don't need a new pairing code for this: your phone stays connected.
+- **Something particular to your setup**: see the end of its page ([Plex](setup/plex.md#if-something-goes-wrong),
+  [Navidrome](setup/navidrome.md#if-something-goes-wrong), [Apple Music](setup/apple-music.md#if-something-goes-wrong),
+  [a folder](setup/folder.md#if-something-goes-wrong)).
 - **Radio Booth's page says "Radio Booth isn't running".** Open **Radio Booth** again.
 
 ## Updating Radio Booth
 
 You don't need to: Radio Booth updates itself. Every few hours it checks for a new version, and installs it when
-no show is on its way to Plex. Radio Booth's page shows which version you have, under **Settings**.
+no show is on its way. Radio Booth's page shows which version you have, under **Settings**.
 
 Anything else: ask in the [Radio Booth Discord](https://discord.gg/aN2bNKB74y), or get in touch with the person
 who invited you.

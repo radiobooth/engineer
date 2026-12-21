@@ -232,8 +232,8 @@ HTML = f"""<!doctype html>
   <section id="setup">
     <p class="label">Setup</p>
     <h2 id="setup-title">Let's get Radio Booth ready</h2>
-    <p class="muted" id="setup-intro">Radio Booth reads the titles and details of your music, in Plex, in Navidrome
-      or in your music files' tags, to plan shows, and makes each finished show a playlist. Your music files stay on
+    <p class="muted" id="setup-intro">Radio Booth reads the titles and details of your music, in Plex, in Navidrome,
+      in Apple Music on a Mac or in your music files' tags, to plan shows, and makes each finished show a playlist. Your music files stay on
       this computer, unless you ask to download a show on your phone.</p>
 
     <div class="step" id="step-plex">
@@ -243,6 +243,7 @@ HTML = f"""<!doctype html>
         <p id="plex-text">Where's your music: in Plex, in Navidrome, or in a folder of music files?</p>
         <div class="actions" id="plex-actions"><button id="plex-go">It's in Plex</button>
           <button id="sub-go">It's in Navidrome</button>
+          <button class="hidden" id="am-go">It's in Apple Music</button>
           <button class="quiet hidden" id="plex-signin">Sign in to Plex again</button>
           <button id="files-go">It's in a folder</button></div>
         <form class="hidden" id="sub-form">
@@ -394,7 +395,8 @@ HTML = f"""<!doctype html>
     <a href="/licenses" target="_blank" rel="noopener">Licenses</a></span><span id="privacy"> ·
     <a href="{PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></span>
     <p class="plex">Works with Plex. Radio Booth is not affiliated with or endorsed by Plex.
-      Also works with Navidrome and other Subsonic servers, and not affiliated with them either.</p></footer>
+      Also works with Navidrome and other Subsonic servers, and with Apple Music on a Mac, and not affiliated with
+      them either. Apple Music is a trademark of Apple Inc.</p></footer>
 </main>
 </body>
 </html>
@@ -452,6 +454,8 @@ const inFolder = () => !!(last && last.music && last.music.kind === "folder");
 const serverName = () => (last && last.music && last.music.server_name) || "Plex";
 const onServer = (text) => text.replace("Plex", serverName());
 const arrives = () => inFolder() ? "in your shows folder" : "in " + serverName();
+// Apple Music: shows play only as playlists there (subscription songs have no file to copy, mix or archive).
+const playlistOnly = () => !!(last && last.music && last.music.kind === "applemusic");
 
 async function post(action, body = {}) {
   const r = await fetch("/api/" + action, {
@@ -537,7 +541,9 @@ function render(s) {
 
   // Status
   show($("status"), ready);
-  const [title, text] = STATUS[e.state] || ["Radio Booth", ""];
+  const [title, text] = e.state === "needs_plex" && s.music.kind === "applemusic"
+    ? ["Radio Booth can't use the Music app", "Your Mac isn't letting Radio Booth control Music. See below."]
+    : STATUS[e.state] || ["Radio Booth", ""];
   $("status-title").textContent = title.replace("{folder}", files ? "your music or shows folder" : "the breaks folder")
     .replace("{server}", serverName()).replace(/^your/, "Your");
   $("status-text").textContent = text.replace("{where}", arrives()).replace("{server}", serverName());
@@ -568,6 +574,9 @@ function render(s) {
 
   // Setup: shown until done, when something needs fixing, or when asked for
   const sub = s.music.kind === "subsonic", subName = s.music.server_name || "your music server";
+  const am = s.music.kind === "applemusic", amDest = (s.music.applemusic || {}).dest;
+  const askWhere = s.music.mac ? "Where's your music: in Plex, in Navidrome, in Apple Music, or in a folder of music files?"
+    : "Where's your music: in Plex, in Navidrome, or in a folder of music files?";
   const needsPlex = !s.music.ready || (!files && e.state === "needs_plex");
   const needsPair = !s.account.paired || e.state === "needs_pairing";
   const st = s.setup, plexBusy = st.step !== "idle" && st.step !== "done";
@@ -583,24 +592,32 @@ function render(s) {
     : plexDone && files ? "Using the music in " + s.music.folder + ". Shows go to " + s.music.shows_folder + "."
     : plexDone && sub ? "Using your music in " + subName + " at " + subMusic.url + (subMusic.music ? ", library " + JSON.stringify(subMusic.music) : "")
       + ", signed in as " + JSON.stringify(subMusic.user) + ". The DJ's breaks go in " + subMusic.dest + "."
+    : plexDone && am ? "Using your music in Apple Music on this Mac. Shows become playlists there; the DJ's breaks go in " + amDest
+      + ". With iCloud Music Library on, the Music app syncs those playlists and breaks to your other devices."
+      + " Songs bought from the iTunes Store play in shows only if this Mac is authorized for your Apple Account"
+      + " (in Music: Account > Authorizations > Authorize This Computer)."
     : plexDone ? (s.plex.music ? "Using your Plex music library " + JSON.stringify(s.plex.music) + "." : "Using your Plex music library.")
+    : st.step === "working" && st.kind === "applemusic" ? "Asking the Music app... If your Mac asks whether Radio Booth may control Music, click OK."
     : st.step === "working" ? "Looking at your Plex server..."
     : st.step === "server" ? "Which Plex server has your music?"
     : st.step === "library" && st.kind === "subsonic" ? "Which library is your music in?"
     : st.step === "library" ? "Which Plex library is your music in?"
     : st.step === "plex_wait" ? "Sign in to Plex and allow Radio Booth. Radio Booth never sees your Plex password."
     : st.step === "folder" ? "One last thing: where the DJ's breaks go."
+    : am && e.state === "needs_plex" ? "Your Mac stopped letting Radio Booth use the Music app. Turn Music back on for Radio Booth in System Settings > Privacy & Security > Automation, then choose Check Apple Music again."
     : !files && e.state === "needs_plex" ? subName.replace(/^your/, "Your") + " stopped accepting Radio Booth's sign-in. Sign in again, or use a folder instead."
-    : "Where's your music: in Plex, in Navidrome, or in a folder of music files?";
-  $("plex-go").textContent = s.music.ready && !files && !sub ? (plexDone ? "Change Plex library" : "Sign in to Plex again") : s.music.ready ? "Use Plex instead" : "It's in Plex";
+    : askWhere;
+  $("plex-go").textContent = s.music.ready && !files && !sub && !am ? (plexDone ? "Change Plex library" : "Sign in to Plex again") : s.music.ready ? "Use Plex instead" : "It's in Plex";
   $("sub-go").textContent = s.music.ready && sub ? (plexDone ? "Change " + subName + " settings" : "Sign in to " + subName + " again")
     : s.music.ready ? "Use Navidrome instead" : "It's in Navidrome";
   $("files-go").textContent = s.music.ready && files ? "Change folders" : s.music.ready ? "Use a folder instead" : "It's in a folder";
   show($("plex-actions"), (st.step === "idle" || st.step === "done") && !filesOpen && !subOpen);
   show($("plex-go"), !plexDone || changing);
   show($("sub-go"), !plexDone || changing);
+  $("am-go").textContent = s.music.ready && am ? "Check Apple Music again" : s.music.ready ? "Use Apple Music instead" : "It's in Apple Music";
+  show($("am-go"), s.music.mac && (!plexDone || changing));
   // With Plex set up, Change Plex library picks another with the saved sign-in; this one signs in afresh
-  show($("plex-signin"), plexDone && !files && !sub && changing);
+  show($("plex-signin"), plexDone && !files && !sub && !am && changing);
   show($("files-go"), !plexDone || changing);
   show($("files-form"), filesOpen);
   show($("sub-form"), subOpen);
@@ -639,7 +656,7 @@ function render(s) {
   $("people-text").textContent = people.length
     ? "Radio Booth makes shows for " + [own, ...people.map((p) => p.name)].join(", ") + "."
     : "Radio Booth makes shows for " + (s.account.account_name || "your account") + ". Someone else with their own Radio Booth account can use it too.";
-  if (people.length && !plexUsersAsked && !files && !sub) {  // whom their playlists can be shared with, asked for once
+  if (people.length && !plexUsersAsked && !files && !sub && !am) {  // whom their playlists can be shared with, asked for once
     plexUsersAsked = true;
     fetch("/api/plex_users", {cache: "no-store"}).then((r) => r.json().then((d) => {
       if (!r.ok) throw new Error(d.error || "Radio Booth didn't answer.");
@@ -651,7 +668,7 @@ function render(s) {
       setTimeout(() => { plexUsersAsked = false; }, 30000);  // ask again on a later refresh
     });
   }
-  const peopleKey = JSON.stringify([own, people, plexUsers, files, sub, subName]);
+  const peopleKey = JSON.stringify([own, people, plexUsers, files, sub, subName, am]);
   if (peopleKey !== peopleShown) {
     peopleShown = peopleKey;
     const ul = $("people");
@@ -664,6 +681,7 @@ function render(s) {
       st.className = "st" + (p.unpaired ? " failed" : "");
       st.textContent = p.unpaired ? "This computer was removed from their Radio Booth. Add them again with a new code."
         : "Their playlists start with “" + p.name + ":”" + (files ? "." :
+          am ? " and are in this Mac's Music library." :
           sub ? " and are public in " + subName + ", for everyone with an account there." :
           p.plex_user ? ". New ones are shared with " + p.plex_user.title + " in Plex." : ". They stay in your Plex.");
       const share = document.createElement("label");
@@ -696,7 +714,7 @@ function render(s) {
         await post("remove_person", {id: p.id}).catch((x) => error("settings-error", x.message));
         refresh();
       }, true));
-      li.append(t, st, ...(files || sub ? [] : [share]), actions);
+      li.append(t, st, ...(files || sub || am ? [] : [share]), actions);
       return li;
     }));
     show(ul, people.length > 0);
@@ -742,6 +760,7 @@ function render(s) {
   show($("row-music"), s.music.ready);
   const subSet = s.music.subsonic || {};
   $("music-text").textContent = files ? "The music in " + s.music.folder + "."
+    : s.music.kind === "applemusic" ? "Your Apple Music library on this Mac."
     : s.music.kind === "subsonic" ? (subSet.music ? "Your " + (s.music.server_name || "music server") + " library "
       + JSON.stringify(subSet.music) + "." : "All your music in " + (s.music.server_name || "your music server") + ".")
       + " If you have several libraries, your phone can pick one for each show."
@@ -851,6 +870,7 @@ function renderShows(list, listed = true, more = false) {
     li.append(m);
     if (!s.for_computer && s.status === "delivered" && s.on_disk) {
       li.append(removeAsk === s.show_id ? removeChoice(s)
+        : playlistOnly() ? el("div", {className: "show-actions"}, removeButton(s))
         : el("div", {className: "show-actions"}, copyButton(s, "file"), copyButton(s), archiveButton(s), removeButton(s)));
     }
     return li;
@@ -972,7 +992,10 @@ function removeButton(s) {
 function removeChoice(s) {
   const where = inFolder() ? "your shows folder" : serverName();
   const box = el("div", {className: "remove-ask"});
-  box.append(el("p", {textContent: "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist," +
+  box.append(el("p", {textContent: playlistOnly()
+    ? "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist and DJ breaks are deleted. Your" +
+      " music stays where it is."
+    : "Remove “" + (s.playlist || s.title) + "” from " + where + "? Its playlist," +
     " DJ breaks and any copy or one file Radio Booth made of it are deleted. Want to keep it? Archive it" +
     " instead: it becomes one MP3 in the Archive folder of " + archiveWhere() + ", out of your playlists." +
     " Your music stays where it is either way."}));
@@ -990,7 +1013,8 @@ function removeChoice(s) {
   };
   const no = el("button", {type: "button", className: "quiet remove", textContent: "Cancel"});
   no.onclick = () => { removeAsk = null; reshow(); };
-  box.append(el("div", {className: "show-actions"}, keep, gone, no));
+  box.append(playlistOnly() ? el("div", {className: "show-actions"}, gone, no)
+    : el("div", {className: "show-actions"}, keep, gone, no));
   return box;
 }
 
@@ -1133,7 +1157,8 @@ function wire() {
   $("music-change").onclick = () => {
     if (last && last.music.kind === "plex") return pickLibrary();
     changing = true;
-    $(last && last.music.kind === "subsonic" ? "sub-go" : "files-go").click();
+    const kind = last && last.music.kind;
+    $(kind === "subsonic" ? "sub-go" : kind === "applemusic" ? "am-go" : "files-go").click();
   };
   $("plex-signin").onclick = () => signInPlex();
   $("plex-go").onclick = () => {
@@ -1164,6 +1189,12 @@ function wire() {
     if (!$("shows-path").value) $("shows-path").value = m.shows_folder || m.suggest.shows || "";
     if (last) render(last);
     $("music-path").focus();
+  };
+  $("am-go").onclick = async () => {
+    filesOpen = subOpen = false;
+    error("plex-error", "");
+    try { await post("applemusic"); } catch (x) { error("plex-error", x.message); }
+    refresh();
   };
   $("sub-go").onclick = () => {
     subOpen = true;

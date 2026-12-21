@@ -3,14 +3,16 @@
 Each step runs in the background and the page asks for `state()` every second or two. Music first: either
 sign in on Plex's own page, pick the server and music library if there's a choice, and the breaks library is
 found or made; or sign in to Navidrome (or another Subsonic server) with its address, user name and
-password, pick the music library if there's a choice, and name the breaks folder; or name a folder of music
-files and the folder for Booth's shows. Then the pairing code from
+password, pick the music library if there's a choice, and name the breaks folder; or, on a Mac, use the
+Music app (Apple Music), with nothing to sign in to; or name a folder of music files and the folder for
+Booth's shows. Then the pairing code from
 the phone. What's done is saved straight away, like `booth setup`.
 """
 
 from __future__ import annotations
 
 import os
+import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
@@ -18,7 +20,7 @@ from pathlib import Path
 from radiobooth import config, engine, onboard
 from radiobooth.link import Link, LinkError
 from radiobooth.onboard import SetupError
-from radiobooth.sources import subsonic
+from radiobooth.sources import applemusic, subsonic
 from radiobooth.sources.plex import PlexAuthError, PlexClient, PlexError, music_sections
 from radiobooth.targets.plex import watched_folder
 
@@ -40,6 +42,8 @@ def music_ready(settings: dict) -> bool:
         return not engine.folder_settings(settings)[1]
     if engine.subsonic_mode(settings):
         return not engine.subsonic_settings(settings)[1]
+    if engine.applemusic_mode(settings):
+        return not engine.applemusic_settings(settings)[1]
     return plex_ready(settings)
 
 
@@ -113,6 +117,46 @@ def check_breaks_dir(path: str, existing: bool) -> Path:
     return where
 
 
+def default_music_breaks(home: Path | None = None) -> Path:
+    """Where the DJ's breaks go for Apple Music: a folder of their own in the Music folder, beside (never
+    in) the Music app's own media folder."""
+    return (home or Path.home()) / "Music" / "Radio Booth"
+
+
+def connect_music(app: applemusic.MusicApp | None = None) -> applemusic.MusicApp:
+    """Ask the Music app on this Mac what it is: the first ask is when macOS asks the listener whether Radio
+    Booth may control Music. SetupError says what's wrong."""
+    if sys.platform != "darwin" and app is None:
+        raise SetupError("Apple Music works only on a Mac, with the Music app.")
+    app = app or applemusic.MusicApp()
+    try:
+        app.about()
+    except applemusic.MusicAuthError as e:
+        raise SetupError(str(e)) from None
+    except PlexError as e:
+        raise SetupError(f"Radio Booth couldn't use the Music app ({e}).") from None
+    return app
+
+
+def apple_music_breaks(settings: dict | None = None) -> Path:
+    """The breaks folder an Apple Music setup keeps: the one it has already (chosen in `booth setup`, say, and
+    holding the notes earlier shows are found by), else the one of its own in the Music folder."""
+    settings = config.load() if settings is None else settings
+    if engine.applemusic_mode(settings) and (saved := engine.applemusic_settings(settings)[0]["dest"]):
+        return Path(saved).expanduser()
+    return default_music_breaks()
+
+
+def apple_music_settings(breaks_dir: Path) -> dict:
+    """The settings an Apple Music setup saves (the music library settings of an earlier setup cleared)."""
+    return {
+        "music_source": "applemusic",
+        "breaks_dir": str(breaks_dir),
+        "music_library": None,
+        "breaks_library": None,
+    }
+
+
 SHOWS_FOLDER = "Radio Booth shows"
 OLD_SHOWS_FOLDER = "Booth shows"  # the name before 0.5.8
 
@@ -170,7 +214,7 @@ class WebSetup:
         self._sections: list[dict] = []
         self._breaks: dict | None = None
         self._chosen: dict | None = None
-        self.kind = ""  # "plex" or "subsonic": what the steps under way are setting up
+        self.kind = ""  # "plex", "subsonic" or "applemusic": what the steps under way are setting up
         self._subsonic: subsonic.SubsonicClient | None = None
         self._folders: list[dict] = []
         self._only_library = False  # picking another music library with the Plex sign-in already saved
@@ -242,7 +286,7 @@ class WebSetup:
             settings = config.load()
             found, _ = engine.delivery_settings(settings)  # the environment wins, as it does for shows
             url, token = found["url"], found["token"]
-            if engine.folder_mode(settings) or engine.subsonic_mode(settings) or not url or not token:
+            if not engine.plex_mode(settings) or not url or not token:
                 raise SetupError("Radio Booth isn't set up with Plex yet: choose It's in Plex.")
             if os.environ.get("BOOTH_MUSIC_LIBRARY"):
                 raise SetupError(
@@ -447,6 +491,31 @@ class WebSetup:
             )
             self.step, self.error, self.choices = "done", "", []
         self._on_saved()
+
+    # Apple Music (the Music app on this Mac)
+
+    music_app: Callable[[], applemusic.MusicApp] | None = None  # how to reach it (a fake, in tests)
+
+    def start_apple_music(self) -> None:
+        """Use the Music app on this Mac: check Radio Booth may control it (macOS asks the listener the first
+        time), then save, with the breaks in their own folder in the Music folder. Nothing to choose."""
+        with self._lock:
+            self.reset()
+            self.kind, self.step = "applemusic", "working"
+            run_id = self._run_id
+
+        def work():
+            connect_music(self.music_app() if self.music_app else None)
+            self._check()
+            dest = check_breaks_dir(str(apple_music_breaks()), existing=False)
+            with self._lock:
+                if run_id != self._run_id:
+                    raise _Superseded
+                config.update(apple_music_settings(dest))
+                self.step, self.error, self.choices = "done", "", []
+            self._on_saved()
+
+        self._background(work)
 
     # Music in a folder
 

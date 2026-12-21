@@ -51,7 +51,8 @@ their Plex user on Booth's page, Booth Engineer then shares each of their new pl
 
 `POST /v0/checkin` `{"version": "0.0.1", "delivers_to": "plex"}` about once a minute: Booth Engineer's
 version, and where it puts finished shows, `"plex"` (a Plex playlist), `"subsonic"` (a playlist in Navidrome
-or another Subsonic-API server, from 0.5.18) or `"playlist"` (a playlist file in the Booth shows folder, for
+or another Subsonic-API server, from 0.5.18), `"applemusic"` (a playlist in the Music app on a Mac, from the
+release after 0.5.21) or `"playlist"` (a playlist file in the Booth shows folder, for
 music in a plain folder), so Booth DJ's pages can say where a show arrives. `delivers_to` is optional;
 versions before 0.3.0 don't send it.
 
@@ -135,7 +136,8 @@ Booth Engineer downloads each file in `files` from its signed URL (these request
 every break against its `sha256` in [`show.json`](show-package.schema.json), and delivers it to your music
 server. Then it reports how that went:
 
-`POST /v0/shows/{show_id}/result` with `{"ok": true, "playlist": "Playlist title"}` or
+`POST /v0/shows/{show_id}/result` with `{"ok": true, "playlist": "Playlist title", "delivers_to": "plex"}`
+(`delivers_to`: where this show went, as in the check-in; Booth DJ keeps it with the show) or
 `{"ok": false, "error": "Delivery failed on this machine; ..."}` → `204`. The error sent is always that fixed
 sentence: the real reason can name local folders or your Plex address, so it stays in Booth Engineer's own
 log. Booth DJ deletes its copy of the package after this. If the report itself doesn't get through, Booth

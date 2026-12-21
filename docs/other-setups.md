@@ -51,12 +51,12 @@ from its Linux package runs as its own `plex` user, which often can't look insid
 checks that Plex can read the folder it picks: `~/Radio Booth` if it can, otherwise a `Radio Booth` folder
 next to one of your Plex library folders (for example `/srv/Radio Booth` next to `/srv/music`). If neither
 works (you can't write next to your music), setup says so; then make the library yourself, in a folder Plex
-can read and you can write to, as in [the Plex side](getting-started.md#with-plex), and run
+can read and you can write to, as in [the Plex side](setup/plex.md#plex-on-a-nas-or-another-computer), and run
 setup again.
 
 **Plex on another machine.** Mount the shared folder first, permanently (an `/etc/fstab` entry for SMB or
 NFS, not a desktop file-manager mount, which goes away when you sign out). Then follow
-[Music on another computer](getting-started.md#with-plex) and give setup the mounted path.
+[Plex on another computer](setup/plex.md#plex-on-a-nas-or-another-computer) and give setup the mounted path.
 
 ## Docker, for example on a NAS
 
@@ -64,7 +64,7 @@ Running Radio Booth in a container on the NAS that runs Plex keeps it on all the
 involved. The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM machines alike.
 
 1. **Make the `Radio Booth` library in Plex first**, as in
-   [the Plex side](getting-started.md#with-plex). Note the folder path Plex shows, for
+   [the Plex side](setup/plex.md#plex-on-a-nas-or-another-computer). Note the folder path Plex shows, for
    example `/volume1/audio/Radio Booth`. (If Plex itself runs in a container, use the path on the NAS, not
    the one inside Plex's container.)
 2. **Run setup once**, giving the container that folder as `/breaks`:
@@ -121,7 +121,7 @@ docker run -it --rm -v booth-config:/config \
 Then start it for good as in step 3, with those two `-v` options instead of the `/breaks` one.
 
 **Music in Navidrome instead of Plex?** Give the container the folder of your `Radio Booth` library in
-Navidrome (see [With Navidrome](getting-started.md#with-navidrome-or-another-subsonic-server)) as `/breaks`,
+Navidrome (see [With Navidrome](setup/navidrome.md#set-up-the-breaks-folder-once)) as `/breaks`,
 and choose Navidrome in setup:
 
 ```sh
@@ -197,7 +197,7 @@ computer: no pairing again, nobody to add again, and the DJ remembers what was i
 Settings that only made sense on the old computer, such as where it found the breaks folder or Plex, are
 overridden by the environment settings above.
 
-<a id="an-intel-mac"></a>
+<a id="an-intel-mac"></a><a id="booth-as-a-command-on-a-mac"></a>
 
 ## Radio Booth as a command on a Mac
 
@@ -212,6 +212,22 @@ booth setup
 
 Setup is the same as the app's, and saying yes to starting automatically works the same way. To update it
 later, run `uv tool upgrade radiobooth`.
+
+### Two setups on one Mac
+
+Radio Booth reads one setup at a time. If your music is in Apple Music and also in a folder (or Plex), you can
+run a second Radio Booth beside the app, as a command with a config file of its own, paired as a computer of
+its own:
+
+```sh
+export BOOTH_CONFIG=~/.config/radiobooth-folder/config.json
+booth setup --folder ~/Music/Files --shows "$HOME/Radio Booth shows" --name "Mac folder"
+booth run
+```
+
+Say no when setup offers to start it automatically (that's the app's), and leave `booth run` going in a
+Terminal window. On your phone, pick which library a show comes from: each one goes to the computer that has
+it.
 
 <a id="without-a-browser"></a>
 
@@ -252,6 +268,8 @@ Updates and starting at sign-in are for the Windows and Mac apps: as a command, 
   runs on the same computer. Otherwise you make it in Plex, as above.
 - **Music servers other than Plex and Subsonic ones.** Jellyfin and Emby don't speak the Subsonic API by
   themselves, so they don't work yet.
+- **Apple Music on Windows.** The Apple Music app for Windows has no way for other apps to read its
+  library. Use a [music folder](setup/folder.md) with your Apple Music media folder instead.
 - **A double-click app for Linux.** Install the `booth` command with uv instead, as above.
 
 Stuck? Ask in the [Radio Booth Discord](https://discord.gg/aN2bNKB74y), or get in touch with the person who

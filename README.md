@@ -55,7 +55,7 @@ booth setup
 ```
 
 `booth setup` is the guided setup in the terminal: it asks whether your music is in Plex (and prints a
-sign-in link to open in any browser) or in a folder, asks a few questions, and pairs with your Radio Booth
+sign-in link to open in any browser), Navidrome, Apple Music (on a Mac) or a folder, asks a few questions, and pairs with your Radio Booth
 account. If you'd rather use the browser, `booth app` opens Radio Booth's page instead. Without a browser,
 the command does everything the page does: see
 [Without a browser](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#without-a-browser).
@@ -69,7 +69,7 @@ machine and for Plex on the same machine.
 
 The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM. First make a music library in Plex named
 `Radio Booth` for the DJ's breaks
-([how](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#with-plex)), then give the
+([how](https://github.com/radiobooth/engineer/blob/main/docs/setup/plex.md#plex-on-a-nas-or-another-computer)), then give the
 container its folder as `/breaks`:
 
 ```sh
@@ -93,15 +93,21 @@ Radio Booth's page (or `booth setup`) asks for two things:
 
 1. **Your music.** Choose **It's in Plex** and sign in to Plex (Radio Booth never sees your password),
    **It's in Navidrome** and sign in with its address, a user name and password (gonic and other Subsonic
-   servers work too), or **It's in a folder** and name your music folder and a folder for your shows. With
+   servers work too), on a Mac **It's in Apple Music** (nothing to sign in to: macOS asks whether Radio
+   Booth may use the Music app), or **It's in a folder** and name your music folder and a folder for your shows. With
    Plex, Radio Booth adds a small `Radio Booth` library for the DJ's breaks, so they never mix into your
    music; with Navidrome, you add one
-   ([how](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#with-navidrome-or-another-subsonic-server)).
+   ([how](https://github.com/radiobooth/engineer/blob/main/docs/setup/navidrome.md#set-up-the-breaks-folder-once)).
 2. **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code**, then type the
    code on the computer.
 
+Each setup has a page with the details: [Plex](https://github.com/radiobooth/engineer/blob/main/docs/setup/plex.md),
+[Navidrome](https://github.com/radiobooth/engineer/blob/main/docs/setup/navidrome.md),
+[Apple Music](https://github.com/radiobooth/engineer/blob/main/docs/setup/apple-music.md) and
+[a folder](https://github.com/radiobooth/engineer/blob/main/docs/setup/folder.md).
+
 When the light at the top of the page says **On air**, you're set. Ask for a show on your phone: it arrives
-under **Playlists** in Plex or Navidrome, or as a playlist in your shows folder.
+under **Playlists** in Plex, Navidrome or the Music app, or as a playlist in your shows folder.
 
 Music on a NAS or another computer? Read
 [Music on another computer](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#music-on-another-computer)
@@ -130,7 +136,11 @@ Exactly what is sent, and when, is in [`protocol/`](https://github.com/radioboot
 ## More
 
 - [Getting started](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md): the full guide,
-  troubleshooting and updating.
+  troubleshooting and updating, with a page for each setup:
+  [Plex](https://github.com/radiobooth/engineer/blob/main/docs/setup/plex.md),
+  [Navidrome](https://github.com/radiobooth/engineer/blob/main/docs/setup/navidrome.md),
+  [Apple Music](https://github.com/radiobooth/engineer/blob/main/docs/setup/apple-music.md),
+  [a folder](https://github.com/radiobooth/engineer/blob/main/docs/setup/folder.md).
 - [Other setups](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md): Linux, Docker, the
   command on a Mac, and what isn't supported yet.
 - [Radio Booth Discord](https://discord.gg/aN2bNKB74y): questions and feedback.
@@ -149,7 +159,8 @@ add `--catalog catalog.json` to see exactly what would be sent.
 
 ### Taking a show with you
 
-Under each show on Radio Booth's page, with Plex or a folder:
+Under each show on Radio Booth's page, with Plex, Navidrome or a folder (shows in Apple Music are
+playlists only, with just **Remove**):
 
 - **Remove** deletes the show's playlist and breaks.
 - **Copy to a folder** copies the show's songs and breaks as numbered files in playing order, plus a playlist,
@@ -158,8 +169,8 @@ Under each show on Radio Booth's page, with Plex or a folder:
   crossfaded, the DJ talking over the ends and starts of songs), with a chapter for each song and break and a
   `.cue` sheet beside it for players that don't read MP3 chapters. It's made on your computer.
 
-Both go into `Copies/` in your shows folder (with Plex, the `Radio Booth shows` folder in your home folder,
-or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows (`booth shows --all` up to 500), and `booth shows remove`,
+Both go into `Copies/` in your shows folder (with Plex or Navidrome, the `Radio Booth shows` folder in your
+home folder, or `BOOTH_SHOWS_FOLDER`). In a terminal, `booth shows` lists the latest shows (`booth shows --all` up to 500), and `booth shows remove`,
 `booth shows copy` and `booth shows file` do the same.
 
 ### Archiving a show
@@ -212,6 +223,8 @@ booth run     # stays connected; leave it running
 ```
 
 For a music folder instead of Plex, set `BOOTH_SOURCE=folder`, `BOOTH_MUSIC_FOLDER` and `BOOTH_SHOWS_FOLDER`.
+For Apple Music on a Mac, set `BOOTH_SOURCE=applemusic` and `BOOTH_BREAKS_DIR` (a folder of its own for the
+DJ's breaks, such as `~/Music/Radio Booth`).
 For Navidrome or another Subsonic server, set `BOOTH_SOURCE=subsonic`, `SUBSONIC_URL`, `SUBSONIC_USER`,
 `SUBSONIC_PASSWORD` and `BOOTH_BREAKS_DIR`, and `BOOTH_BREAKS_LIBRARY="Radio Booth"` when the breaks have a
 library of their own (`BOOTH_MUSIC_LIBRARY` picks the music library; left out, every other one is read).

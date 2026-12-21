@@ -579,7 +579,7 @@ def where(settings: dict) -> Callable[..., playlist_target.OneFile] | None:
 
         return archive_here
     server = engine.music_server(settings)
-    if server is None:
+    if server is None or engine.playlist_only(settings):
         return None
     copies = engine.copies_folder(settings)
 

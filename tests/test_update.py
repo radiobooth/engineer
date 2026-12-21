@@ -9,6 +9,7 @@ import pytest
 from radiobooth import update
 
 D = update.DOWNLOADS + "v0.2.1/"
+REAL_FETCH = update.fetch  # (tests swap it for one that never reaches GitHub)
 
 
 def release_json(tag="v0.2.1", extra=()):
@@ -352,7 +353,7 @@ def test_the_command_says_once_in_its_log_that_a_new_version_is_out(monkeypatch)
     assert len(logged) == 2  # up to date: nothing to say
 
 
-def test_status_asks_github_only_briefly(monkeypatch):
+def test_status_asks_github_only_briefly_and_remembers(monkeypatch, tmp_path):
     asked = []
 
     def fetch(url, timeout=30):
@@ -361,9 +362,34 @@ def test_status_asks_github_only_briefly(monkeypatch):
 
     monkeypatch.setattr(update, "fetch", fetch)
     assert update.latest_quickly() == "99.0" and asked == [5]
+    assert update.latest_quickly() == "99.0" and asked == [5]  # remembered: GitHub isn't asked again
 
-    def offline(url, timeout=30):
-        raise update.UpdateError("couldn't reach GitHub")
+    (tmp_path / "latest.json").write_text(json.dumps({"version": "99.0", "at": 0}))  # long ago
+    monkeypatch.setattr(update, "fetch", lambda url, timeout=30: release_json(tag="v100.0"))
+    assert update.latest_quickly() == "100.0"
 
-    monkeypatch.setattr(update, "fetch", offline)
+
+def test_status_shrugs_off_github_failing_or_dawdling(monkeypatch):
+    import http.client
+    import threading
+
+    def cut_short(req, timeout):
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", cut_short)
+    with pytest.raises(update.UpdateError):
+        REAL_FETCH(update.LATEST)  # a reply cut short is GitHub not answering, as for the app's checks
+    monkeypatch.setattr(update, "fetch", REAL_FETCH)
     assert update.latest_quickly() is None
+
+    hold = threading.Event()
+    monkeypatch.setattr(update, "fetch", lambda url, timeout=30: hold.wait() or b"")
+    assert update.latest_quickly(timeout=0.1) is None  # a name lookup that never ends doesn't hold it up
+    hold.set()
+
+
+def test_a_check_notes_whats_out_for_status(monkeypatch, tmp_path):
+    up = update.Updater(busy=lambda: False, restart=lambda: None, auto=lambda: False)
+    monkeypatch.setattr(update, "latest_release", lambda: {"version": "99.0", "assets": {}, "notes": []})
+    up.check()
+    assert update.remembered_latest(60) == "99.0"

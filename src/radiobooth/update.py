@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -67,12 +68,49 @@ def how_to_update(platform: str = sys.platform) -> str:
     return "Update it with `uv tool upgrade radiobooth`, then start Radio Booth again."
 
 
-def latest_quickly(timeout: float = 5) -> str | None:
-    """The newest version, if GitHub answers within `timeout`; None otherwise. For `booth status`."""
+def _latest_file() -> Path:
+    from radiobooth import config
+
+    return config.path().parent / "latest.json"
+
+
+def remember_latest(version: str) -> None:
+    """Note what GitHub said is out, next to the settings, so `booth status` needn't ask again for a while."""
+    path = _latest_file()
+    if path.parent.is_dir():  # (not set up yet: nothing to keep it beside)
+        with contextlib.suppress(OSError):
+            path.write_text(json.dumps({"version": version, "at": time.time()}))
+
+
+def remembered_latest(fresh_s: float) -> str | None:
+    """What a check up to `fresh_s` ago (this Booth running, or an earlier `booth status`) found was out."""
     try:
-        return latest_release(lambda url: fetch(url, timeout=timeout))["version"]
-    except UpdateError:
+        data = json.loads(_latest_file().read_text())
+        version, at = data["version"], float(data["at"])
+    except (OSError, ValueError, TypeError, KeyError):
         return None
+    return version if isinstance(version, str) and 0 <= time.time() - at < fresh_s else None
+
+
+def latest_quickly(timeout: float = 5) -> str | None:
+    """The newest version, for `booth status`: what the running Booth (or a recent `booth status`) last found,
+    else GitHub's answer if it comes within `timeout` seconds all told (name lookup included); None otherwise.
+    """
+    if known := remembered_latest(CHECK_EVERY_S + 3600):  # the running Booth checks every few hours
+        return known
+    found: list[str] = []
+
+    def ask() -> None:
+        with contextlib.suppress(Exception):  # offline, cut short, nonsense: status just doesn't say
+            found.append(latest_release(lambda url: fetch(url, timeout=timeout))["version"])
+
+    asking = threading.Thread(target=ask, name="booth-status-latest", daemon=True)
+    asking.start()
+    asking.join(timeout)
+    if not found:
+        return None
+    remember_latest(found[0])
+    return found[0]
 
 
 def version_tuple(text: str) -> tuple[int, ...] | None:
@@ -94,12 +132,13 @@ def fetch(url: str, timeout: float = 30) -> bytes:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise UpdateError(f"couldn't reach GitHub ({getattr(e, 'reason', e)})") from None
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:  # (cut short too)
+        raise UpdateError(f"couldn't reach GitHub ({getattr(e, 'reason', e)!s})") from None
 
 
-def latest_release(get: Callable[[str], bytes] = fetch) -> dict:
+def latest_release(get: Callable[[str], bytes] | None = None) -> dict:
     """{"version", "assets": {name: download url}} for the newest published (not pre-) release."""
+    get = get or fetch
     try:
         data = json.loads(get(LATEST))
     except ValueError:
@@ -380,6 +419,7 @@ class Updater:
             return
         self.checked_at = time.time()
         self.latest = release["version"]
+        remember_latest(self.latest)
         self.notes = release.get("notes", [])
         if newer(self.latest):
             self._release = release

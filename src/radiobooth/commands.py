@@ -91,9 +91,6 @@ def status(args: argparse.Namespace) -> int:
     except (OSError, ValueError) as e:
         return fail("status", f"couldn't read Radio Booth's settings ({getattr(e, 'strerror', None) or e}).")
     say(f"Radio Booth {__version__}")
-    latest = update.latest_quickly()
-    if latest and update.newer(latest):
-        say(f"  Version {latest} is out. {update.how_to_update()}")
     if engine.folder_mode(settings):
         found, missing = engine.folder_settings(settings)
         if missing:
@@ -168,6 +165,10 @@ def status(args: argparse.Namespace) -> int:
             pass
         else:
             say(drawn)
+    # Last, so a slow or offline network never holds up the rest.
+    latest = update.latest_quickly()
+    if latest and update.newer(latest):
+        say(f"Update: version {latest} is out (this is {__version__}). {update.how_to_update()}")
     return 0
 
 

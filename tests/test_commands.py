@@ -306,7 +306,9 @@ def test_status_says_when_a_new_version_is_out(home, monkeypatch, capsys):
     monkeypatch.setattr(update, "latest_quickly", lambda: "99.0")
     monkeypatch.setattr(update, "how_to_update", lambda: "Update it with `uv tool upgrade radiobooth`.")
     assert cli.main(["status"]) == 0
-    assert "Version 99.0 is out. Update it with `uv tool upgrade radiobooth`." in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "Update: version 99.0 is out (this is " in out and "`uv tool upgrade radiobooth`." in out
+    assert out.index("Ask for shows") < out.index("Update:")  # last: a slow network holds up nothing else
     monkeypatch.setattr(update, "latest_quickly", lambda: "0.0.1")
     assert cli.main(["status"]) == 0
     assert "is out" not in capsys.readouterr().out

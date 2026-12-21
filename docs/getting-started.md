@@ -318,8 +318,19 @@ Radio Booth is doing and, if something needs you, what to do.
 
 ## Updating Radio Booth
 
-You don't need to: Radio Booth updates itself. Every few hours it checks for a new version, and installs it when
-no show is on its way. Radio Booth's page shows which version you have, under **Settings**.
+With the Windows or Mac app, you don't need to: Radio Booth updates itself. Every few hours it checks for a new
+version, and installs it when no show is on its way. Radio Booth's page shows which version you have, under
+**Settings**.
+
+Installed as a command (`uv tool install`, on Linux for example) or as a Docker image, Radio Booth does **not**
+update itself. It checks just the same, and says when a new version is out: in its log, on its page and in
+`booth status`. Update it the way you installed it:
+
+- **The command:** `uv tool upgrade radiobooth`, then start Radio Booth again
+  (`systemctl --user restart radiobooth` if it starts by itself on Linux).
+- **Docker:** pull the new image and start the container again on it, for example
+  `docker compose pull` then `docker compose up -d`. Your settings stay in the config folder or volume.
+  On a Synology NAS, see [Updating in Container Manager](other-setups.md#updating-in-container-manager).
 
 Anything else: ask in the [Radio Booth Discord](https://discord.gg/aN2bNKB74y), or get in touch with the person
 who invited you.

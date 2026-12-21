@@ -6,13 +6,15 @@ this computer, checks it against the release's SHA256SUMS, swaps it in and start
 downloads itself carries no "downloaded from the internet" mark, so Windows and macOS don't ask again.
 
 Only the double-click apps update themselves. The `booth` command (uv) and the Docker image are updated the
-way they were installed; for those the Booth page only says that a new version is out.
+way they were installed: for those Booth makes the same check, but only says that a new version is out (in its
+log, on its page and in `booth status`), with how to update it.
 """
 
 from __future__ import annotations
 
 import contextlib
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -50,6 +52,67 @@ class UpdateError(Exception):
     pass
 
 
+def how_to_update(platform: str = sys.platform) -> str:
+    """How to update this Radio Booth, for listeners: the apps do it themselves, the rest as installed."""
+    if installed(platform) is not None:
+        return (
+            "Radio Booth installs it by itself when no show is on its way, or click Update now on its page."
+        )
+    from radiobooth import onboard
+
+    if onboard.in_container():
+        return (
+            "Update it by pulling the new image (ghcr.io/radiobooth/engineer) and starting the container "
+            "again, for example `docker compose pull` then `docker compose up -d`."
+        )
+    return "Update it with `uv tool upgrade radiobooth`, then start Radio Booth again."
+
+
+def _latest_file() -> Path:
+    from radiobooth import config
+
+    return config.path().parent / "latest.json"
+
+
+def remember_latest(version: str) -> None:
+    """Note what GitHub said is out, next to the settings, so `booth status` needn't ask again for a while."""
+    path = _latest_file()
+    if path.parent.is_dir():  # (not set up yet: nothing to keep it beside)
+        with contextlib.suppress(OSError):
+            path.write_text(json.dumps({"version": version, "at": time.time()}))
+
+
+def remembered_latest(fresh_s: float) -> str | None:
+    """What a check up to `fresh_s` ago (this Booth running, or an earlier `booth status`) found was out."""
+    try:
+        data = json.loads(_latest_file().read_text())
+        version, at = data["version"], float(data["at"])
+    except (OSError, ValueError, TypeError, KeyError):
+        return None
+    return version if isinstance(version, str) and 0 <= time.time() - at < fresh_s else None
+
+
+def latest_quickly(timeout: float = 5) -> str | None:
+    """The newest version, for `booth status`: what the running Booth (or a recent `booth status`) last found,
+    else GitHub's answer if it comes within `timeout` seconds all told (name lookup included); None otherwise.
+    """
+    if known := remembered_latest(CHECK_EVERY_S + 3600):  # the running Booth checks every few hours
+        return known
+    found: list[str] = []
+
+    def ask() -> None:
+        with contextlib.suppress(Exception):  # offline, cut short, nonsense: status just doesn't say
+            found.append(latest_release(lambda url: fetch(url, timeout=timeout))["version"])
+
+    asking = threading.Thread(target=ask, name="booth-status-latest", daemon=True)
+    asking.start()
+    asking.join(timeout)
+    if not found:
+        return None
+    remember_latest(found[0])
+    return found[0]
+
+
 def version_tuple(text: str) -> tuple[int, ...] | None:
     """(0, 2, 1) for "v0.2.1" or "0.2.1"; None for anything else (a pre-release, a typo)."""
     text = text.strip().removeprefix("v")
@@ -69,12 +132,13 @@ def fetch(url: str, timeout: float = 30) -> bytes:
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        raise UpdateError(f"couldn't reach GitHub ({getattr(e, 'reason', e)})") from None
+    except (urllib.error.URLError, TimeoutError, OSError, http.client.HTTPException) as e:  # (cut short too)
+        raise UpdateError(f"couldn't reach GitHub ({getattr(e, 'reason', e)!s})") from None
 
 
-def latest_release(get: Callable[[str], bytes] = fetch) -> dict:
+def latest_release(get: Callable[[str], bytes] | None = None) -> dict:
     """{"version", "assets": {name: download url}} for the newest published (not pre-) release."""
+    get = get or fetch
     try:
         data = json.loads(get(LATEST))
     except ValueError:
@@ -314,6 +378,7 @@ class Updater:
         self.state = "idle"  # idle | checking | available | installing | installed | failed
         self.message = ""
         self._release: dict | None = None
+        self._told: str | None = None  # the newest version the log has said is out
 
     def status(self) -> dict:
         return {
@@ -325,6 +390,7 @@ class Updater:
             "state": self.state,
             "message": self.message,
             "checked_at": self.checked_at,
+            "how": "" if self.can_install else how_to_update(),
         }
 
     def start(self) -> None:
@@ -353,10 +419,14 @@ class Updater:
             return
         self.checked_at = time.time()
         self.latest = release["version"]
+        remember_latest(self.latest)
         self.notes = release.get("notes", [])
         if newer(self.latest):
             self._release = release
             self.state = "available"
+            if not self.can_install and self._told != self.latest:  # once a version, not every few hours
+                self._told = self.latest
+                self._log(f"Radio Booth {self.latest} is out (this is {__version__}). {how_to_update()}")
         else:
             self.state = "idle"
 

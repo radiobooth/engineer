@@ -92,5 +92,10 @@ The Booth app (Windows and Mac) asks GitHub every few hours for this repository'
 `GET https://api.github.com/repos/radiobooth/engineer/releases/latest`, with a `User-Agent` of
 `radiobooth/<version>` and nothing else. When there's a newer version it downloads the file for your
 computer and the release's `SHA256SUMS` from this repository's release page, and installs it only if the
-checksum matches. Turn it off on Booth's page under **Update by itself**. The `booth` command and the
-Docker image never check by themselves (`booth app` shows a **Check now** button).
+checksum matches. Turn installing off on Booth's page under **Update by itself** (it still checks, to say
+what's new).
+
+The `booth` command and the Docker image make the same request, but never download or install anything:
+`booth run` and `booth app` ask every few hours and only say in their log (and on the page) that a new
+version is out, and `booth status` asks once when no answer from the last few hours is noted. The answer's
+version number is kept in `latest.json` beside Booth's settings, and nothing else is sent or kept.

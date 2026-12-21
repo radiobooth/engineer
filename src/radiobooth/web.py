@@ -1018,8 +1018,7 @@ def main(
     # Started even before setup: it waits for setup and pairing, done on the page or in another window
     # (`booth setup`, `booth pair`), and starts checking in once they are.
     app.engine.start()
-    if app.updater.can_install:  # the apps only: the `booth` command never asks GitHub by itself
-        app.updater.start()
+    app.updater.start()  # the apps install what's new; the `booth` command only says it's out
     if not background:
         open_browser(link)
     try:

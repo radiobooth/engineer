@@ -9,6 +9,7 @@ import pytest
 from radiobooth import update
 
 D = update.DOWNLOADS + "v0.2.1/"
+REAL_FETCH = update.fetch  # (tests swap it for one that never reaches GitHub)
 
 
 def release_json(tag="v0.2.1", extra=()):
@@ -311,3 +312,84 @@ def test_leftover_downloads_are_tidied(tmp_path, monkeypatch):
     monkeypatch.setattr(update, "installed", lambda platform=None: exe)
     update.tidy("win32")
     assert not (tmp_path / ".booth-download-abc").exists() and exe.exists()
+
+
+def test_installs_that_cant_update_themselves_say_how(monkeypatch):
+    from radiobooth import onboard
+
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(onboard, "in_container", lambda: False)
+    assert "uv tool upgrade radiobooth" in update.how_to_update("linux")
+
+    monkeypatch.setattr(onboard, "in_container", lambda: True)
+    assert "docker compose pull" in update.how_to_update("linux")
+    assert "ghcr.io/radiobooth/engineer" in update.how_to_update("linux")
+    monkeypatch.setattr(update, "installed", lambda platform: Path("RadioBooth.exe"))
+    assert "by itself" in update.how_to_update("win32")
+
+
+def test_the_command_says_once_in_its_log_that_a_new_version_is_out(monkeypatch):
+    from radiobooth import onboard
+
+    monkeypatch.setattr(sys, "frozen", False, raising=False)
+    monkeypatch.setattr(onboard, "in_container", lambda: True)
+    logged = []
+    up = update.Updater(
+        busy=lambda: False, restart=lambda: pytest.fail("restarted"), auto=lambda: True, log=logged.append
+    )
+    assert not up.can_install
+    monkeypatch.setattr(update, "latest_release", lambda: {"version": "99.0", "assets": {}, "notes": []})
+    up.check()
+    up.check()  # every few hours: said once a version
+    assert len(logged) == 1 and "Radio Booth 99.0 is out" in logged[0] and "docker compose pull" in logged[0]
+    assert "docker compose pull" in up.status()["how"]
+    monkeypatch.setattr(update, "latest_release", lambda: {"version": "100.0", "assets": {}, "notes": []})
+    up.check()
+    assert len(logged) == 2 and "100.0" in logged[1]
+
+    monkeypatch.setattr(update, "latest_release", lambda: {"version": "0.0.1", "assets": {}, "notes": []})
+    quiet = update.Updater(busy=lambda: False, restart=lambda: None, auto=lambda: False, log=logged.append)
+    quiet.check()
+    assert len(logged) == 2  # up to date: nothing to say
+
+
+def test_status_asks_github_only_briefly_and_remembers(monkeypatch, tmp_path):
+    asked = []
+
+    def fetch(url, timeout=30):
+        asked.append(timeout)
+        return release_json(tag="v99.0")
+
+    monkeypatch.setattr(update, "fetch", fetch)
+    assert update.latest_quickly() == "99.0" and asked == [5]
+    assert update.latest_quickly() == "99.0" and asked == [5]  # remembered: GitHub isn't asked again
+
+    (tmp_path / "latest.json").write_text(json.dumps({"version": "99.0", "at": 0}))  # long ago
+    monkeypatch.setattr(update, "fetch", lambda url, timeout=30: release_json(tag="v100.0"))
+    assert update.latest_quickly() == "100.0"
+
+
+def test_status_shrugs_off_github_failing_or_dawdling(monkeypatch):
+    import http.client
+    import threading
+
+    def cut_short(req, timeout):
+        raise http.client.IncompleteRead(b"")
+
+    monkeypatch.setattr(update.urllib.request, "urlopen", cut_short)
+    with pytest.raises(update.UpdateError):
+        REAL_FETCH(update.LATEST)  # a reply cut short is GitHub not answering, as for the app's checks
+    monkeypatch.setattr(update, "fetch", REAL_FETCH)
+    assert update.latest_quickly() is None
+
+    hold = threading.Event()
+    monkeypatch.setattr(update, "fetch", lambda url, timeout=30: hold.wait() or b"")
+    assert update.latest_quickly(timeout=0.1) is None  # a name lookup that never ends doesn't hold it up
+    hold.set()
+
+
+def test_a_check_notes_whats_out_for_status(monkeypatch, tmp_path):
+    up = update.Updater(busy=lambda: False, restart=lambda: None, auto=lambda: False)
+    monkeypatch.setattr(update, "latest_release", lambda: {"version": "99.0", "assets": {}, "notes": []})
+    up.check()
+    assert update.remembered_latest(60) == "99.0"

@@ -743,7 +743,7 @@ function render(s) {
       "Version " + u.latest + " is ready (you have " + u.current + ").";
     ua.append(button(u.state === "failed" ? "Try again" : "Update now", () => post("install_update").then(refresh)));
   } else if (u.available) {
-    $("update-text").textContent = "Version " + u.latest + " is out (you have " + u.current + "). Update it the way you installed it.";
+    $("update-text").textContent = "Version " + u.latest + " is out (you have " + u.current + "). " + (u.how ? u.how.replaceAll("`", "") : "Update it the way you installed it.");
   } else {
     $("update-text").textContent = (u.state === "failed" ? u.message + " " : "") + "Version " + u.current +
       (u.checked_at ? ", up to date (checked " + ago(u.checked_at) + ")." : ".");

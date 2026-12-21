@@ -14,7 +14,7 @@ from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
-from radiobooth import __version__, config, engine, onboard, qr
+from radiobooth import __version__, config, engine, onboard, qr, update
 from radiobooth.onboard import SetupError
 
 SHOW_STATUS = {  # as the page says them
@@ -165,6 +165,10 @@ def status(args: argparse.Namespace) -> int:
             pass
         else:
             say(drawn)
+    # Last, so a slow or offline network never holds up the rest.
+    latest = update.latest_quickly()
+    if latest and update.newer(latest):
+        say(f"Update: version {latest} is out (this is {__version__}). {update.how_to_update()}")
     return 0
 
 

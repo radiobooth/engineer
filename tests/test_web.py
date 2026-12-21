@@ -331,12 +331,14 @@ def test_updates_wait_until_no_show_is_on_its_way(monkeypatch):
     monkeypatch.setattr(update, "FIRST_CHECK_S", 0)
 
     def sleep(seconds):
-        if restarted:  # the real app has exited by now: park the updater's thread
-            threading.Event().wait()
+        if restarted and threading.current_thread().name == "booth-updates":
+            threading.Event().wait()  # the real app has exited by now: park the updater's thread (only)
         busy[0] = False  # a minute later, the show is in Plex
 
     monkeypatch.setattr(update.time, "sleep", sleep)
-    up.start()
+    threading.Thread(
+        target=up._loop, name="booth-updates", daemon=True
+    ).start()  # up.start(), which tests stub
     wait_for(lambda: restarted)
     assert up.status()["latest"] == "99.0" and "installed" in restarted[0]
 

@@ -34,9 +34,11 @@ booth setup
 
 `booth setup` is the same guided setup as the apps: it asks whether your music is in Plex or in a folder
 of music files (for Plex it prints a sign-in link to open in any browser), asks a few questions, and pairs
-with your Radio Booth account. To update Radio Booth later, run
-`uv tool upgrade radiobooth`, then restart it (`systemctl --user restart radiobooth` if it starts
-automatically).
+with your Radio Booth account.
+
+Installed this way, Radio Booth doesn't update itself (only the Windows and Mac apps do). Its log and
+`booth status` say when a new version is out. To update it, run `uv tool upgrade radiobooth`, then restart it
+(`systemctl --user restart radiobooth` if it starts automatically).
 
 If you say yes to starting automatically, Radio Booth installs a systemd user service called `radiobooth`.
 Check it with `systemctl --user status radiobooth` and read its log with `journalctl --user -u radiobooth`.
@@ -91,7 +93,9 @@ involved. The image is `ghcr.io/radiobooth/engineer`, for Intel and ARM machines
 
    Put your own time zone in `TZ`, so the days Radio Booth notes (when songs joined your library) are yours.
 
-To update Radio Booth later, get the new image and start the container again from it:
+Radio Booth in a container doesn't update itself (only the Windows and Mac apps do). When a new version is
+out, its log says so (`docker logs booth`), and so does `docker exec booth booth status`. To update it, get
+the new image and start the container again from it:
 
 ```sh
 docker pull ghcr.io/radiobooth/engineer
@@ -172,9 +176,22 @@ file. It's for Synology models that offer Container Manager, Intel or ARM (the D
    `booth` container, open **Terminal**, click **Create** and choose `bash`, then run `booth setup` and
    answer as in step 2 above (the breaks folder is `/breaks`). Every other command works there too.
 
-The container's **Log** tab shows what Radio Booth is doing. To update, Container Manager's **Image** page
-marks `ghcr.io/radiobooth/engineer` when a new version is out: update it there, and the container starts
-again on the new version with your settings kept in `docker/radiobooth/config`.
+The container's **Log** tab shows what Radio Booth is doing.
+
+#### Updating in Container Manager
+
+Radio Booth in Docker doesn't update itself (only the Windows and Mac apps do). When a new version is out,
+the container's **Log** tab says so (as does `booth status` in its terminal), and Container Manager doesn't
+always mark the image. To update:
+
+1. **Project** > `radiobooth` > **Action** > **Stop**.
+2. **Container**: select `booth` and **Delete** it (Build makes it again).
+3. **Image**: select `ghcr.io/radiobooth/engineer` and **Delete** it, so Build fetches the new one.
+4. **Project** > `radiobooth` > **Build**. Container Manager pulls the new image and starts the container.
+
+Your settings stay in `docker/radiobooth/config`. Check the version with `booth --version` in the container's
+terminal. If you reach the NAS over SSH, two commands do the same:
+`sudo docker compose -f /volume1/docker/radiobooth/docker-compose.yml pull`, then the same with `up -d`.
 
 ### Moving Radio Booth from another computer
 
@@ -210,8 +227,9 @@ uv tool install radiobooth
 booth setup
 ```
 
-Setup is the same as the app's, and saying yes to starting automatically works the same way. To update it
-later, run `uv tool upgrade radiobooth`.
+Setup is the same as the app's, and saying yes to starting automatically works the same way. It doesn't
+update itself like the app: `booth status` says when a new version is out. To update it, run
+`uv tool upgrade radiobooth`, then start it again.
 
 ### Two setups on one Mac
 
@@ -253,8 +271,10 @@ within a few seconds; there's nothing to restart.
 | Removing them | `booth people remove Sam` |
 | **This computer's name**, **Rename** | `booth rename "Den PC"` |
 
-Updates and starting at sign-in are for the Windows and Mac apps: as a command, update with
-`uv tool upgrade radiobooth` (or a new Docker image), and start it with your system (systemd, Docker).
+Updating itself and starting at sign-in are for the Windows and Mac apps. As a command, Radio Booth's log
+and `booth status` say when a new version is out: update with `uv tool upgrade radiobooth` (or a new Docker
+image, see [Updating Radio Booth](getting-started.md#updating-radio-booth)), and start it with your system
+(systemd, Docker).
 `booth --help` lists every command, and `booth <command> --help` explains each one.
 
 ## What isn't supported yet

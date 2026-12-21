@@ -897,3 +897,11 @@ def test_an_add_that_never_answered_keeps_the_marked_breaks_folder(tmp_path):
         target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=no_sleep)
     (folder,) = dest.iterdir()  # which breaks went in isn't known: their files stay, marked
     assert _comment(folder / "01.mp3") == applemusic.BREAK_MARK
+
+
+def test_a_break_is_known_by_its_comment_as_the_music_app_reads_it():
+    music = FakeMusic()
+    music.song("S1", "One")
+    music.song("B1", "Break 1", comment="Radio Booth break\x00")  # as Music said it on a real Mac
+    catalog, _ = applemusic.build_catalog(MusicApp(runner=music))
+    assert [t["id"] for t in catalog["tracks"]] == ["S1"]

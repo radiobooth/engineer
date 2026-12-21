@@ -478,7 +478,9 @@ def _number(value) -> int | None:
 
 
 def _text(value) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    # The Music app keeps a tag's closing NUL in what it says (a break's comment, read on a real Mac).
+    text = value.strip().strip("\x00").strip() if isinstance(value, str) else ""
+    return text or None
 
 
 def to_track(song: dict) -> dict | None:

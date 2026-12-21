@@ -677,7 +677,9 @@ def applemusic_station(
             if done.left_out:
                 log(
                     f"Left {done.left_out} tracks out of {done.title!r}: they're no longer in the Music app's"
-                    " library, or it wouldn't keep them in the playlist."
+                    " library, or it wouldn't keep them in the playlist. Songs bought from the iTunes"
+                    " Store stay in a playlist only on a Mac authorized for your Apple Account: in Music,"
+                    " choose Account > Authorizations > Authorize This Computer."
                 )
             remember(show_dir, log, who)
             if on_delivered:

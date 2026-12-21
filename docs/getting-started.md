@@ -267,6 +267,11 @@ the show is a playlist of your songs and those breaks. With iCloud Music Library
 to your iPhone and other devices too. Removing a show on Radio Booth's page takes its playlist and its breaks
 out of your library, never your own songs.
 
+Songs you bought from the iTunes Store stay in a show's playlist only if this Mac is authorized for your Apple
+Account: in Music, choose **Account > Authorizations > Authorize This Computer**. Without it, the Music app
+quietly takes them out of the playlist a few seconds after Radio Booth puts them in, and the show plays only
+its breaks.
+
 Shows in Apple Music play there, as playlists: there's no **Make one file**, **Copy to a folder**,
 **Archive** or download to your phone for them. (Songs added from an Apple Music subscription have no file
 Radio Booth may copy, and the playlist already plays on all your Apple devices.)

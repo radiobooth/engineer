@@ -1313,3 +1313,13 @@ def test_apple_music_shows_are_playlists_only_on_the_page(booth, tmp_path):
     for kind in ("folder", "file", "archive"):
         status, data = act(port, key, "copy_show", {"show_id": "show_abcdef123456", "kind": kind})
         assert status == 422 and "as a playlist" in data["error"], kind
+
+
+def test_radio_booth_can_be_turned_off_before_it_is_set_up():
+    # Settings (and its Turn off) stay hidden until setup is done, so setup has a Turn off of its own.
+    from radiobooth import page
+
+    setup = page.HTML.split('<section id="setup">', 1)[1].split("</section>", 1)[0]
+    assert 'id="setup-quit"' in setup
+    assert '$("quit").onclick = $("setup-quit").onclick' in page.SCRIPT
+    assert 'show($("row-setup-quit"), !ready)' in page.SCRIPT

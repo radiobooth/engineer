@@ -200,8 +200,8 @@ sharing it), each person's show history (`history.json`, `history-….json`) and
 turned up in your library), and with Plex `work-tags.json` (classical work tags read from your files). Copy that folder and Radio Booth carries on on the new computer as the same
 computer: no pairing again, nobody to add again, and the DJ remembers what was in your shows.
 
-1. Quit Radio Booth on the old computer (on Windows or a Mac, **Quit** from its menu-bar or tray icon) while no
-   show is being made.
+1. Turn Radio Booth off on the old computer while no show is being made: on Windows or a Mac, click
+   **Turn off** on its page (under Settings, or at the bottom of Setup if it isn't set up).
 2. Copy everything in its folder into the new one's config folder (`docker/radiobooth/config` above). The old
    folder is `%USERPROFILE%\.config\radiobooth` on Windows and `~/.config/radiobooth` on a Mac or Linux.
 3. Rename the old folder (to `radiobooth-old`, say), so the old computer can never answer for you at the

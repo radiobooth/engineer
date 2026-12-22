@@ -81,6 +81,7 @@ h2 { font: 900 20px/1.2 var(--display); text-transform: uppercase; margin: 0 0 6
 p { margin: 6px 0; }
 .muted { color: var(--muted); font-size: 14px; }
 .step { display: flex; gap: 14px; padding: 14px 0; border-top: 2px dashed var(--line); }
+#row-setup-quit { border-top: 2px dashed var(--line); }
 .step:first-of-type { border-top: 0; padding-top: 4px; }
 .num { flex: none; width: 28px; height: 28px; border: 2px solid var(--line);
   display: grid; place-items: center; font: 700 14px var(--label); color: var(--fg); }
@@ -308,6 +309,11 @@ HTML = f"""<!doctype html>
         </div>
         <div class="error hidden" id="pair-error"></div>
       </div>
+    </div>
+    <div class="row hidden" id="row-setup-quit">
+      <div><b>Turn Radio Booth off</b>
+        <p class="muted" id="setup-quit-text">Until you open Radio Booth again.</p></div>
+      <button class="quiet" id="setup-quit">Turn off</button>
     </div>
   </section>
 
@@ -752,7 +758,9 @@ function render(s) {
   whatsNew(u.available ? u : null);
   show($("row-auto-update"), u.can_install);
   $("auto-update").checked = u.auto;
-  $("quit-text").textContent = s.autostart.on
+  // Settings stay hidden until setup is done, so setup has its own way to turn Radio Booth off.
+  show($("row-setup-quit"), !ready);
+  $("quit-text").textContent = $("setup-quit-text").textContent = s.autostart.on
     ? "Until you open Radio Booth again, or next time you sign in."
     : "Until you open Radio Booth again.";
   $("change").textContent = changing ? "Done" : "Change";
@@ -1304,7 +1312,7 @@ function wire() {
     }
     if (last) render(last);
   };
-  $("quit").onclick = async () => {
+  $("quit").onclick = $("setup-quit").onclick = async () => {
     if (!confirm("Turn Radio Booth off? Shows you ask for wait until Radio Booth is on again.")) return;
     await post("quit").catch(() => {});
     gone = 3;

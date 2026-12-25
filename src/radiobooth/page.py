@@ -4,7 +4,7 @@ Courier New stand in for Archivo Black and Courier Prime), so the page loads not
 
 import json
 
-from radiobooth import LICENSE_URL, PRIVACY_URL, __version__
+from radiobooth import LICENSE_URL, PRIVACY_URL, SOURCE_URL, __version__
 
 # The mark: a pair of beamed eighth notes inside a speech bubble (your music, talking to you), black (the
 # text colour) over a pink misprint that fades while Radio Booth is off the air.
@@ -397,7 +397,8 @@ HTML = f"""<!doctype html>
   </section>
 
   <footer id="footer"><span id="footer-text"></span><a id="terms" href="{LICENSE_URL}" target="_blank"
-    rel="noopener">free software, no warranty (GNU GPL)</a><span id="licenses"> ·
+    rel="noopener">free software, no warranty (GNU GPL)</a><span id="source"> ·
+    <a href="{SOURCE_URL}" target="_blank" rel="noopener">Source code</a></span><span id="licenses"> ·
     <a href="/licenses" target="_blank" rel="noopener">Licenses</a></span><span id="privacy"> ·
     <a href="{PRIVACY_URL}" target="_blank" rel="noopener">Privacy</a></span>
     <p class="plex">Works with Plex. Radio Booth is not affiliated with or endorsed by Plex.
@@ -780,6 +781,7 @@ function render(s) {
   $("footer").classList.remove("hidden");
   $("footer-text").textContent = s.restarting ? "Radio Booth is starting again with the new version..." : "Radio Booth " + s.version + " · this page is only on this computer · ";
   $("terms").classList.toggle("hidden", !!s.restarting);
+  $("source").classList.toggle("hidden", !!s.restarting);
   $("licenses").classList.toggle("hidden", !!s.restarting);
   $("privacy").classList.toggle("hidden", !!s.restarting);
 }

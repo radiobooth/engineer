@@ -899,6 +899,7 @@ def test_the_footer_links_to_the_license(booth):
     assert (
         status == 200
         and f'href="{radiobooth.LICENSE_URL}"' in body.decode()
+        and f'href="{radiobooth.SOURCE_URL}"' in body.decode()
         and "__LICENSE_URL__" not in body.decode()
     )
 

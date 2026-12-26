@@ -263,12 +263,13 @@ def _label(meta: dict) -> str | None:
 
 def file_format(meta: dict) -> dict | None:
     """A Plex track's format (formats.py), its best copy's when it has several."""
-    found = [
-        f
-        for m in meta.get("Media") or []
-        if isinstance(m, dict)
-        and (f := formats.describe(m.get("audioCodec") or m.get("container"), m.get("bitrate")))
-    ]
+
+    def said(m: dict) -> str | None:
+        codec, container = m.get("audioCodec"), m.get("container")
+        return container if codec == "pcm" and container in ("wav", "aiff") else codec or container
+
+    copies = [m for m in meta.get("Media") or [] if isinstance(m, dict)]
+    found = [f for m in copies if (f := formats.describe(said(m), m.get("bitrate")))]
     return max(found, key=lambda f: (f.get("lossless") is True, f.get("kbps", 0)), default=None)
 
 

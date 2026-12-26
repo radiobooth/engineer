@@ -48,6 +48,8 @@ def test_plex_formats(monkeypatch):
     ]
     assert plex.file_format({"Media": media}) == {"codec": "FLAC", "lossless": True}
     assert plex.file_format({"Media": media[:1]})["kbps"] == 320
+    wav = {"audioCodec": "pcm", "container": "wav", "bitrate": 1411}  # as a real Plex has a WAV file
+    assert plex.file_format({"Media": [wav]}) == {"codec": "WAV", "lossless": True}
     assert plex.file_format({"Media": [{"Part": []}, "odd"]}) is None and plex.file_format({}) is None
     monkeypatch.setitem(TRACKS[0], "Media", media[:1])
     looked = plex.build_catalog(FakePlex(page_size=500), with_formats=True)[0]["tracks"]

@@ -50,6 +50,9 @@ READERS = 8  # files read at once
 LAYOUT_SHARE, LAYOUT_MIN = 0.6, 5
 READER = 3  # bump when tags.py reads differently, so the index reads every file again
 
+EXAMPLES = 3  # example files the tag report lists per issue, unless asked for more
+FEW = 50  # below this percentage of tracks having a tag, the tag report says what more of it would give
+
 # What each piece of coverage gives the DJ, for the tag report. Keys are tagreader Bag names.
 COVERAGE = {
     "date": ("year", "With years, the DJ can place songs in time and pick by decade."),
@@ -100,9 +103,11 @@ class Found:
 class Report:
     """The tag report: what the scan found, kept on this computer."""
 
-    examples: int = 20
+    examples: int = EXAMPLES
     files: int = 0  # music files found
     used: int = 0
+    read: int = 0  # files whose tags could be read
+    named: int = 0  # those with both a title and an artist tag
     skipped: Counter = field(default_factory=Counter)  # reason -> count
     other_types: Counter = field(default_factory=Counter)  # extension -> count, audio Booth doesn't read
     unopened_folders: int = 0
@@ -118,41 +123,57 @@ class Report:
         if len(self.samples[issue]) < self.examples:
             self.samples[issue].append(rel)
 
+    def _examples(self, paths: list[str], total: int) -> list[str]:
+        """A few of an issue's files, and how many more there are."""
+        shown = [f"    {p}" for p in paths[: self.examples]]
+        if shown and total > len(shown):
+            shown.append(f"    and {total - len(shown):,} more")
+        return shown
+
     def lines(self) -> list[str]:
-        """The report as plain lines, for a terminal."""
-        out = [f"Music files found: {self.files}. Used: {self.used}."]
-        for reason, n in self.skipped.most_common():
-            out.append(f"Left out, {reason}: {n}")
-            out += [f"    {p}" for p in self.samples[reason]]
-        if self.duplicates:
+        """The report as plain lines: how well the library is tagged first, then what was left out and why."""
+        out = []
+        if self.read:
             out.append(
-                f"Left out as extra copies of a track: {len(self.duplicates)}"
-                " (Radio Booth keeps the best copy)"
+                f"Tagged with a title and artist: {_percent(self.named, self.read)}"
+                f" ({self.named:,} of {self.read:,} files)."
             )
-            out += [f"    {d}  (kept {k})" for d, k in self.duplicates[: self.examples]]
+        if self.used:
+            shares = (f"{name} {_percent(self.coverage[k], self.used)}" for k, (name, _) in COVERAGE.items())
+            out.append(f"Tracks with other tags the DJ can use: {', '.join(shares)}.")
+            out += [
+                f"    {why}" for k, (_, why) in COVERAGE.items() if 100 * self.coverage[k] < FEW * self.used
+            ]
+        out.append(f"Music files found: {self.files:,}. Used: {self.used:,}.")
+        for reason, n in self.skipped.most_common():
+            out.append(f"Left out, {reason}: {n:,}")
+            out += self._examples(self.samples[reason], n)
+        if self.duplicates:
+            n = len(self.duplicates)
+            out.append(f"Left out as extra copies of a track: {n:,} (Radio Booth keeps the best copy)")
+            out += self._examples([f"{d}  (kept {k})" for d, k in self.duplicates[: self.examples]], n)
         if self.other_types:
-            kinds = ", ".join(f"{ext} {n}" for ext, n in self.other_types.most_common())
+            kinds = ", ".join(f"{ext} {n:,}" for ext, n in self.other_types.most_common())
             out.append(f"Audio files of types Radio Booth can't read yet: {kinds}")
         if self.unopened_folders:
-            out.append(f"Folders Radio Booth wasn't allowed to open: {self.unopened_folders}")
+            out.append(f"Folders Radio Booth wasn't allowed to open: {self.unopened_folders:,}")
         if self.from_path:
             out.append(
-                f"Named from folder and file names (no tags): {self.from_path}. The DJ checks these names"
+                f"Named from folder and file names (no tags): {self.from_path:,}. The DJ checks these names"
                 " before saying much about them."
             )
-            out += [f"    {p}" for p in self.samples["from_path"]]
-        if self.repaired:
-            out.append(f"Tags stored in the wrong text encoding, read correctly anyway: {self.repaired}")
-            out += [f"    {p}" for p in self.samples["repaired"]]
+            out += self._examples(self.samples["from_path"], self.from_path)
+        if self.repaired:  # nothing for the listener to fix, so no examples
+            out.append(f"Tags stored in the wrong text encoding, read correctly anyway: {self.repaired:,}")
         if self.garbled:
-            out.append(f"Tags that look garbled (wrong text encoding), sent as they are: {self.garbled}")
-            out += [f"    {p}" for p in self.samples["garbled"]]
-        if self.used:
-            out.append("Tag coverage:")
-            for key, (name, why) in COVERAGE.items():
-                share = 100 * self.coverage[key] // self.used
-                out.append(f"  {name}: {share}%. {why}")
+            out.append(f"Tags that look garbled (wrong text encoding), sent as they are: {self.garbled:,}")
+            out += self._examples(self.samples["garbled"], self.garbled)
         return out
+
+
+def _percent(n: int, total: int) -> str:
+    """Rounded down, so 100% means every one; a few are never 0%."""
+    return "under 1%" if 0 < 100 * n < total else f"{100 * n // total}%"
 
 
 def _stat_dir(here: str) -> os.stat_result:
@@ -475,6 +496,7 @@ def tracks_of(files: list[Found], report: Report) -> list[dict]:
             report.note(reason, f.rel)
             continue
         t = dict(f.tags["fields"])
+        report.read += 1
         if not (t.get("title") and t.get("artist")):
             guess = from_path(f.rel) if _top(f.rel) in layouts else {}
             if not guess:
@@ -483,6 +505,8 @@ def tracks_of(files: list[Found], report: Report) -> list[dict]:
                 continue
             t = {**{k: v for k, v in guess.items() if not t.get(k)}, **t}
             t["from_path"] = True
+        else:
+            report.named += 1
         if not t.get("duration_ms"):
             report.skipped[NO_LENGTH] += 1
             report.note(NO_LENGTH, f.rel)
@@ -492,7 +516,6 @@ def tracks_of(files: list[Found], report: Report) -> list[dict]:
             report.note("from_path", f.rel)
         if f.tags.get("repaired"):
             report.repaired += 1
-            report.note("repaired", f.rel)
         if f.tags.get("garbled"):
             report.garbled += 1
             report.note("garbled", f.rel)
@@ -543,7 +566,7 @@ def build_catalog(
     home: Path,
     skip: list[Path] = (),
     progress: Callable | None = None,
-    examples: int = 20,
+    examples: int = EXAMPLES,
 ) -> tuple[dict, Report]:
     """The catalog for a music folder, and the tag report. `name` is what the service hears the library
     called (never the path, which could hold the listener's user name); `home` is where the index lives."""

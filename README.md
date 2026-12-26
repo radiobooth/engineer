@@ -162,8 +162,9 @@ moves, renames or uploads it.
 
 It reads your tags at setup (the first read of a big collection takes a while), then only files that are new
 or changed, and keeps what it read next to its config file (`folders/`). Radio Booth's page shows what it found:
-how many tracks it can use, which files it left out and why. `booth scan ~/Music` prints the same report;
-add `--catalog catalog.json` to see exactly what would be sent.
+how much of your music is tagged, how many tracks it can use, how many files it left out and why, with a few
+examples of each. `booth scan ~/Music` prints the same report; add `--examples 100` to list more files, or
+`--catalog catalog.json` to see exactly what would be sent.
 
 ### Taking a show with you
 

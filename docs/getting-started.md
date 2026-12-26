@@ -188,8 +188,10 @@ your phone's Radio Booth page with your other shows, where you can rate it and f
 - As with any show, the computer running Radio Booth needs to be on and awake.
 - A show your assistant leaves unfinished for 3 hours is dropped. You can also cancel it on your phone's
   Radio Booth page, or ask your assistant to.
-- If your assistant says a Radio Booth tool is missing or doesn't work after Radio Booth has been updated, turn the
-  connector off and on again in its settings, so it picks up the new version.
+- If your assistant says a Radio Booth tool is missing or doesn't work after Radio Booth has been updated, have it
+  fetch Radio Booth's tools again, then ask in a new chat. In Claude, open **Customize > Connectors**, choose
+  Radio Booth, and refresh its tool list from the **⋮** menu. In ChatGPT, open Radio Booth in the settings where
+  you added it, and choose **Refresh**. In Gemini, or if you don't see a refresh, turn the connector off and on.
 
 ### Ask about your collection
 

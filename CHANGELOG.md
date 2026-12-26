@@ -10,6 +10,8 @@ lines indented): that's what Radio Booth's page shows under "What's new".
   of files you have: lossless (FLAC, say) or not, and the bitrate when they aren't. So you can ask "should I buy
   a better version of this?" about an album or a song. If your assistant doesn't seem to know how, turn its Radio
   Booth connector off and on again.
+- **A shorter report on your music folder's tags.** It starts with how much of your music is tagged, and lists a
+  few example files for each problem instead of twenty.
 
 ## 0.6.2
 

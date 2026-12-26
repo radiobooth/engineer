@@ -312,7 +312,7 @@ def test_check_in_hands_questions_to_a_listener():
         log = []
         link = Link(dj.url, "be_secret")
         assert check_in(link, make_station(log)) == (60.0, 0.0)
-        assert dj.checkins[0]["lookups"] == 1  # says it can answer
+        assert dj.checkins[0]["lookups"] == lookup.LEVEL == 2  # says what it can answer
         assert dj.done.wait(10)
         state = lookup.looking("be_secret")
         state.thread.join(5)
@@ -436,3 +436,144 @@ def test_once_doesnt_offer_to_answer(monkeypatch):
         assert "lookups" not in dj.checkins[0]
     finally:
         dj.server.shutdown()
+
+
+# Browsing
+
+SHELF = [
+    t(1, "So What", "Miles Davis", "Kind of Blue", year=1997, original_year=1959, genres=["Jazz"]),
+    t(2, "Blue in Green", "Miles Davis", "Kind of Blue", year=1997, original_year=1959, genres=["Jazz"]),
+    t(3, "Naima", "John Coltrane", "Giant Steps", year=1960, genres=["Jazz", "Hard Bop"]),
+    t(4, "Chameleon", "Herbie Hancock", "Head Hunters", year=1973, genres=["Jazz-Funk"]),
+    t(5, "Airbag", "Radiohead", "OK Computer", year=1997, genres=["Rock"], duration_ms=284_000),
+    t(6, "Blue", "The Jayhawks", "Tomorrow the Green Grass", year=1995),
+    t(7, "Blue Train", "John Coltrane", "Jazz Hits", compilation=True, year=1990, genres=["Jazz"]),
+    t(8, "Loose", "Loner"),
+]
+
+
+@pytest.fixture
+def shelf():
+    return lookup.Index({"source": {"kind": "plex", "library": "Music"}, "tracks": SHELF})
+
+
+def names(out, key):
+    return [r[key] for r in out["rows"]]
+
+
+def test_browse_albums_by_genre_and_years(shelf):
+    out = lookup.browse(shelf, {"browse": "albums", "genre": "jazz", "year_from": 1955, "year_to": 1965})
+    assert out["library"] == "Music" and out["total"] == 2 and out["offset"] == 0
+    assert names(out, "album") == ["Giant Steps", "Kind of Blue"]  # by artist; years are the original's
+    assert out["rows"][1] == {
+        "artist": "Miles Davis",
+        "album": "Kind of Blue",
+        "tracks": 2,
+        "year": 1997,
+        "original_year": 1959,
+        "genres": ["Jazz"],
+    }
+    assert lookup.browse(shelf, {"browse": "albums", "year_to": 1900})["total"] == 0
+    # No filters: every album, A to Z by artist ("The" aside); a song on no album isn't one
+    every = lookup.browse(shelf, {"browse": "albums"})
+    assert names(every, "artist") == [
+        "Herbie Hancock",
+        "The Jayhawks",
+        "John Coltrane",
+        "Miles Davis",
+        "Radiohead",
+        "Various Artists",
+    ]
+
+
+def test_browse_pages_and_sorts(shelf):
+    by_year = {"browse": "albums", "sort": "year"}
+    every = names(lookup.browse(shelf, by_year), "album")
+    assert every[:3] == ["Kind of Blue", "Giant Steps", "Head Hunters"]
+    page = lookup.browse(shelf, by_year | {"limit": 2, "offset": 2})
+    assert names(page, "album") == every[2:4] and page["total"] == 6 and page["offset"] == 2
+    picked = lookup.browse(shelf, {"browse": "songs", "sort": "random", "limit": 3, "offset": 5})
+    assert len(set(names(picked, "id"))) == 3 and picked["offset"] == 0 and picked["total"] == 8
+    assert len(lookup.browse(shelf, {"browse": "songs", "limit": 10_000})["rows"]) == 8
+
+
+def test_browse_songs_closest_first(shelf):
+    out = lookup.browse(shelf, {"browse": "songs", "title": "blue"})
+    assert names(out, "title") == ["Blue", "Blue Train", "Blue in Green"]
+    [song] = lookup.browse(shelf, {"browse": "songs", "artist": "radiohead"})["rows"]
+    assert song == {
+        "id": "5",
+        "title": "Airbag",
+        "artist": "Radiohead",
+        "album": "OK Computer",
+        "year": 1997,
+        "minutes": 4.7,
+        "genres": ["Rock"],
+    }
+
+
+def test_browse_artists_files_compilation_tracks_under_who_plays(shelf):
+    out = lookup.browse(shelf, {"browse": "artists", "genre": "jazz"})
+    assert out["rows"] == [
+        {"artist": "Herbie Hancock", "albums": 1, "songs": 1},
+        {"artist": "John Coltrane", "albums": 2, "songs": 2},
+        {"artist": "Miles Davis", "albums": 1, "songs": 2},
+    ]
+
+
+def test_browse_overview(shelf):
+    out = lookup.browse(shelf, {"browse": "overview"})
+    assert (out["songs"], out["albums"], out["artists"]) == (8, 6, 6)
+    assert out["decades"][0] == {"name": "1950s", "songs": 2}
+    assert out["genres"][0] == {"name": "Jazz", "songs": 4}
+    assert out["without_year"] == 1 and out["without_genre"] == 2
+    jazz = lookup.browse(shelf, {"browse": "overview", "genre": "hard bop"})
+    assert jazz["songs"] == 1 and jazz["top_artists"] == [{"name": "John Coltrane", "songs": 1}]
+    assert lookup.browse(lookup.Index({"tracks": []}), {"browse": "overview"})["songs"] == 0
+
+
+def test_a_filter_it_cant_use_is_refused_not_dropped(shelf):
+    for bad in (
+        {"browse": "shelves"},
+        {"genre": 5},
+        {"artist": " "},
+        {"year_from": "1959"},
+        {"year_to": True},
+    ):
+        assert lookup.browse(shelf, {"browse": "albums"} | bad) == {"error": "bad_ask"}
+
+
+def test_browsing_is_answered_like_a_check():
+    log = []
+    found = lookup.answer(make_station(log), lookup.Looking(), {"browse": "albums", "artist": "radiohead"})
+    assert found["total"] == 3 and "matches" not in found
+
+
+def test_a_long_page_fits_what_booth_dj_takes():
+    name = "\u4e00" * lookup.MAX_TEXT
+    idx = lookup.Index({"tracks": [t(i, name, name, name + str(i), genres=[name]) for i in range(100)]})
+    out = lookup.found_for(idx, {"browse": "songs", "limit": 100})
+    assert len(json.dumps(out).encode()) <= lookup.MAX_ANSWER_BYTES
+    assert 0 < len(out["rows"]) < out["total"] == 100
+
+
+def test_same_named_albums_without_ids_are_told_apart_by_year():
+    def album(first, year, n=3, numbered=True, **kw):
+        place = (lambda k: {"track_number": k + 1}) if numbered else (lambda k: {})
+        return [
+            t(first + k, f"s{first + k}", "Weezer", "Weezer", year=year, **place(k), **kw) for k in range(n)
+        ]
+
+    idx = lookup.Index({"tracks": album(10, 1994) + album(20, 2001) + album(30, 2008, n=5)})
+    found = lookup.search(idx, {"artist": "weezer"})["matches"]
+    assert [(m["year"], m["tracks"]) for m in found] == [(1994, 3), (2001, 3), (2008, 5)]
+    assert lookup.browse(idx, {"browse": "albums", "artist": "weezer"})["total"] == 3
+    # One album whose songs have years of their own (a collection of singles) stays whole
+    hits = [t(k, f"h{k}", "Weezer", "Hits", year=1994 + k, track_number=k) for k in range(1, 6)]
+    [one] = lookup.search(lookup.Index({"tracks": hits}), {"album": "hits"})["matches"]
+    assert one["tracks"] == 5
+    # So does one without track numbers: nothing says they're two
+    assert (
+        len(lookup.Index({"tracks": album(1, 1994, numbered=False) + album(9, 2001, numbered=False)}).albums)
+        == 1
+    )

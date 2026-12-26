@@ -221,7 +221,8 @@ computer searches its own library, the same catalog a show would read, on this c
 what matches. Booth DJ keeps the question and the answer in memory for a few minutes, while the assistant
 collects it, and never saves either.
 
-Booth Engineer says it can answer with `"lookups": 1` in each check-in. A check-in reply then carries any
+Booth Engineer says it can answer with `"lookups"` in each check-in: `1` for these questions, `2` for
+[browsing](#browsing-the-library) too. A check-in reply then carries any
 questions for it, and while its listener's lookups go on (10 minutes after the last question), `"listen":
 true`:
 
@@ -266,6 +267,49 @@ here, oldest first. With an `artist` nobody in the library matches, `close_artis
 close (a misspelling). Or, instead: `{"error": "busy"}` while the library is still being read for the first
 time, `{"error": "unreadable"}` when it can't be read (the reason stays in Booth Engineer's log), or
 `{"error": "bad_ask"}` for a question with nothing to look for in it.
+
+### Browsing the library
+
+The listener's assistant can also look around the library without starting a show (`browse_library`): "what
+jazz from the 60s do I have?" The question travels the same way, is answered on this computer the same way,
+and is kept no longer; Booth DJ sends it only to a Booth Engineer that said `"lookups": 2`. Its `ask` has
+`browse`:
+
+```json
+{"browse": "albums", "genre": "jazz", "year_from": 1960, "year_to": 1969, "sort": "year", "limit": 50, "offset": 0}
+```
+
+`browse` is `overview`, `albums`, `artists` or `songs`. All else is optional: `artist`, `album`, `title` and
+`query` as above; `genre`, matched the same way against the genres tagged; `year_from` and `year_to`, when the
+music came out (`original_year` where the tags have it, else `year`); `sort`, one of `name` (A to Z by
+artist), `year` and `random` (a new pick each time, with no pages), and without it the closest names first,
+then `name`; `limit`, 50 unless given and at most 100; and `offset`, for the next page. A filter that can't be
+used is a `bad_ask`, never left out.
+
+The answer for `albums`, `artists` and `songs` is one page:
+
+```json
+{"library": "Music", "total": 212, "offset": 0,
+ "rows": [{"artist": "Miles Davis", "album": "Kind of Blue", "year": 1997, "original_year": 1959,
+           "label": "Columbia", "tracks": 5, "genres": ["Jazz"]}]}
+```
+
+- An album's row has the fields of `matches` above but `matched`, plus up to 3 `genres`.
+- An artist's row is `{"artist", "albums", "songs"}`: how many of each match. An album's tracks count under
+  its album artist, and a various-artists album's under who plays them.
+- A song's row is `{"id", "title", "artist", "album", "year", "original_year", "minutes", "genres"}`. `id` is
+  the track's id in the catalog, so a show made from this library can use it.
+
+`total` is how many match in all, and a page may end before `limit` to stay within 200 KB. An `overview`
+counts what matches instead, naming the 40 most common genres and artists:
+
+```json
+{"library": "Music", "songs": 14210, "albums": 1180, "artists": 640,
+ "decades": [{"name": "1960s", "songs": 1020}], "genres": [{"name": "Jazz", "songs": 2100}],
+ "top_artists": [{"name": "Miles Davis", "songs": 210}], "without_year": 12, "without_genre": 340}
+```
+
+`library` is the name of the library searched, where it has one. Errors are those above.
 
 ## What Booth DJ does with the rest
 

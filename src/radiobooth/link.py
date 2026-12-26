@@ -169,8 +169,8 @@ class Link:
         `libraries`: the music libraries a show can be made from, by name, and the usual one
         ({"libraries": [...], "library": "..."}; see Station.libraries)."""
         said: dict = {"version": __version__}
-        if lookup.ANSWERING:  # answers collection checks (lookup.py)
-            said["lookups"] = 1
+        if lookup.ANSWERING:  # answers collection checks, and browsing (lookup.py)
+            said["lookups"] = lookup.LEVEL
         if self.delivers_to:
             said["delivers_to"] = self.delivers_to
         if waiting:

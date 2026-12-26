@@ -122,15 +122,18 @@ first.
 
 Add Radio Booth to your assistant as a custom connector at `https://my.radiobooth.fm/mcp`. It can then make
 shows in a chat: it picks the songs from your library and writes the DJ's breaks, and Radio Booth voices and
-delivers them as usual. See
+delivers them as usual. It can also browse your library without making a show ("what jazz from the 60s do I
+have?"). See
 [Make shows with your own AI assistant](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#make-shows-with-your-own-ai-assistant).
 
 ## What leaves your computer
 
-When you ask for a show, and only then, Radio Booth sends your library's details (titles, artists, albums,
+When you ask for a show, Radio Booth sends your library's details (titles, artists, albums,
 years, genres and the like) so the DJ can pick songs and talk about them. When your own AI assistant asks
 whether you have a record, Radio Booth sends only what answers it: the matching albums and songs, that
-artist's other albums, or for a misspelled name, similar artist names. Your music files stay home, with
+artist's other albums, or for a misspelled name, similar artist names. When it browses your library for you,
+Radio Booth sends a page at a time of the albums, artists or songs that match, or counts by decade, genre and
+artist. Your music files stay home, with
 one exception you ask for: downloading a show on your phone sends that one show, mixed into one MP3, and
 Radio Booth deletes it soon after.
 

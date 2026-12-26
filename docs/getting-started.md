@@ -191,13 +191,22 @@ your phone's Radio Booth page with your other shows, where you can rate it and f
 - If your assistant says a Radio Booth tool is missing or doesn't work after Radio Booth has been updated, turn the
   connector off and on again in its settings, so it picks up the new version.
 
+### Ask about your collection
+
+Your assistant can look through your library without making a show. Ask things like "Do I already have this
+record?" (with a photo of the cover), "What jazz from the 60s do I own?" or "Pick me three albums I might have
+forgotten about." The computer running Radio Booth does the searching, so it needs to be on. The first answer
+can take up to a minute, then a second or two.
+
 ### What your assistant can see
 
 While it makes a show, your assistant can see your library's song list (titles, artists, albums, years,
 genres, plays and the like, the same details Radio Booth sends for any show), the shows you've made, and the DJs.
 Those details go to the AI service you use, under your own account with it. Radio Booth keeps your library's
 details, encrypted, only while that show is being put together (at most 3 hours), and deletes them as soon as
-the show is sent off, cancelled or dropped. Your music files stay on your computer, as always.
+the show is sent off, cancelled or dropped. When you ask about your collection without making a show, your
+assistant sees only what matches (a page of albums, artists or songs at a time, or counts by decade, genre and
+artist), and Radio Booth never saves it. Your music files stay on your computer, as always.
 
 To disconnect your assistant, tap **Disconnect** next to it on your phone's Radio Booth page, under **Your
 assistant**. It can't reach your Radio Booth from then on; to use it again, connect it again.
@@ -278,7 +287,7 @@ already.
 
 ## What Radio Booth sends, and what it doesn't
 
-When you ask for a show, and only then, Radio Booth sends the details of your music library: titles, artists,
+When you ask for a show, Radio Booth sends the details of your music library: titles, artists,
 albums, years, genres, ratings, which of your Radio Booth shows had each song, and when songs turned up in
 your library since you started using Radio Booth. That's what the DJ uses to pick songs and talk about them.
 Radio Booth uses it to make that one show and doesn't keep it afterwards. (When your own AI assistant makes the show, your assistant sees those details
@@ -286,6 +295,9 @@ too, and Radio Booth keeps them, encrypted, until the show is finished: see
 [What your assistant can see](#what-your-assistant-can-see).) While the show is made, the AI services that write and voice it (Claude, by
 Anthropic, and Google Cloud's text-to-speech) process the parts they need, under business terms that don't
 let them train on it.
+
+The only other time is when your own AI assistant asks about your collection: Radio Booth then sends just what
+answers the question, and keeps it only in memory, for a few minutes.
 
 Radio Booth does keep a short record of each show: what you asked for, its title, whether it arrived,
 and what it cost to make.

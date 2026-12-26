@@ -34,11 +34,11 @@ hold **Option** and choose **Copy as Pathname**. Click **Use these folders**.
 
 Radio Booth starts reading your music's tags, with a progress bar. A big collection takes a while the first
 time (tens of minutes for tens of thousands of songs); after that Radio Booth only reads what's new or
-changed. You can pair your phone meanwhile. Radio Booth's page then shows what it found: how many songs it can
-use, and which files it left out and why.
+changed. You can pair your phone meanwhile. Radio Booth's page then shows what it found: how much of your
+music is tagged, how many songs it can use, and how many files it left out and why, with a few examples.
 
 In a terminal, `booth setup --folder MUSIC --shows SHOWS` does the same, and `booth scan MUSIC` prints the
-same report.
+same report; add `--examples 100` to list more of the files.
 
 ## Music on a NAS or another computer
 
@@ -87,8 +87,9 @@ shows folder, with their name at the start of each.
 
 - **You moved your music, or want another shows folder.** On Radio Booth's page, click **Change** next to
   **Change Radio Booth's setup**, then **Change folders**. Your phone stays connected.
-- **Songs are missing from shows.** Radio Booth's page lists the files it left out and why (usually missing
-  tags): fix their tags in your player or a tag editor, and Radio Booth reads them again.
+- **Songs are missing from shows.** Radio Booth's page says how many files it left out and why (usually
+  missing tags), with a few examples: fix their tags in your player or a tag editor, and Radio Booth reads
+  them again.
 - **A show says "Didn't work" and the music is on a NAS.** The shared folder probably wasn't connected:
   reconnect it and ask again.
 - Everything else: [If something goes wrong](../getting-started.md#if-something-goes-wrong).

@@ -313,6 +313,37 @@ def test_bad_files_are_counted_never_fatal(tmp_path):
     assert any("couldn't be read" in line for line in report.lines())
 
 
+def test_report_leads_with_coverage_and_shows_few_examples(tmp_path):
+    music, home = tmp_path / "music", tmp_path / "home"
+    for i in range(5):
+        tagged(music, f"good{i}.flac", TITLE=f"Song {i}", ARTIST="A", DATE="1991")
+        put(music, f"loose{i}.flac")
+    (music / "broken.mp3").write_bytes(b"\x00not audio" * 50)
+    lines = scan(music, home)[1].lines()
+    assert lines[0] == "Tagged with a title and artist: 50% (5 of 10 files)."  # not the one it couldn't read
+    assert "year 100%" in lines[1] and "genre 0%" in lines[1]
+    # What a tag gives the DJ is said only for the tags most tracks lack.
+    assert not any("With years" in line for line in lines) and any("With genres" in line for line in lines)
+    assert "Music files found: 11. Used: 5." in lines
+    at = lines.index(f"Left out, {folder.NO_NAMES}: 5")
+    assert lines[at + 1 : at + 5] == [
+        "    loose0.flac",
+        "    loose1.flac",
+        "    loose2.flac",
+        "    and 2 more",
+    ]
+
+
+def test_report_shares_never_round_a_few_to_none_or_most_to_all():
+    assert [folder._percent(n, 1000) for n in (0, 1, 10, 999, 1000)] == [
+        "0%",
+        "under 1%",
+        "1%",
+        "99%",
+        "100%",
+    ]
+
+
 def test_scan_command_reports_and_writes_the_catalog(tmp_path, monkeypatch, capsys):
     monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "cfg" / "config.json"))
     music = tmp_path / "music"
@@ -321,7 +352,8 @@ def test_scan_command_reports_and_writes_the_catalog(tmp_path, monkeypatch, caps
     out = tmp_path / "catalog.json"
     assert main(["scan", str(music), "--catalog", str(out), "--name", "Records"]) == 0
     text = capsys.readouterr().out
-    assert "Music files found: 2. Used: 1." in text and "loose.flac" in text and "year: 100%" in text
+    assert "Music files found: 2. Used: 1." in text and "loose.flac" in text and "year 100%" in text
+    assert text.startswith("Tagged with a title and artist: 50% (1 of 2 files).")
     catalog = json.loads(out.read_text(encoding="utf-8"))
     Draft202012Validator(SCHEMA).validate(catalog)
     assert catalog["source"]["library"] == "Records" and catalog["tracks"][0]["title"] == "Song"

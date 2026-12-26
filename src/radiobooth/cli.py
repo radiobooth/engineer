@@ -83,7 +83,7 @@ def build_parser() -> argparse.ArgumentParser:
             p.add_argument(
                 "--catalog", metavar="FILE", help="also write the exact catalog Radio Booth would send"
             )
-            p.add_argument("--examples", type=int, default=5, help="example files to list per issue")
+            p.add_argument("--examples", type=int, default=3, help="example files to list per issue")
         if name == "render":
             p.add_argument("playlist", help="the show's .m3u8 playlist in the shows folder")
             p.add_argument(

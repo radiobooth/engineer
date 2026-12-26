@@ -577,3 +577,35 @@ def test_same_named_albums_without_ids_are_told_apart_by_year():
         len(lookup.Index({"tracks": album(1, 1994, numbered=False) + album(9, 2001, numbered=False)}).albums)
         == 1
     )
+
+
+# What kind of files they are
+
+
+def test_formats_of_albums_and_songs():
+    def f(codec, lossless=None, kbps=None):
+        said = {"codec": codec, "lossless": lossless, "kbps": kbps}
+        return {k: v for k, v in said.items() if v is not None}
+
+    idx = lookup.Index(
+        {
+            "tracks": [
+                t(1, "One", "Band", "Mixed", file_format=f("MP3", False, 128)),
+                t(2, "Two", "Band", "Mixed", file_format=f("MP3", False, 192)),
+                t(3, "Three", "Band", "Mixed", file_format=f("FLAC", True)),
+                t(4, "Four", "Band", "Mixed"),
+                t(5, "Five", "Band", "Unsaid"),
+            ]
+        }
+    )
+    kinds = [
+        {"format": "MP3", "songs": 2, "lossless": False, "kbps_low": 128, "kbps_high": 192},
+        {"format": "FLAC", "songs": 1, "lossless": True},
+    ]
+    [album] = lookup.search(idx, {"title": "One"})["matches"]
+    assert album["formats"] == kinds
+    assert album["matched"] == [{"title": "One", "format": "MP3", "lossless": False, "kbps": 128}]
+    rows = lookup.browse(idx, {"browse": "albums"})["rows"]
+    assert rows[0]["formats"] == kinds and "formats" not in rows[1]
+    songs = lookup.browse(idx, {"browse": "songs", "title": "three"})["rows"]
+    assert songs[0]["format"] == "FLAC" and songs[0]["lossless"] is True and "kbps" not in songs[0]

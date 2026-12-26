@@ -321,7 +321,10 @@ def station(
         read from files (Plex's own titles are enough to find a record)."""
         mark(True)
         try:
-            return signed_in(lambda: plex_source.build_catalog(plex, music, exclude=library))[0]
+            found, _ = signed_in(
+                lambda: plex_source.build_catalog(plex, music, exclude=library, with_formats=True)
+            )
+            return found
         finally:
             mark(False)
 
@@ -567,6 +570,7 @@ def subsonic_station(
                     found["library"],
                     lambda: break_sizes(dest),
                     during_scan=True,
+                    with_formats=True,
                 )
             )[0]
         finally:
@@ -665,7 +669,9 @@ def applemusic_station(
         mark(True)
         try:
             return allowed(
-                lambda: applemusic_source.build_catalog(app, None, lambda: applemusic_target.ours(dest))
+                lambda: applemusic_source.build_catalog(
+                    app, None, lambda: applemusic_target.ours(dest), with_formats=True
+                )
             )[0]
         finally:
             mark(False)

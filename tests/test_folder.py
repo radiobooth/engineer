@@ -553,5 +553,7 @@ def test_a_collection_check_reads_the_index_as_it_is(tmp_path):
     built, _ = scan(root, home)
     tagged(root, "B/Later/01.flac", TITLE="Two", ARTIST="B", ALBUM="Later")  # not read yet
     looked = folder.indexed_catalog(root, "Music", KEY, home)
+    [kind] = [t.pop("file_format") for t in looked["tracks"]]  # only a look has it, never a show
+    assert kind == {"codec": "FLAC", "lossless": True}
     assert looked["tracks"] == built["tracks"] and looked["source"] == built["source"]
     assert [t["title"] for t in looked["tracks"]] == ["One"]

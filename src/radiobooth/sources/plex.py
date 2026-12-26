@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Protocol
 
 from radiobooth.catalog import check
+from radiobooth.sources import formats
 
 PAGE_SIZE = 500
 TRACK, ALBUM, ARTIST = 10, 9, 8  # Plex metadata type numbers
@@ -260,6 +261,18 @@ def _label(meta: dict) -> str | None:
     return studio if studio and not (studio.startswith("[") and studio.endswith("]")) else None
 
 
+def file_format(meta: dict) -> dict | None:
+    """A Plex track's format (formats.py), its best copy's when it has several."""
+
+    def said(m: dict) -> str | None:
+        codec, container = m.get("audioCodec"), m.get("container")
+        return container if codec == "pcm" and container in ("wav", "aiff") else codec or container
+
+    copies = [m for m in meta.get("Media") or [] if isinstance(m, dict)]
+    found = [f for m in copies if (f := formats.describe(said(m), m.get("bitrate")))]
+    return max(found, key=lambda f: (f.get("lossless") is True, f.get("kbps", 0)), default=None)
+
+
 def album_details(meta: dict) -> dict:
     """What a Plex album adds to each of its tracks."""
     return {
@@ -316,11 +329,16 @@ FILE_KEYS = ("ratingKey", "parentRatingKey", "title", "Genre", "Media", "updated
 
 
 def read_section(
-    client: Getter, section: dict, unused: list | None = None, files: dict | None = None
+    client: Getter,
+    section: dict,
+    unused: list | None = None,
+    files: dict | None = None,
+    with_formats: bool = False,
 ) -> tuple[list[dict], int]:
     """All usable tracks in one music section, and how many were skipped (`unused`, when given, gets the
     skipped ones' ids). `files`, when given, gets "tracks": what plexworks needs of each usable track (its
-    file included, which stays on this computer), and "album_genres": each album's genres, by key."""
+    file included, which stays on this computer), and "album_genres": each album's genres, by key.
+    `with_formats`: each track says its file's format too (formats.py)."""
     artists = {str(a["ratingKey"]): _musicbrainz(a) for a in _paged(client, section["key"], ARTIST)}
     albums = {str(a["ratingKey"]): album_details(a) for a in _paged(client, section["key"], ALBUM)}
     tracks, skipped = [], 0
@@ -335,6 +353,8 @@ def read_section(
             if unused is not None and meta.get("ratingKey"):
                 unused.append(str(meta["ratingKey"]))
         else:
+            if with_formats:
+                formats.put(track, file_format(meta))
             tracks.append(track)
             if files is not None:
                 files.setdefault("tracks", []).append({k: meta[k] for k in FILE_KEYS if k in meta})
@@ -349,6 +369,7 @@ def build_catalog(
     exclude: str | None = None,
     during_scan: bool = False,
     state: dict | None = None,
+    with_formats: bool = False,
 ) -> tuple[dict, int]:
     """The catalog for one music library (by name, or the only one), and the skipped-track count.
 
@@ -357,7 +378,8 @@ def build_catalog(
     without `during_scan` when this is the library's first scan (its songs are still coming in).
     `state`, when given, gets "scanning": whether Plex was scanning the library (so this read may be partial),
     "unused": the ids of tracks it has that can't be used yet, and "files": the tracks' files, for reading
-    their work tags (plexworks; never sent).
+    their work tags (plexworks; never sent). `with_formats`: for a look at the library, not a show
+    (formats.py).
     """
     sections = [s for s in music_sections(client) if not exclude or s.get("title") != exclude]
     if library:
@@ -385,6 +407,7 @@ def build_catalog(
         section,
         state.setdefault("unused", []) if state is not None else None,
         state.setdefault("files", {}) if state is not None else None,
+        with_formats,
     )
     if busy and not check({"tracks": tracks})[0]["tracks"]:  # none of them will do (see link.handle)
         raise PlexScanning(

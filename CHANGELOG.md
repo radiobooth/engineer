@@ -4,6 +4,17 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.2
+
+- **Let your AI assistant look around your library.** Ask Claude, ChatGPT or Gemini "which Weezer albums do I
+  have?", "what jazz from the 60s do I own?" or "pick me an album at random", at home or out at the record shop,
+  with no show to start first. This computer does the searching and sends back only what matches, so it needs
+  to be on. If your assistant doesn't seem to know how, turn its Radio Booth connector off and on again.
+- **Albums that share a name count as separate albums.** When your assistant checked your collection, a band's
+  self-titled albums (Weezer has several) could come back as one.
+- **Turn off Radio Booth before it's set up.** Setup now has its own **Turn off**.
+- **Radio Booth's source code is a click away**, from the bottom of its page on this computer.
+
 ## 0.6.1
 
 - **The Windows app is signed.** Radio Booth for Windows now carries Radio Booth LLC's digital signature, so

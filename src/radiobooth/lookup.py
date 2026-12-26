@@ -4,10 +4,13 @@ in its own library and sends back only what matches (protocol/api.md, "Is this i
 
 The library itself never leaves: this searches the same catalog a show would read, here, and answers with at
 most MAX_ALBUMS matching albums (and, for an artist, up to MAX_ARTIST_ALBUMS of the listener's other albums by
-them). Booth DJ hands a question over at a check-in, and while its listener's lookups go on it says `listen`:
-then a thread of its own waits on Booth DJ for the next one (`listen`), so an answer takes a second or two
-rather than a check-in's minute. The catalog read for it is kept in memory only while lookups go on
-(FRESH_S), never on disk.
+them). The assistant can also browse the library with no show needed (`browse`): its make-up, or a page of the
+albums, artists or songs that match, at most MAX_ROWS.
+
+Booth DJ hands a question over at a check-in, and while its listener's lookups go on it says `listen`: then a
+thread of its own waits on Booth DJ for the next one (`listen`), so an answer takes a second or two rather
+than a check-in's minute. The catalog read for it is kept in memory only while lookups go on (FRESH_S), never
+on disk.
 """
 
 from __future__ import annotations
@@ -15,10 +18,12 @@ from __future__ import annotations
 import contextlib
 import difflib
 import json
+import random
 import re
 import threading
 import time
 import unicodedata
+from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
@@ -27,6 +32,12 @@ MAX_ASK = 200  # characters of each field of a question
 MAX_ALBUMS = 20
 MAX_ARTIST_ALBUMS = 50
 MAX_MATCHED = 10  # matching songs listed for an album where only some of it matched
+BROWSE = ("overview", "albums", "artists", "songs")  # what a question can browse
+SORTS = ("name", "year", "random")
+ROWS, MAX_ROWS = 50, 100  # albums, artists or songs on one page of browsing
+TOP = 40  # genres and artists an overview names
+ROW_GENRES = 3  # genres given for an album or song
+LEVEL = 2  # what this version can answer, said in check-ins: 1 is a collection check, 2 browsing too
 MAX_TEXT = 300  # characters of any name or title sent back
 MAX_ANSWER_BYTES = 200_000  # what Booth DJ takes (protocol/api.md); an answer past it drops its tail
 FRESH_S = 10 * 60  # a catalog read for lookups is used this long, then read again
@@ -114,7 +125,8 @@ class Words:
         return 2
 
 
-Key = tuple[str, str, str]  # an album: (album artist, title, release group id), folded
+# An album: (album artist, title, what tells apart albums by one name: a release group id or a year), folded
+Key = tuple[str, str, str]
 
 
 def _both(text: str) -> tuple[str, str]:
@@ -131,6 +143,16 @@ def album_artist(t: dict) -> str:
     return "Various Artists" if t.get("compilation") else t["artist"]
 
 
+def genres_of(t: dict) -> list[str]:
+    genres = t.get("genres")
+    return [g for g in genres if isinstance(g, str) and g.strip()] if isinstance(genres, list) else []
+
+
+def came_out(t: dict) -> int | None:
+    """When the music came out: the original release's year when the tags know it, else this release's."""
+    return t.get("original_year") or t.get("year")
+
+
 class Index:
     """A catalog's tracks, ready to search: each track's fields folded once, and its album."""
 
@@ -139,6 +161,9 @@ class Index:
         self.fields: list[dict[str, list[tuple[str, str]]]] = []
         self.albums: dict[Key, list[int]] = {}
         self.album_of: list[Key] = []
+        source = catalog.get("source")
+        name = source.get("library") if isinstance(source, dict) else None
+        self.library: str | None = name if isinstance(name, str) and name else None
         for i, t in enumerate(self.tracks):
             names = [t.get("artist", ""), *t.get("artists", []), t.get("album_artist", "")]
             names += t.get("composers", [])
@@ -149,7 +174,13 @@ class Index:
             ]
             label = [_both(t["label"])] if isinstance(t.get("label"), str) else []
             self.fields.append(
-                {"artist": names, "album": album, "title": title, "query": names + album + title + label}
+                {
+                    "artist": names,
+                    "album": album,
+                    "title": title,
+                    "query": names + album + title + label,
+                    "genre": [_both(g) for g in genres_of(t)],
+                }
             )
             # Folded, not loose: "+" and "÷" are two albums. A release group id, where tags have one,
             # tells apart albums with one name (Weezer's).
@@ -160,6 +191,33 @@ class Index:
             )
             self.album_of.append(key)
             self.albums.setdefault(key, []).append(i)
+        for key in [k for k in self.albums if k[1] and not k[2]]:
+            self._split(key)
+
+    def _split(self, key: Key) -> None:
+        """Albums by one artist with one name and no ids to tell them apart (Weezer has six called Weezer) are
+        told apart by year, when two of the years have a song in the same place. One album whose songs have
+        years of their own has one song in each place, so it stays whole."""
+        years: dict[int | None, list[int]] = {}
+        for i in self.albums[key]:
+            years.setdefault(self.tracks[i].get("year"), []).append(i)
+        if len(years) < 2:
+            return
+        taken: set[tuple] = set()
+        for rows in years.values():
+            tracks = [self.tracks[i] for i in rows]
+            places = {(t.get("disc_number") or 1, t["track_number"]) for t in tracks if t.get("track_number")}
+            if places & taken:
+                break
+            taken |= places
+        else:
+            return
+        del self.albums[key]
+        for year, rows in years.items():
+            own = (key[0], key[1], str(year or ""))
+            self.albums[own] = rows
+            for i in rows:
+                self.album_of[i] = own
 
     def __len__(self) -> int:
         return len(self.tracks)
@@ -275,7 +333,163 @@ def search(index: Index, ask) -> dict:
     return out
 
 
+# Browsing
+
+
+def whose(t: dict) -> str:
+    """The artist a track is filed under: the album's, or on a various-artists album, its own."""
+    name = album_artist(t)
+    various = t.get("compilation") or fold(name) in ("various artists", "va")
+    return t["artist"] if various else name
+
+
+def _filters(ask: dict) -> tuple[dict[str, Words], int | None, int | None] | None:
+    """(what to match, year from, year to), or None when one of them can't be used: left out, it would answer
+    with the whole library instead."""
+    words = {}
+    for key in (*FIELDS, "genre"):
+        v = ask.get(key)
+        if v is None:
+            continue
+        w = Words.of(v[:MAX_ASK]) if isinstance(v, str) else None
+        if w is None:
+            return None
+        words[key] = w
+    years = ask.get("year_from"), ask.get("year_to")
+    if any(y is not None and type(y) is not int for y in years):
+        return None
+    return words, *years
+
+
+def _whole(v, default: int, most: int | None = None) -> int:
+    """A whole number from a question, 0 or more (at most `most`)."""
+    v = v if type(v) is int and v >= 0 else default
+    return v if most is None else min(v, most)
+
+
+def browse(index: Index, ask: dict) -> dict:
+    """A look around the library: ask["browse"] is one of BROWSE, narrowed by the same fields as a collection
+    check, `genre`, and `year_from` and `year_to` (when the music came out). An overview counts what matches
+    by decade, genre and artist; the rest is a page of `rows`, of `total` that match, from `offset`: closest
+    names first, then A to Z by artist, unless `sort` says otherwise (random: a new pick each time)."""
+    what, found = ask.get("browse"), _filters(ask)
+    if what not in BROWSE or found is None:
+        return {"error": "bad_ask"}
+    words, first, last = found
+    hits = index.matching(words)
+    if first is not None or last is not None:
+
+        def within(y: int | None) -> bool:
+            return y is not None and (first is None or y >= first) and (last is None or y <= last)
+
+        hits = [i for i in hits if within(came_out(index.tracks[i]))]
+    out: dict = {"library": _clip(index.library)} if index.library else {}
+    if what == "overview":
+        return out | overview(index, hits)
+
+    sort = ask.get("sort") if ask.get("sort") in SORTS else None
+    names: dict[str, str] = {}  # each name as it sorts, worked out once
+
+    def filed(name: str) -> str:
+        if name not in names:
+            names[name] = (loose(name) or fold(name)).removeprefix("the ")
+        return names[name]
+
+    def close(name: str, *keys: str) -> int:
+        """How near a row's own name is to what was asked for (Words.same); all alike with a sort."""
+        asked = [words[k] for k in keys if k in words] if sort is None else []
+        return min((w.same(_both(name)) for w in asked), default=2)
+
+    def year(rows: list[int]) -> int:
+        return min((y for i in rows if (y := came_out(index.tracks[i]))), default=9999)
+
+    groups: dict = {}
+    for i in hits:
+        t = index.tracks[i]
+        key = {"albums": index.album_of[i], "artists": fold(whose(t)), "songs": i}[what]
+        if what != "albums" or key[1]:  # (a song on no album isn't one)
+            groups.setdefault(key, []).append(i)
+
+    def order(key) -> tuple:
+        rows = groups[key]
+        t = index.tracks[rows[0]]
+        if what == "artists":
+            return (close(whose(t), "artist", "query"), filed(whose(t)), key)
+        came = year(rows)
+        by = came if sort == "year" else 0
+        if what == "albums":
+            return (close(t["album"], "album", "query"), by, filed(album_artist(t)), came, key)
+        place = (t.get("disc_number") or 1, t.get("track_number") or 0)
+        album = fold(t.get("album") or "")
+        return (close(t["title"], "title", "query"), by, filed(whose(t)), came, album, *place, key)
+
+    offset, limit = _whole(ask.get("offset"), 0), _whole(ask.get("limit"), ROWS, MAX_ROWS)
+    if sort == "random":
+        offset, page = 0, random.sample(list(groups), min(limit, len(groups)))
+    else:
+        page = sorted(groups, key=order)[offset : offset + limit]
+    row = {"albums": _album_row, "artists": _artist_row, "songs": _song_row}[what]
+    return out | {"total": len(groups), "offset": offset, "rows": [row(index, k, groups[k]) for k in page]}
+
+
+def _top_genres(tracks: list[dict]) -> dict:
+    """{"genres": the most common ones}, or {} when none are tagged."""
+    counts = Counter(g for t in tracks for g in genres_of(t))
+    return {"genres": [_clip(g) for g, _ in counts.most_common(ROW_GENRES)]} if counts else {}
+
+
+def _album_row(index: Index, key: Key, hits: list[int]) -> dict:
+    out = index.album(key, hits)
+    out.pop("matched", None)  # matched_tracks says how many; the songs are a question of their own
+    return out | _top_genres([index.tracks[i] for i in index.albums[key]])
+
+
+def _artist_row(index: Index, key: str, hits: list[int]) -> dict:
+    albums = {k for i in hits if (k := index.album_of[i])[1]}
+    return {"artist": _clip(whose(index.tracks[hits[0]])), "albums": len(albums), "songs": len(hits)}
+
+
+def _song_row(index: Index, key: int, hits: list[int]) -> dict:
+    t = index.tracks[key]
+    out = {"id": t["id"], "title": _clip(t["title"]), "artist": _clip(t["artist"])}
+    if t.get("album"):
+        out["album"] = _clip(t["album"])
+    out |= {k: t[k] for k in ("year", "original_year") if t.get(k)}
+    if isinstance(t.get("duration_ms"), int):
+        out["minutes"] = round(t["duration_ms"] / 60000, 1)
+    return out | _top_genres([t])
+
+
+def overview(index: Index, hits: list[int]) -> dict:
+    """The make-up of these tracks: how many songs, albums and artists, and the songs by decade, genre and
+    artist (the TOP most common)."""
+    tracks = [index.tracks[i] for i in hits]
+    decades = Counter(y // 10 * 10 for t in tracks if (y := came_out(t)))
+    genres = Counter(g for t in tracks for g in set(genres_of(t)))
+    artists = Counter(fold(whose(t)) for t in tracks)
+    named = {fold(whose(t)): whose(t) for t in tracks}
+
+    def counted(pairs) -> list[dict]:
+        return [{"name": _clip(str(name)), "songs": n} for name, n in pairs]
+
+    return {
+        "songs": len(tracks),
+        "albums": len({k for i in hits if (k := index.album_of[i])[1]}),
+        "artists": len(artists),
+        "decades": counted((f"{d}s", n) for d, n in sorted(decades.items())),
+        "genres": counted(genres.most_common(TOP)),
+        "top_artists": counted((named[a], n) for a, n in artists.most_common(TOP)),
+        "without_year": sum(came_out(t) is None for t in tracks),
+        "without_genre": sum(not genres_of(t) for t in tracks),
+    }
+
+
 # Answering Booth DJ
+
+
+def found_for(index: Index, ask) -> dict:
+    """The answer to one question of either kind, as it's sent."""
+    return fit(browse(index, ask) if isinstance(ask, dict) and "browse" in ask else search(index, ask))
 
 
 @dataclass
@@ -328,9 +542,9 @@ def answer(station, state: Looking, ask, clock: Callable[[], float] = time.monot
                 station.log(f"Couldn't read the library to check your collection: {e}")
                 return {"error": "unreadable"}
             else:
-                return fit(search(index, ask))
+                return found_for(index, ask)
         index = state.index
-    return fit(search(index, ask))
+    return found_for(index, ask)
 
 
 def fit(out: dict) -> dict:
@@ -340,6 +554,10 @@ def fit(out: dict) -> dict:
     def size() -> int:
         return len(json.dumps(out).encode())
 
+    # A page of browsing ends sooner (its total says there's more); an overview names fewer.
+    for part in ("rows", "top_artists", "genres"):
+        while out.get(part) and size() > MAX_ANSWER_BYTES:
+            out[part].pop()
     while size() > MAX_ANSWER_BYTES and out.get("artist_albums"):
         out["artist_albums"].pop()
         out["artist_albums_more"] = out.get("artist_albums_more", 0) + 1

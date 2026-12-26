@@ -16,8 +16,10 @@ is made, cancelled or times out (see [api.md](api.md#sending-the-catalog-for-a-s
 
 When your own AI assistant asks whether you have a record, Booth Engineer searches your library on your
 machine and sends only what answers that question (the matching albums and songs, the artist's other
-albums, or similar artist names for a misspelling), and Booth DJ keeps the answer only in
-memory, for a few minutes (see [api.md](api.md#is-this-in-my-collection)).
+albums, or similar artist names for a misspelling). When it browses your library without making a show, it
+gets a page at a time of the albums, artists or songs that match, or counts by decade, genre and artist.
+Booth DJ keeps the answer only in memory, for a few minutes (see
+[api.md](api.md#is-this-in-my-collection)).
 
 Everything in this folder is Apache-2.0 ([LICENSE](LICENSE)), unlike the rest of Booth Engineer (GPL-3.0-or-later),
 so other clients and servers can implement the protocol under any license.

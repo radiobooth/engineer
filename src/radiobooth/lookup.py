@@ -27,6 +27,8 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from radiobooth.sources.formats import FORMAT
+
 FIELDS = ("artist", "album", "title", "query")
 MAX_ASK = 200  # characters of each field of a question
 MAX_ALBUMS = 20
@@ -38,6 +40,7 @@ ROWS, MAX_ROWS = 50, 100  # albums, artists or songs on one page of browsing
 TOP = 40  # genres and artists an overview names
 ROW_GENRES = 3  # genres given for an album or song
 LEVEL = 2  # what this version can answer, said in check-ins: 1 is a collection check, 2 browsing too
+MAX_FORMATS = 5  # kinds of file listed for one album
 MAX_TEXT = 300  # characters of any name or title sent back
 MAX_ANSWER_BYTES = 200_000  # what Booth DJ takes (protocol/api.md); an answer past it drops its tail
 FRESH_S = 10 * 60  # a catalog read for lookups is used this long, then read again
@@ -153,6 +156,32 @@ def came_out(t: dict) -> int | None:
     return t.get("original_year") or t.get("year")
 
 
+def formats_of(tracks: list[dict]) -> dict:
+    """{"formats": [...]}: the kinds of file these songs are, most songs first, each with how many and, when
+    it isn't lossless, its lowest and highest bitrate. {} when none of them say."""
+    kinds: dict[tuple, list[int]] = {}
+    counts: Counter = Counter()
+    for t in tracks:
+        if f := t.get(FORMAT):
+            kind = (f["codec"], f.get("lossless"))
+            counts[kind] += 1
+            kinds.setdefault(kind, []).extend([f["kbps"]] if f.get("kbps") else [])
+    out = []
+    for (codec, lossless), n in counts.most_common(MAX_FORMATS):
+        row: dict = {"format": _clip(codec), "songs": n}
+        if lossless is not None:
+            row["lossless"] = lossless
+        if rates := kinds[codec, lossless]:
+            row |= {"kbps_low": min(rates), "kbps_high": max(rates)}
+        out.append(row)
+    return {"formats": out} if out else {}
+
+
+def _format_of(t: dict) -> dict:
+    """One song's own format, as it's sent: {"format", "lossless", "kbps"}, those that are known."""
+    return {("format" if k == "codec" else k): v for k, v in (t.get(FORMAT) or {}).items()}
+
+
 class Index:
     """A catalog's tracks, ready to search: each track's fields folded once, and its album."""
 
@@ -229,8 +258,8 @@ class Index:
         return [i for i, f in enumerate(self.fields) if all(w.found_in(f[key]) for key, w in asked.items())]
 
     def album(self, key: Key, matched: list[int] | None = None) -> dict:
-        """What's said about one album: its name, artist, year, label, how many of its songs are here, and,
-        when only some matched, which."""
+        """What's said about one album: its name, artist, year, label, how many of its songs are here, what
+        kinds of file they are, and, when only some matched, which."""
         rows = [self.tracks[i] for i in self.albums[key]]
         first = min(rows, key=lambda t: (t.get("disc_number", 1), t.get("track_number", 0)))
         out: dict = {"artist": _clip(album_artist(first)), "tracks": len(rows)}
@@ -245,6 +274,7 @@ class Index:
         discs = {t.get("disc_number", 1) for t in rows}
         if len(discs) > 1:
             out["discs"] = len(discs)
+        out |= formats_of(rows)
         if matched is not None and len(matched) < len(rows):
             out["matched_tracks"] = len(matched)
             songs = sorted(
@@ -262,7 +292,7 @@ def _song(t: dict, artist: str) -> dict:
     for name in ("disc_number", "track_number"):
         if isinstance(t.get(name), int):
             out[name] = t[name]
-    return out
+    return out | _format_of(t)
 
 
 def asked_of(ask) -> dict[str, Words] | None:
@@ -457,7 +487,7 @@ def _song_row(index: Index, key: int, hits: list[int]) -> dict:
     out |= {k: t[k] for k in ("year", "original_year") if t.get(k)}
     if isinstance(t.get("duration_ms"), int):
         out["minutes"] = round(t["duration_ms"] / 60000, 1)
-    return out | _top_genres([t])
+    return out | _format_of(t) | _top_genres([t])
 
 
 def overview(index: Index, hits: list[int]) -> dict:

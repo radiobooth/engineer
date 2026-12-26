@@ -249,7 +249,10 @@ too long). The answer, at most 200 KB:
 ```json
 {"matches": [{"album": "OK Computer", "artist": "Radiohead", "year": 1997, "original_year": 1997,
               "label": "Parlophone", "tracks": 12,
-              "matched_tracks": 1, "matched": [{"title": "Airbag", "disc_number": 1, "track_number": 1}]}],
+              "formats": [{"format": "MP3", "songs": 11, "lossless": false, "kbps_low": 192, "kbps_high": 256},
+                          {"format": "FLAC", "songs": 1, "lossless": true}],
+              "matched_tracks": 1, "matched": [{"title": "Airbag", "disc_number": 1, "track_number": 1,
+                                                 "format": "MP3", "lossless": false, "kbps": 192}]}],
  "more": 0,
  "artist_albums": [{"album": "Kid A", "artist": "Radiohead", "year": 2000, "tracks": 10}],
  "artist_albums_more": 0,
@@ -261,6 +264,11 @@ album artist ("Various Artists" for a compilation without one); `tracks` is how 
 are in the library; `discs` how many discs they're on, when more than one; `compilation` is there (true) for a
 various-artists album; `matched` lists up to 10 of the songs that matched, only when some of the album
 didn't, each with its title, its artist when that isn't the album's, and its disc and track number.
+`formats` says what kinds of file the album's songs are, so the assistant can tell whether a better copy is
+worth buying: up to 5, most songs first, each with how many `songs`, whether it's `lossless`, and, when it isn't
+known to be, the lowest and highest bitrate in kbps. A song says its own `format`, `lossless` and `kbps`. What
+the music server, app or file doesn't tell is left out: an `.m4a` song whose encoding isn't clear is "AAC or
+ALAC", with no `lossless`. A show's catalog has none of this.
 Optional fields are left out when the tags don't have them; a song with no album is an entry without
 `album`. With an `artist` and something more, `artist_albums` lists up to 50 of that artist's other albums
 here, oldest first. With an `artist` nobody in the library matches, `close_artists` names up to 5 that are
@@ -291,13 +299,15 @@ The answer for `albums`, `artists` and `songs` is one page:
 ```json
 {"library": "Music", "total": 212, "offset": 0,
  "rows": [{"artist": "Miles Davis", "album": "Kind of Blue", "year": 1997, "original_year": 1959,
-           "label": "Columbia", "tracks": 5, "genres": ["Jazz"]}]}
+           "label": "Columbia", "tracks": 5, "genres": ["Jazz"],
+           "formats": [{"format": "FLAC", "songs": 5, "lossless": true}]}]}
 ```
 
 - An album's row has the fields of `matches` above but `matched`, plus up to 3 `genres`.
 - An artist's row is `{"artist", "albums", "songs"}`: how many of each match. An album's tracks count under
   its album artist, and a various-artists album's under who plays them.
-- A song's row is `{"id", "title", "artist", "album", "year", "original_year", "minutes", "genres"}`. `id` is
+- A song's row is `{"id", "title", "artist", "album", "year", "original_year", "minutes", "genres",
+  "format", "lossless", "kbps"}`. `id` is
   the track's id in the catalog, so a show made from this library can use it.
 
 `total` is how many match in all, and a page may end before `limit` to stay within 200 KB. An `overview`

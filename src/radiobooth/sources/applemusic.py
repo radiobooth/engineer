@@ -29,6 +29,7 @@ from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from pathlib import Path
 
+from radiobooth.sources import formats
 from radiobooth.sources.plex import NoSuchLibrary, PlexAuthError, PlexError, PlexUnreachable, PlexUnreadable
 
 NAME = "Apple Music"  # what the listener calls it, in what they read
@@ -60,6 +61,8 @@ COLUMNS = (
     "class",
     "comment",  # only to know Radio Booth's own breaks (BREAK_MARK); never sent
 )
+
+FORMAT_COLUMNS = ("kind", "bitRate")  # read only for a look at the library (formats.py)
 
 BREAK_MARK = "Radio Booth break"  # the comment on every break Radio Booth adds to the library
 
@@ -529,18 +532,35 @@ def to_track(song: dict) -> dict | None:
     return {k: v for k, v in track.items() if v is not None}
 
 
+# Words of a song's kind ("Purchased AAC audio file") and the encoding they mean, checked in this order. The
+# kind is in the Mac's language, but these names hardly change; one with none of them says nothing.
+KINDS = (("lossless", "alac"), ("alac", "alac"), ("aac", "aac"), ("mpeg", "mp3"), ("mp3", "mp3"))
+KINDS += (("aiff", "aiff"), ("wav", "wav"))
+
+
+def file_format(song: dict) -> dict | None:
+    """A song's format (formats.py), from its kind and bitrate."""
+    kind = (_text(song.get("kind")) or "").casefold()
+    codec = next((c for word, c in KINDS if word in kind), None)
+    return formats.describe(codec, song.get("bitRate"))
+
+
 def build_catalog(
     app: MusicApp,
     library: str | None = None,
     ours: Callable[[], set[str]] | None = None,
     state: dict | None = None,
+    with_formats: bool = False,
 ) -> tuple[dict, int]:
     """The catalog of the Music app's library, and the skipped-track count. `library`: the one a show asked
     for (only LIBRARY is here). `ours()`: the persistent IDs of Radio Booth's own breaks and archived shows
-    in the library, left out. `state`, when given, gets "unused": the ids of tracks that can't be used."""
+    in the library, left out. `state`, when given, gets "unused": the ids of tracks that can't be used.
+    `with_formats`: each track says its file's format too, for a look at the library, not a show
+    (formats.py)."""
     if library and library != LIBRARY:
         raise MusicNoSuchLibrary(f"This Mac has no library called {library!r}; its music is in {LIBRARY}.")
-    cols = app.tracks()
+    names = COLUMNS + (FORMAT_COLUMNS if with_formats else ())
+    cols = app.tracks(names)
     skip = ours() if ours else set()
     ids = cols["persistentID"]
     lost = {str(x) for x in cols.get("missingFiles") or []}  # files moved or deleted outside Music
@@ -552,7 +572,7 @@ def build_catalog(
         if not pid or pid in skip or pid in seen:
             continue
         seen.add(pid)
-        song = {c: _at(cols.get(c), i) for c in COLUMNS}
+        song = {c: _at(cols.get(c), i) for c in names}
         status = _norm(song.get("cloudStatus"))
         here = files_known and pid not in lost and _norm(song.get("class")) == "filetrack"
         if here and status in FILE_PLAYS:
@@ -562,6 +582,8 @@ def build_catalog(
             skipped += 1
             unused.append(pid)
         else:
+            if with_formats:
+                formats.put(track, file_format(song))
             tracks.append(track)
     if state is not None:
         state["scanning"] = False

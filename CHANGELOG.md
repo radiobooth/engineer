@@ -4,6 +4,13 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.3
+
+- **Ask whether your copy could be better.** When your AI assistant looks in your library, it now sees what kind
+  of files you have: lossless (FLAC, say) or not, and the bitrate when they aren't. So you can ask "should I buy
+  a better version of this?" about an album or a song. If your assistant doesn't seem to know how, turn its Radio
+  Booth connector off and on again.
+
 ## 0.6.2
 
 - **Let your AI assistant look around your library.** Ask Claude, ChatGPT or Gemini "which Weezer albums do I

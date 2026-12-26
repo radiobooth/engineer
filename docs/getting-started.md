@@ -194,9 +194,10 @@ your phone's Radio Booth page with your other shows, where you can rate it and f
 ### Ask about your collection
 
 Your assistant can look through your library without making a show. Ask things like "Do I already have this
-record?" (with a photo of the cover), "What jazz from the 60s do I own?" or "Pick me three albums I might have
-forgotten about." The computer running Radio Booth does the searching, so it needs to be on. The first answer
-can take up to a minute, then a second or two.
+record?" (with a photo of the cover), "What jazz from the 60s do I own?", "Pick me three albums I might have
+forgotten about" or "Is my copy of this any good, or should I buy a better one?" (it can see whether your
+files are lossless, and the bitrate when they aren't). The computer running Radio Booth does the searching,
+so it needs to be on. The first answer can take up to a minute, then a second or two.
 
 ### What your assistant can see
 

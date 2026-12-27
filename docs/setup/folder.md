@@ -14,6 +14,8 @@ shows as in [Getting started](../getting-started.md); come here at
 
 Other setups: [Plex](plex.md) · [Navidrome](navidrome.md) · [Apple Music](apple-music.md)
 
+Listening with Music Assistant? See [Playing shows in Music Assistant](music-assistant.md).
+
 ## What you need
 
 - **A folder of music files**: MP3, FLAC, Ogg, Opus, M4A, WMA, WAV or AIFF, tagged with at least a title and

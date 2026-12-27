@@ -25,6 +25,9 @@ music lives decides one step, and each setup has a page of its own for that.
 Everything below is the same for all four. Navidrome needs a folder for the DJ's breaks before step 4, so
 read [its page](setup/navidrome.md) first; the others only come in at step 4.
 
+Do you listen with **Music Assistant**? Set up Navidrome or a folder, then see
+[Playing shows in Music Assistant](setup/music-assistant.md).
+
 ## What you need
 
 - **Your music**, in one of the setups above. Apart from Apple Music, it can be on any computer in your home:

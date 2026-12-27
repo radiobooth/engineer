@@ -149,6 +149,8 @@ Exactly what is sent, and when, is in [`protocol/`](https://github.com/radioboot
   [Navidrome](https://github.com/radiobooth/engineer/blob/main/docs/setup/navidrome.md),
   [Apple Music](https://github.com/radiobooth/engineer/blob/main/docs/setup/apple-music.md),
   [a folder](https://github.com/radiobooth/engineer/blob/main/docs/setup/folder.md).
+- [Music Assistant](https://github.com/radiobooth/engineer/blob/main/docs/setup/music-assistant.md): playing your
+  shows there, from Navidrome or a folder.
 - [Other setups](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md): Linux, Docker, the
   command on a Mac, and what isn't supported yet.
 - [Radio Booth Discord](https://discord.gg/aN2bNKB74y): questions and feedback.

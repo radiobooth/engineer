@@ -16,6 +16,8 @@ for the DJ's breaks first.
 
 Other setups: [Plex](plex.md) · [Apple Music](apple-music.md) · [A folder](folder.md)
 
+Listening with Music Assistant? See [Playing shows in Music Assistant](music-assistant.md).
+
 ## What you need
 
 - **Navidrome 0.58 or later** (older versions and other Subsonic servers work too, with the breaks among your

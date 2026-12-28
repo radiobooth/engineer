@@ -187,7 +187,7 @@ ask to read the script: it can show you the whole show, song by song and break b
 don't like. A few minutes after it sends it, the show arrives like any other, and it's listed on
 your phone's Radio Booth page with your other shows, where you can rate it and flag breaks as usual.
 
-- Shows your assistant makes don't count against your shows. It can make up to 10 a day.
+- On a paid plan, shows your assistant makes count toward your shows for the month. It can make up to 10 a day.
 - As with any show, the computer running Radio Booth needs to be on and awake.
 - A show your assistant leaves unfinished for 3 hours is dropped. You can also cancel it on your phone's
   Radio Booth page, or ask your assistant to.

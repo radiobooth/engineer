@@ -49,6 +49,9 @@ named after it. The DJ's breaks are added to your library (as songs by your DJ, 
 show) from a `Radio Booth` folder in your Music folder. With iCloud Music Library on, the Music app syncs the
 playlist and its breaks to your iPhone and other devices too, so the show plays there as well.
 
+Radio Booth waits for iCloud to have the breaks before it makes the playlist, so a show can take a few
+minutes longer to arrive, and a few more to reach your other devices.
+
 Shows in Apple Music play there, as playlists. Under each show on Radio Booth's page there's **Remove**, which
 takes its playlist and its breaks out of your library, never your own songs. There's no **Make one file**,
 **Copy to a folder**, **Archive** or download to your phone for them: songs added from an Apple Music
@@ -81,6 +84,8 @@ which library a show comes from on your phone.
   in **System Settings > Privacy & Security > Automation**, then click **Check Apple Music again**.
 - **A show plays only the DJ's breaks.** Your songs were taken out of the playlist: authorize this Mac for
   your Apple Account (above), then ask for the show again.
+- **A show is on your Mac but not on your iPhone.** Give it a few minutes. If it still isn't there, add any song to
+  the show's playlist on your Mac (you can take it out again after): that gets the Music app to sync it.
 - **The show stays at "Waiting for your computer".** The Mac is asleep or Radio Booth isn't running: wake it
   and open **Radio Booth** from Applications.
 - Everything else: [If something goes wrong](../getting-started.md#if-something-goes-wrong).

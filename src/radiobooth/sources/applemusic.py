@@ -74,6 +74,11 @@ FILE_PLAYS = {"error"}
 # cloudStatus values of songs only on this Mac (no copy in iCloud to play instead): one of these whose file is
 # missing can't be played at all.
 LOCAL_ONLY = {"", "unknown", "ineligible", "notuploaded", "localonly"}
+# cloudStatus values only songs in iCloud Music Library have: one of these in the library says it's on.
+IN_CLOUD = {"uploaded", "matched", "subscription"}
+# cloudStatus values of a file just added that iCloud doesn't have yet. It reads "unknown" for a minute or
+# two, then "uploaded" (or "matched", or "ineligible" and the like when iCloud won't take it).
+UPLOADING = {"", "unknown", "notuploaded"}
 
 # macOS error numbers osascript reports (in brackets at the end of its message)
 NOT_ALLOWED = -1743  # the listener said no (or hasn't been asked) to Radio Booth controlling Music
@@ -224,6 +229,17 @@ const OPS = {
         if (fatal(e)) throw e;
         return null;
       }
+    });
+  },
+  cloud_status: function (Music, args) {
+    // How iCloud Music Library has these tracks; with no ids, every status in the library, each once.
+    const lib = library(Music);
+    if (!args.ids) {
+      return lib.tracks.cloudStatus().filter(function (s, i, all) { return all.indexOf(s) === i; });
+    }
+    return args.ids.map(function (id) {
+      const track = trackById(lib, id);
+      return track === null ? 'removed' : norm(track.cloudStatus());
     });
   },
   delete_tracks: function (Music, args) {
@@ -454,6 +470,18 @@ class MusicApp:
         if not isinstance(out, list) or len(out) != len(ids):
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (locations).")
         return {i: str(p) for i, p in zip(ids, out, strict=True) if isinstance(p, str) and p}
+
+    def in_cloud(self) -> bool:
+        """Whether iCloud Music Library looks to be on: some song in the library is in it."""
+        out = self.call("cloud_status")
+        return isinstance(out, list) and any(_norm(s) in IN_CLOUD for s in out)
+
+    def uploading(self, ids: list[str]) -> int:
+        """How many of these tracks iCloud Music Library doesn't have yet."""
+        out = self.call("cloud_status", ids=ids)
+        if not isinstance(out, list) or len(out) != len(ids):
+            raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (cloud_status).")
+        return sum(1 for s in out if _norm(s) in UPLOADING)
 
     def delete_tracks(self, ids: list[str]) -> int:
         """Take these tracks out of the library (only ever Radio Booth's own breaks)."""

@@ -10,8 +10,10 @@ Shows in Apple Music are playlists only: songs added from an Apple Music subscri
 may copy or mix, so there's no copy, one file, phone download or archive (engine.PLAYLIST_ONLY).
 
 iCloud Music Library: a playlist that takes a file just added to the library can be cut short a few seconds
-later, until iCloud has the new file. So the breaks go into the library first, the playlist is made a
-little later, and it's checked once more after that and filled again if it came out short.
+later, until iCloud has the new file. And one made while a file in it is still uploading can take hours to
+reach the listener's other devices, where one made after the upload takes minutes (a tester's Mac, macOS
+27.3.1: an upload took about two minutes). So the breaks go into the library first, the playlist is made once
+iCloud has them all, and it's checked once more after that and filled again if it came out short.
 """
 
 from __future__ import annotations
@@ -43,6 +45,8 @@ __all__ = ["show_folder", "shows_here"]  # shared with Plex: a show's breaks fol
 log = logging.getLogger(__name__)
 
 SETTLE_S = 20  # seconds between adding breaks and making the playlist, and again before checking it
+UPLOAD_S = 600  # the longest to wait for iCloud to have a show's breaks before making its playlist anyway
+POLL_S = 10  # seconds between looks at whether it has them
 FILLS = 2  # times a playlist that came out short is filled again
 
 
@@ -88,6 +92,29 @@ def _note(
     os.replace(part, folder / NOTE)
 
 
+def _wait_for_icloud(app: MusicApp, breaks: list[str], settle: float, sleep) -> None:
+    """Wait until iCloud Music Library has these breaks, `settle` seconds at least and about UPLOAD_S at most.
+    With iCloud Music Library off there's nothing to wait for. Not being able to tell never fails a show."""
+    sleep(settle)
+    try:
+        if not breaks or not app.in_cloud():
+            return
+        waited = settle
+        while left := app.uploading(breaks):
+            if waited >= UPLOAD_S:
+                log.warning(
+                    "iCloud Music Library still doesn't have %d of the show's breaks after %d minutes: making"
+                    " the playlist anyway. It may take a while to reach other devices.",
+                    left,
+                    waited // 60,
+                )
+                return
+            sleep(POLL_S)
+            waited += POLL_S
+    except MusicError as e:
+        log.warning("Couldn't check whether iCloud Music Library has the show's breaks: %s", e)
+
+
 def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str, settle: float, sleep):
     """Add a show's breaks (copied to `folder`) to the library and make its playlist, noting each step
     beside the breaks: (breaks noted, the playlist's track ids, its key, its name, the ids left out)."""
@@ -117,7 +144,7 @@ def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str,
     if lost := sorted(bid for bid, pid in found.items() if not pid):
         raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
     if settle:
-        sleep(settle)  # iCloud Music Library takes the new files in before a playlist uses them
+        _wait_for_icloud(app, list(breaks), settle, sleep)
     wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
     # Made empty and noted before it's filled: a playlist an error cuts short is still found.
     key, made_title = app.make_playlist(title)

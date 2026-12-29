@@ -31,6 +31,7 @@ class FakeMusic:
         self.calls: list[tuple[str, dict]] = []
         self.cut_short, self.refused, self.media = cut_short, refused, media
         self.stop_adding: int | None = None  # Music stops answering after adding this many files
+        self.upload_looks = 0  # looks at a new file's cloud status before it says uploaded
         self.n = 0
 
     def _id(self) -> str:
@@ -121,6 +122,14 @@ class FakeMusic:
         rows = [self.tracks[i] for i in playlist["ids"] if i in self.tracks]
         cols = {c: [r.get(c) for r in rows] for c in ("persistentID", "name", "artist", "duration")}
         return {"name": playlist["name"], "tracks": cols}
+
+    def op_cloud_status(self, ids=None):
+        if ids is None:
+            return list({t.get("cloudStatus") for t in self.tracks.values()})
+        if self.upload_looks:
+            self.upload_looks -= 1
+            return ["unknown" for _ in ids]
+        return ["uploaded" for _ in ids]
 
     def op_find_playlists(self, name):
         return [k for k, p in self.playlists.items() if p["name"] == name]
@@ -369,6 +378,53 @@ def test_it_waits_between_adding_breaks_and_making_the_playlist(tmp_path):
     waits = []
     target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=waits.append)
     assert waits == [target.SETTLE_S, target.SETTLE_S]  # before making it, and before checking it
+
+
+def cloud_show(tmp_path, music):
+    """Deliver a show to a Mac with iCloud Music Library on: (what was delivered, the waits)."""
+    dest = tmp_path / "breaks"
+    dest.mkdir()
+    music.song("s1", "One", cloudStatus="matched")
+    music.song("s2", "Two", cloudStatus="subscription")
+    waits = []
+    done = target.deliver(MusicApp(dest, runner=music), make_show(tmp_path), None, dest, sleep=waits.append)
+    return done, waits
+
+
+def test_the_playlist_waits_until_icloud_has_the_breaks(tmp_path):
+    # Made while a break is still uploading, a playlist can take hours to reach the listener's iPhone.
+    music = FakeMusic()
+    music.upload_looks = 3
+    done, waits = cloud_show(tmp_path, music)
+    assert waits == [target.SETTLE_S, *[target.POLL_S] * 3, target.SETTLE_S]
+    ops = [op for op, _ in music.calls]
+    last_look = len(ops) - 1 - ops[::-1].index("cloud_status")
+    assert last_look < ops.index("make_playlist")
+    assert music.calls[last_look][1]["ids"] == list(target._read_note(done.folder)["breaks"])
+
+
+def test_an_upload_that_never_ends_doesnt_hold_the_show_back_for_good(tmp_path, caplog):
+    music = FakeMusic()
+    music.upload_looks = 10_000
+    done, waits = cloud_show(tmp_path, music)
+    assert done.playlist_key in music.playlists and done.left_out == 0
+    assert target.UPLOAD_S <= sum(waits) <= target.UPLOAD_S + target.POLL_S + target.SETTLE_S
+    assert "still doesn't have 2" in caplog.text
+
+
+def test_not_knowing_the_cloud_status_never_fails_a_show(tmp_path):
+    class Unsure(FakeMusic):
+        def op_cloud_status(self, ids=None):
+            raise MusicError("no such detail")
+
+    music = Unsure()
+    done, waits = cloud_show(tmp_path, music)
+    assert done.playlist_key in music.playlists and waits == [target.SETTLE_S, target.SETTLE_S]
+
+
+def test_breaks_icloud_wont_take_arent_waited_for():
+    app = MusicApp(runner=lambda op, args: ["ineligible", "error", "uploaded", "not uploaded", "unknown"])
+    assert app.uploading(["a", "b", "c", "d", "e"]) == 2
 
 
 def test_a_playlist_icloud_cut_short_is_filled_again(tmp_path):

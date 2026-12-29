@@ -1,6 +1,19 @@
+import os
+import tempfile
+from pathlib import Path
+
 import pytest
 
 from radiobooth import update
+
+# No test sees the Radio Booth set up on the computer running it (its saved settings, or the ones in its
+# environment): with those, a test could read, or change, someone's real music library. For the whole run, not
+# only each test: a thread that outlives its test, or a test that undoes its monkeypatches, lands here too.
+for _var in list(os.environ):
+    if _var.startswith(("BOOTH_", "PLEX_", "SUBSONIC_")):
+        del os.environ[_var]
+_run = tempfile.TemporaryDirectory(prefix="radiobooth-tests-", ignore_cleanup_errors=True)
+os.environ["BOOTH_CONFIG"] = str(Path(_run.name) / "config.json")
 
 
 @pytest.fixture(autouse=True)
@@ -15,3 +28,9 @@ def no_github(monkeypatch, tmp_path):
     monkeypatch.setattr(update, "fetch", offline)
     monkeypatch.setattr(update.Updater, "start", lambda self: None)
     monkeypatch.setattr(update, "_latest_file", lambda: tmp_path / "latest.json")
+
+
+@pytest.fixture(autouse=True)
+def no_saved_settings(monkeypatch, tmp_path):
+    """Each test starts with no settings, in its own folder. A test that wants some makes them."""
+    monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "unset" / "config.json"))

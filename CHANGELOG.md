@@ -4,6 +4,12 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.4
+
+- **Apple Music shows reach your iPhone sooner.** A new show could take hours to turn up on your other devices.
+  Radio Booth now waits for iCloud to have the DJ's breaks before it makes the playlist. The show arrives on your
+  Mac a couple of minutes later than before, then should reach your other devices within minutes.
+
 ## 0.6.3
 
 - **Ask whether your copy could be better.** When your AI assistant looks in your library, it now sees what kind

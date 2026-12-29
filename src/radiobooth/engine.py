@@ -621,6 +621,9 @@ def subsonic_station(
     )
 
 
+UNSTICK_EVERY_S = 300  # seconds between looks for Apple Music playlists to get going
+
+
 def applemusic_station(
     settings: dict,
     log: Callable[[str], None],
@@ -698,6 +701,23 @@ def applemusic_station(
         """The one library here, for check-ins (so Booth DJ forgets a choice from an earlier setup)."""
         return {"libraries": applemusic_source.library_names(), "library": applemusic_source.LIBRARY}
 
+    looked: list[float] = []
+
+    def upkeep() -> None:
+        """Get playlists going whose breaks took long to upload (applemusic_target.unstick)."""
+        if looked and time.monotonic() - looked[0] < UNSTICK_EVERY_S:
+            return
+        looked[:] = [time.monotonic()]
+        if not playlist_target.MIXING.acquire(blocking=False):  # the page is removing a show, say
+            return
+        mark(True)
+        try:
+            for title in applemusic_target.unstick(app, dest):
+                log(f"The breaks of {title!r} are in iCloud now: it's on its way to your other devices.")
+        finally:
+            mark(False)
+            playlist_target.MIXING.release()
+
     return Station(  # no one_file: shows in Apple Music are playlists only (PLAYLIST_ONLY)
         catalog=catalog,
         deliver=deliver_show,
@@ -705,6 +725,7 @@ def applemusic_station(
         busy=mark,
         look=look,
         libraries=Libraries(libraries),
+        upkeep=upkeep,
     )
 
 

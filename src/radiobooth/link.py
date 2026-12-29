@@ -349,6 +349,8 @@ class Station:
     # The library's tracks for a collection check (lookup.py): the catalog as a show would read it, but
     # without noting any history (the look sends nothing of it). None: `catalog` is used.
     look: Callable[[], dict] | None = None
+    # Whatever this setup looks after between shows, run after each check-in (it decides if it's time).
+    upkeep: Callable[[], None] | None = None
 
 
 # Shows being sent as one file, across restarts of the check-in loop (which make new Stations).
@@ -678,6 +680,13 @@ def check_in(link: Link, station: Station, backoff: float = 0.0) -> tuple[float,
                     forget(station, show_id)
                 else:
                     station.problems.pop(show_id, None)
+        if station.upkeep:
+            try:
+                station.upkeep()
+            except Exception as e:  # noqa: BLE001 - never in the way of shows
+                if station.problems.get("upkeep") != str(e):
+                    station.problems["upkeep"] = str(e)
+                    station.log(f"{e} (Radio Booth keeps trying; this is logged once)")
         return reply["next_checkin_s"], 0.0
     except LinkError as e:
         if e.status == 401:

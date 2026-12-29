@@ -1166,3 +1166,17 @@ def test_an_archive_booth_dj_refuses_is_reported_failed_once(dj):
     dj.archive_calls.clear()
     dj.archive_replies = {"result": (400, {"error": "No"})}
     assert archive_it(dj, st, "show_b") == [("making", {}), ("result", {"ok": True})]  # not sent twice
+
+
+def test_upkeep_runs_after_a_check_in_and_never_stops_one(dj):
+    logged, ran = [], []
+
+    def upkeep():
+        ran.append(1)
+        raise RuntimeError("Music is busy")
+
+    station = Station(catalog=dict, deliver=str, log=logged.append, upkeep=upkeep)
+    for _ in range(2):
+        wait, backoff = check_in(Link(dj.url, "be_secret"), station)
+        assert wait == 10 and backoff == 0
+    assert len(ran) == 2 and len([x for x in logged if "Music is busy" in x]) == 1

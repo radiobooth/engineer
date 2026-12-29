@@ -32,6 +32,7 @@ class FakeMusic:
         self.cut_short, self.refused, self.media = cut_short, refused, media
         self.stop_adding: int | None = None  # Music stops answering after adding this many files
         self.upload_looks = 0  # looks at a new file's cloud status before it says uploaded
+        self.open = True  # the Music app is running
         self.n = 0
 
     def _id(self) -> str:
@@ -130,6 +131,20 @@ class FakeMusic:
             self.upload_looks -= 1
             return ["unknown" for _ in ids]
         return ["uploaded" for _ in ids]
+
+    def op_running(self):
+        return self.open
+
+    def op_add_last(self, id, track):
+        self._get(id)["ids"].append(track)
+        return True
+
+    def op_drop_last(self, id, track, length):
+        ids = self._get(id)["ids"]
+        if len(ids) != length + 1 or ids[-1] != track:
+            return False
+        ids.pop()
+        return True
 
     def op_find_playlists(self, name):
         return [k for k, p in self.playlists.items() if p["name"] == name]
@@ -410,6 +425,116 @@ def test_an_upload_that_never_ends_doesnt_hold_the_show_back_for_good(tmp_path, 
     assert done.playlist_key in music.playlists and done.left_out == 0
     assert target.UPLOAD_S <= sum(waits) <= target.UPLOAD_S + target.POLL_S + target.SETTLE_S
     assert "still doesn't have 2" in caplog.text
+
+
+def slow_show(tmp_path):
+    """A show whose breaks were still uploading when its playlist was made."""
+    music = FakeMusic()
+    music.upload_looks = 10_000
+    done, _ = cloud_show(tmp_path, music)
+    music.calls.clear()
+    return music, MusicApp(runner=music), done, tmp_path / "breaks"
+
+
+def test_a_playlist_made_mid_upload_is_got_going_once_the_breaks_are_up(tmp_path):
+    music, app, done, dest = slow_show(tmp_path)
+    before = list(music.playlists[done.playlist_key]["ids"])
+    assert target.unstick(app, dest, sleep=no_sleep) == []  # still uploading
+    assert music.playlists[done.playlist_key]["ids"] == before
+    music.upload_looks = 0
+    during = []
+    look = lambda s: during.append((s, list(music.playlists[done.playlist_key]["ids"])))  # noqa: E731
+    assert target.unstick(app, dest, sleep=look) == ["Wipers On"]
+    assert during == [(target.SETTLE_S, [*before, before[0]])]
+    assert music.playlists[done.playlist_key]["ids"] == before and set(before) <= set(music.tracks)
+    note = target._read_note(done.folder)
+    assert "uploading" not in note and "nudge" not in note and note["playlist_key"] == done.playlist_key
+    music.calls.clear()
+    assert target.unstick(app, dest, sleep=no_sleep) == [] and music.calls == []  # once
+
+
+def test_a_nudge_cut_short_is_finished_the_next_time(tmp_path):
+    music, app, done, dest = slow_show(tmp_path)
+    music.upload_looks = 0
+    before = list(music.playlists[done.playlist_key]["ids"])
+
+    def closed(_s):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        target.unstick(app, dest, sleep=closed)
+    assert len(music.playlists[done.playlist_key]["ids"]) == len(before) + 1
+    assert target.unstick(app, dest, sleep=closed) == ["Wipers On"]
+    assert music.playlists[done.playlist_key]["ids"] == before
+
+
+def test_a_playlist_changed_meanwhile_is_left_alone(tmp_path):
+    music, app, done, dest = slow_show(tmp_path)
+    music.upload_looks = 0
+    ids = music.playlists[done.playlist_key]["ids"]
+    target.unstick(app, dest, sleep=lambda s: ids.append("s2"))  # the listener added a song just then
+    assert ids[-1] == "s2" and "uploading" not in target._read_note(done.folder)
+
+
+def test_unsticking_never_opens_music_and_gives_up_in_the_end(tmp_path):
+    music, app, done, dest = slow_show(tmp_path)
+    music.open = False
+    assert target.unstick(app, dest, sleep=no_sleep) == []
+    assert [op for op, _ in music.calls] == ["running"]
+    music.open = True
+    late = target._read_note(done.folder)["uploading"] + target.UNSTICK_S
+    assert target.unstick(app, dest, sleep=no_sleep, now=lambda: late) == []
+    assert "uploading" not in target._read_note(done.folder)
+
+
+def test_a_playlist_deleted_meanwhile_is_forgotten(tmp_path):
+    music, app, done, dest = slow_show(tmp_path)
+    music.upload_looks = 0
+    del music.playlists[done.playlist_key]
+    assert target.unstick(app, dest, sleep=no_sleep) == []
+    assert "uploading" not in target._read_note(done.folder)
+
+
+def test_only_what_was_added_is_dropped_from_a_playlist(tmp_path):
+    if not shutil.which("node"):
+        pytest.skip("node isn't here to run the script")
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        applemusic.SCRIPT
+        + """
+function drop(ids, args) {
+  const gone = [];
+  const tracks = ids.map(function (id, i) { return {persistentID: function () { return id; }, at: i}; });
+  const found = [{tracks: tracks}];
+  const Music = {
+    userPlaylists: {whose: function () { return found; }},
+    delete: function (t) { gone.push(t.at); },
+  };
+  return [OPS.drop_last(Music, args), gone];
+}
+console.log(JSON.stringify([
+  drop(['a', 'b', 'a'], {id: 'p', track: 'a', length: 2}),
+  drop(['a', 'b'], {id: 'p', track: 'a', length: 2}),
+  drop(['a', 'b', 'c'], {id: 'p', track: 'a', length: 2}),
+]));
+"""
+    )
+    got = subprocess.run(["node", str(probe)], capture_output=True, text=True, check=True)
+    assert json.loads(got.stdout) == [[True, [2]], [False, []], [False, []]]
+
+
+def test_the_station_looks_after_slow_uploads_now_and_then(tmp_path, monkeypatch):
+    music, _, done, dest = slow_show(tmp_path)
+    music.upload_looks = 0
+    monkeypatch.setattr(applemusic, "osascript", music)
+    monkeypatch.setattr(target.unstick, "__kwdefaults__", target.unstick.__kwdefaults__ | {"sleep": no_sleep})
+    logged = []
+    station = engine.station({"music_source": "applemusic", "breaks_dir": str(dest)}, logged.append)
+    station.upkeep()
+    assert "on its way to your other devices" in logged[-1]
+    music.calls.clear()
+    station.upkeep()  # not again so soon
+    assert music.calls == []
 
 
 def test_not_knowing_the_cloud_status_never_fails_a_show(tmp_path):

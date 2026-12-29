@@ -34,7 +34,8 @@ On Linux, Radio Booth doesn't update itself (only the Windows and Mac apps do). 
 `booth status` say when a new version is out. To update it, run `uv tool upgrade radiobooth`, then restart it
 (`systemctl --user restart radiobooth` if it starts automatically).
 
-If you say yes to starting automatically, Radio Booth installs a systemd user service called `radiobooth`.
+Radio Booth runs in the background as a systemd user service called `radiobooth`, which setup installs. Its page
+is on that computer only: open Radio Booth from your applications menu, or run `booth app`.
 Check it with `systemctl --user status radiobooth` and read its log with `journalctl --user -u radiobooth`.
 A user service only runs while you're signed in. On a headless machine, let it run without a sign-in:
 
@@ -265,7 +266,7 @@ within a few seconds; there's nothing to restart.
 | Removing them | `booth people remove Sam` |
 | **This computer's name**, **Rename** | `booth rename "Den PC"` |
 
-Updating itself and starting at sign-in are for the Windows and Mac apps. As a command, Radio Booth's log
+Updating itself is for the Windows and Mac apps. As a command, Radio Booth's log
 and `booth status` say when a new version is out: update with `uv tool upgrade radiobooth` (or a new Docker
 image, see [Updating Radio Booth](getting-started.md#updating-radio-booth)), and start it with your system
 (systemd, Docker).

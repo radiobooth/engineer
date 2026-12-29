@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from radiobooth import update
+from radiobooth import autostart, update
 
 # No test sees the Radio Booth set up on the computer running it (its saved settings, or the ones in its
 # environment): with those, a test could read, or change, someone's real music library. For the whole run, not
@@ -34,3 +34,13 @@ def no_github(monkeypatch, tmp_path):
 def no_saved_settings(monkeypatch, tmp_path):
     """Each test starts with no settings, in its own folder. A test that wants some makes them."""
     monkeypatch.setenv("BOOTH_CONFIG", str(tmp_path / "unset" / "config.json"))
+
+
+@pytest.fixture(autouse=True)
+def no_real_service(monkeypatch, tmp_path):
+    """No test touches the systemd service or menu entry of the person running it: a home folder of its own,
+    and no systemd there. One about the service says there is."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setattr(autostart, "available", lambda platform=None: platform in ("win32", "darwin"))
+    monkeypatch.setattr(autostart, "in_service", lambda *a: False)

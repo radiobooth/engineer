@@ -95,11 +95,12 @@ open **System Settings > Privacy & Security**, scroll down, click **Open Anyway*
 confirm with your password. (On macOS 11 or 12 it's **System Preferences > Security & Privacy**.) Radio Booth then
 moves itself into your Applications folder, so you can delete the download, and opens.
 
-**Linux:** run `booth setup` in the terminal. (If it says `booth: command not found`, run
-`uv tool update-shell` and open a new terminal.) It asks everything right there, so go to
-[step 4 on Linux](#step-4-on-linux).
+**Linux:** run `booth app` in the terminal, and leave the terminal open until setup is done. (If it says
+`booth: command not found`, run `uv tool update-shell` and open a new terminal.) On a computer without a desktop,
+say a server you reach over SSH, run `booth setup` instead: it asks the same things right in the terminal
+([more about that](other-setups.md#without-a-browser)).
 
-On Windows and Mac, your browser opens **Radio Booth's page** (this one is on the computer; the Radio Booth page on your phone is the other
+Your browser opens **Radio Booth's page** (this one is on the computer; the Radio Booth page on your phone is the other
 one). That's Radio Booth. There's no other window: Radio Booth runs in the background.
 
 ## 4. Follow the two steps on Radio Booth's page
@@ -124,31 +125,13 @@ page on the computer and click **Connect**. The code works once and lasts 10 min
 
 When both are done, the light at the top of Radio Booth's page turns pink and says **On air**. Radio Booth also sets
 itself to start by itself, in the background, whenever you sign in to the computer. (You can turn that off
-on Radio Booth's page under **Settings**.)
+on Radio Booth's page under **Settings**.) On Linux, it moves to the background at that point: the terminal says
+so, and you can close it.
 
 You can close the browser tab: Radio Booth keeps running. To see Radio Booth's page again, open **Radio Booth** from the
-Start menu (Windows) or from Applications, Launchpad or Spotlight (Mac). On a Mac you may see a note that a
+Start menu (Windows), from Applications, Launchpad or Spotlight (Mac), or from your applications menu (Linux, or
+run `booth app`). On a Mac you may see a note that a
 background item was added; that's Radio Booth, and it's listed under **System Settings > General > Login Items**.
-
-### Step 4 on Linux
-
-`booth setup` asks for the same things, in the terminal:
-
-1. **Where's your music?** Type the number of your setup.
-   - **Plex**: it prints a sign-in link. Open it in a browser on any device, sign in and allow Radio Booth, then
-     pick your music library. With Plex on the same machine, it makes the `Radio Booth` library for the DJ's
-     breaks too ([more about that](other-setups.md#linux)). [More](setup/plex.md)
-   - **A folder**: type your music folder's full path, like `/home/you/Music`, and press Enter to take the shows
-     folder it suggests. [More](setup/folder.md)
-   - **Navidrome**: type its address, a user name and password, and the breaks folder's path.
-     [More](setup/navidrome.md)
-2. **Your Radio Booth account.** On your phone's Radio Booth page, tap **Get a pairing code** and type the code
-   into the terminal.
-3. **Start Radio Booth automatically?** Say yes. Radio Booth then runs in the background, starts whenever you sign
-   in, and you can close the terminal.
-
-`booth status` says how Radio Booth is doing at any time. Where the rest of this guide uses Radio Booth's page on
-the computer, use the `booth` command: [each button as a command](other-setups.md#without-a-browser).
 
 That's it.
 
@@ -166,9 +149,7 @@ it's going, and says where the show is when it arrives:
 | Apple Music | **In Apple Music** | Music, under **Playlists** (on your iPhone too, with iCloud Music Library) |
 | A folder | **In your shows folder** | The new playlist in your shows folder, in your music player |
 
-Radio Booth's page on the computer lists your latest shows too, under **Your shows**, with buttons under each. (On
-Linux, `booth shows` lists them with a number each, and `booth shows remove 1`, `copy 1`, `file 1` and `archive 1`
-do the same for show 1.)
+Radio Booth's page on the computer lists your latest shows too, under **Your shows**, with buttons under each:
 
 - **Remove** deletes the show's playlist and its DJ breaks. Your own songs are never touched.
 - **Copy to a folder** copies the show's songs and breaks into a folder of their own, numbered in order, and
@@ -392,7 +373,7 @@ The full details are in [`protocol/`](../protocol/).
 
 ## If something goes wrong
 
-Open **Radio Booth** (Start menu, or Applications on a Mac) to see Radio Booth's page. The box at the top says what
+Open **Radio Booth** (Start menu, Applications on a Mac, your applications menu on Linux) to see Radio Booth's page. The box at the top says what
 Radio Booth is doing and, if something needs you, what to do.
 
 - **The show stays at "Waiting for your computer".** Radio Booth isn't running, or the computer is asleep.

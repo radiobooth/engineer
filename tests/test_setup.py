@@ -308,8 +308,8 @@ def test_autostart_files(tmp_path, monkeypatch):
 
     autostart.install("linux", tmp_path, run=lambda *a, **k: ran.append(a[0]))
     unit = (tmp_path / ".config/systemd/user/radiobooth.service").read_text()
-    assert 'ExecStart="C:\\Users\\Al\\Downloads\\booth.exe" run' not in unit and "run" in unit
-    assert ran[-1][-1] == "radiobooth.service"
+    assert "ExecStart=C:\\Users\\Al\\Downloads\\booth.exe app --background\n" in unit  # the page runs too
+    assert ran[-1] == ["systemctl", "--user", "restart", "radiobooth.service"]
 
 
 def test_commands_read_settings_saved_by_setup(tmp_path, monkeypatch, capsys):

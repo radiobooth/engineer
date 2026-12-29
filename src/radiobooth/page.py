@@ -413,8 +413,8 @@ LOCKED = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Radio Booth</title><link rel="icon" href="{FAVICON}"><style>{STYLE}</style></head>
 <body><main><header>{MARK}<h1>Radio Booth</h1></header><section><h2>Open Radio Booth from your computer</h2>
-<p>This page only opens from the Radio Booth app. Open <b>Radio Booth</b> from the Start menu (Windows) or
-Applications (Mac), and it brings you back here.</p></section></main></body></html>
+<p>This page only opens from the Radio Booth app. Open <b>Radio Booth</b> from the Start menu (Windows),
+Applications (Mac) or your applications menu (Linux), and it brings you back here.</p></section></main></body></html>
 """
 
 SCRIPT = r"""
@@ -558,7 +558,7 @@ function render(s) {
   if (e.last_checkin) meta.push("Checked in " + ago(e.last_checkin));
   if (e.last_show) meta.push("Last show: " + e.last_show.playlist + ", " + ago(e.last_show.at));
   $("status-meta").textContent = meta.join(" · ");
-  const where = s.platform === "win32" ? " from the Start menu" : s.platform === "darwin" ? " from Applications" : "";
+  const where = fromWhere(s.platform);
   $("keeps-running").textContent = "You can close this page. Radio Booth keeps running in the background; open Radio Booth" +
     where + " to come back here.";
   show($("keeps-running"), e.state !== "stopped");
@@ -779,7 +779,7 @@ function render(s) {
   $("log").textContent = e.log.join("\n") || "Nothing yet.";
   // Only the text changes: the link stays put, so it keeps focus and clicks across refreshes.
   $("footer").classList.remove("hidden");
-  $("footer-text").textContent = s.restarting ? "Radio Booth is starting again with the new version..." : "Radio Booth " + s.version + " · this page is only on this computer · ";
+  $("footer-text").textContent = s.restarting === "background" ? "Radio Booth is moving to the background..." : s.restarting ? "Radio Booth is starting again with the new version..." : "Radio Booth " + s.version + " · this page is only on this computer · ";
   $("terms").classList.toggle("hidden", !!s.restarting);
   $("source").classList.toggle("hidden", !!s.restarting);
   $("licenses").classList.toggle("hidden", !!s.restarting);
@@ -819,6 +819,11 @@ function newVersion(version) {
   return false;
 }
 
+function fromWhere(platform) {
+  return platform === "win32" ? " from the Start menu" : platform === "darwin" ? " from Applications"
+    : " from your applications menu (or run booth app in a terminal)";
+}
+
 function showOff() {
   // Nothing on the page works while Radio Booth is off, so show only that, and how to turn it on again.
   // The page keeps checking: it comes back by itself when Radio Booth does.
@@ -828,9 +833,12 @@ function showOff() {
   $("light").classList.remove("on");
   const restarting = last && last.restarting;
   const p = last ? last.platform : "";
-  const where = p === "win32" ? " from the Start menu" : p === "darwin" ? " from Applications" : "";
-  $("off-title").textContent = restarting ? "Radio Booth is updating" : "Radio Booth is off";
-  $("off-text").textContent = restarting
+  const where = fromWhere(p);
+  $("off-title").textContent = restarting === "background" ? "Radio Booth is moving to the background"
+    : restarting ? "Radio Booth is updating" : "Radio Booth is off";
+  $("off-text").textContent = restarting === "background"
+    ? "It keeps running there, so you can close the terminal. This page comes back by itself in a moment."
+    : restarting
     ? "It's starting again with the new version. This page comes back by itself in a moment."
     : "Shows you ask for wait until it's on again. To turn it on, open Radio Booth" + where +
       ". This page comes back by itself.";

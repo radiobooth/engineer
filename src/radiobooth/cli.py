@@ -560,6 +560,18 @@ def run(args: argparse.Namespace) -> int:
     from radiobooth.link import Link, LinkError, wait_sending
     from radiobooth.link import run_all as run_desks
 
+    if not args.once and sys.platform.startswith("linux"):
+        from radiobooth import autostart, web
+
+        # The service as an older version set it up, just updated: it runs the app now, with its page.
+        if autostart.in_service() and autostart.outdated():
+            try:
+                autostart.update_service()
+            except OSError as e:
+                print(f"booth run: couldn't change the service to run the page ({e}).", file=sys.stderr)
+            else:
+                return web.main(getattr(args, "name", None), background=True)
+
     lookup.ANSWERING = not args.once  # one check-in and out: no time to answer a collection check
     settings = config.load()
     if not settings.get("device_token"):

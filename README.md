@@ -24,7 +24,7 @@ Pick one:
 | You have | Install |
 | --- | --- |
 | A **Windows PC** or a **Mac** | [The app](#windows-or-mac-the-app) (recommended) |
-| **Linux**, or you'd like a command | [`uv tool install radiobooth`](#linux-or-the-command-line) |
+| **Linux**, or you'd like a command | [`uv tool install radiobooth`](#linux-or-the-command-line) (recommended on Linux) |
 | A **NAS** or server that runs **Docker** | [`ghcr.io/radiobooth/engineer`](#docker-for-example-on-a-nas) |
 
 Run it on the computer with your music, or on any computer at home that can reach it (a NAS, a media PC).
@@ -47,7 +47,13 @@ every step, browser warnings included.
 
 ### Linux, or the command line
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+Get [uv](https://docs.astral.sh/uv/getting-started/installation/) if you don't have it:
+
+```sh
+curl -LsSf https://astral.sh/uv/install.sh | sh
+```
+
+Then, in a new terminal:
 
 ```sh
 uv tool install radiobooth
@@ -63,8 +69,9 @@ Installed this way, Radio Booth doesn't update itself (only the apps do): its lo
 when a new version is out. Update with `uv tool upgrade radiobooth`, then start it again.
 
 On Linux, setup can install a systemd user service, `radiobooth`, so Radio Booth starts by itself. See
-[Linux](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#linux) for running it on a headless
-machine and for Plex on the same machine.
+the [getting started guide](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md) for every
+step, and [More about Linux](https://github.com/radiobooth/engineer/blob/main/docs/other-setups.md#linux) for
+running it on a headless machine and for Plex on the same machine.
 
 ### Docker, for example on a NAS
 

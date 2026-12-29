@@ -20,10 +20,10 @@ Listening with Music Assistant? See [Playing shows in Music Assistant](music-ass
 
 - **A folder of music files**: MP3, FLAC, Ogg, Opus, M4A, WMA, WAV or AIFF, tagged with at least a title and
   an artist. It can be on this computer or shared from a NAS or another computer at home.
-- **A music player that opens playlists**: foobar2000, MusicBee, VLC, Winamp, Music on a Mac, and most
+- **A music player that opens playlists**: foobar2000, MusicBee, VLC, Winamp, Strawberry, Music on a Mac, and most
   others.
-- **A Windows PC or Mac to run Radio Booth.** Radio Booth can also run on Linux or in Docker, for example on
-  the NAS: see [Other setups](../other-setups.md).
+- **A Windows PC, Mac or Linux computer to run Radio Booth.** Radio Booth can also run in Docker, for example on
+  the NAS: see [Other setups](../other-setups.md#docker-for-example-on-a-nas).
 
 Radio Booth only reads your music: it never changes, moves, renames or uploads it.
 
@@ -39,7 +39,7 @@ time (tens of minutes for tens of thousands of songs); after that Radio Booth on
 changed. You can pair your phone meanwhile. Radio Booth's page then shows what it found: how much of your
 music is tagged, how many songs it can use, and how many files it left out and why, with a few examples.
 
-In a terminal, `booth setup --folder MUSIC --shows SHOWS` does the same, and `booth scan MUSIC` prints the
+On Linux, or in a terminal anywhere, `booth setup --folder MUSIC --shows SHOWS` does the same, and `booth scan MUSIC` prints the
 same report; add `--examples 100` to list more of the files.
 
 ## Music on a NAS or another computer

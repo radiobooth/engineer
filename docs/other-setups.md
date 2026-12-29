@@ -5,11 +5,11 @@
 
 # Other ways to set up Radio Booth
 
-[Getting started](getting-started.md) covers the usual setups: Radio Booth runs on a Windows PC or Mac, either the
-one with your music or another one on your home network that reaches it (a NAS, a media PC). This page covers
+[Getting started](getting-started.md) covers the usual setups: Radio Booth runs on a Windows PC, Mac or Linux
+computer, either the one with your music or another one on your home network that reaches it (a NAS, a media PC). This page covers
 the rest:
 
-- [Linux](#linux)
+- [More about Linux](#linux): running without a sign-in, the log, Plex on the same machine
 - [Docker, for example on a NAS](#docker-for-example-on-a-nas), including
   [Synology](#on-a-synology-nas-with-container-manager) and
   [moving from another computer](#moving-radio-booth-from-another-computer)
@@ -22,21 +22,15 @@ the rest:
 Plex or your music on a different computer from Radio Booth? That's in Getting started now:
 [Music on another computer](getting-started.md#music-on-another-computer).
 
-## Linux
+<a id="linux"></a>
 
-There's no double-click app for Linux yet; Radio Booth installs as a command. You need
-[uv](https://docs.astral.sh/uv/getting-started/installation/), then:
+## More about Linux
 
-```sh
-uv tool install radiobooth
-booth setup
-```
+Installing and setting up Radio Booth on Linux is in
+[Getting started](getting-started.md#2-get-radio-booth-on-the-computer-with-your-music), with Windows and Mac.
+This is the rest.
 
-`booth setup` is the same guided setup as the apps: it asks whether your music is in Plex or in a folder
-of music files (for Plex it prints a sign-in link to open in any browser), asks a few questions, and pairs
-with your Radio Booth account.
-
-Installed this way, Radio Booth doesn't update itself (only the Windows and Mac apps do). Its log and
+On Linux, Radio Booth doesn't update itself (only the Windows and Mac apps do). Its log and
 `booth status` say when a new version is out. To update it, run `uv tool upgrade radiobooth`, then restart it
 (`systemctl --user restart radiobooth` if it starts automatically).
 
@@ -56,8 +50,8 @@ works (you can't write next to your music), setup says so; then make the library
 can read and you can write to, as in [the Plex side](setup/plex.md#plex-on-a-nas-or-another-computer), and run
 setup again.
 
-**Plex on another machine.** Mount the shared folder first, permanently (an `/etc/fstab` entry for SMB or
-NFS, not a desktop file-manager mount, which goes away when you sign out). Then follow
+**Plex on another machine.** [Mount the shared folder](getting-started.md#mount-a-shared-folder-on-linux) first,
+permanently (SMB as described there, or NFS). Then follow
 [Plex on another computer](setup/plex.md#plex-on-a-nas-or-another-computer) and give setup the mounted path.
 
 ## Docker, for example on a NAS

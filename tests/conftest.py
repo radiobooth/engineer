@@ -41,6 +41,7 @@ def no_real_service(monkeypatch, tmp_path):
     """No test touches the systemd service or menu entry of the person running it: a home folder of its own,
     and no systemd there. One about the service says there is."""
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
-    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    for var in ("XDG_CONFIG_HOME", "XDG_DATA_HOME"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.setattr(autostart, "available", lambda platform=None: platform in ("win32", "darwin"))
     monkeypatch.setattr(autostart, "in_service", lambda *a: False)

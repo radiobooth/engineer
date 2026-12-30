@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -190,19 +191,36 @@ def mac_plist(cmd: list[str], log: Path) -> str:
 """
 
 
-def _config_line() -> str:
-    """For the service: which settings file to use, when it isn't the usual one ($BOOTH_CONFIG)."""
-    named = os.environ.get("BOOTH_CONFIG")
-    if not named:
-        return ""
-    path = str(Path(named).expanduser().absolute())
-    path = path.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%")
-    return f'Environment="BOOTH_CONFIG={path}"\n'
+def _config_file(home: Path) -> str | None:
+    """This Booth's settings file when it isn't the usual one ($BOOTH_CONFIG, $XDG_CONFIG_HOME): a service or
+    a menu entry has to be told, since neither sees what a terminal's shell sets."""
+    from radiobooth import config
+
+    ours = config.path().expanduser().absolute()
+    return None if ours == home / ".config" / "radiobooth" / "config.json" else str(ours)
+
+
+def other_settings(home: Path | None = None) -> bool:
+    """Whether this is a Booth beside the usual one: settings of its own, and not what the service runs."""
+    home = home or Path.home()
+    return _config_file(home) is not None and not service_here(home)
+
+
+def _systemd_quoted(text: str) -> str:
+    text = text.replace("%", "%%")
+    if re.fullmatch(r"[\w./@:+=%-]+", text):
+        return text
+    return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _config_line(home: Path) -> str:
+    file = _config_file(home)
+    return f"Environment={_systemd_quoted(f'BOOTH_CONFIG={file}')}\n" if file else ""
 
 
 def systemd_unit(cmd: list[str], env: str = "") -> str:
     """The service that runs Booth; `env`: a line for its environment (`_config_line`)."""
-    exe = " ".join(f'"{c}"' if " " in c else c for c in [*cmd, *APP_ARGS]).replace("%", "%%")
+    exe = " ".join(_systemd_quoted(c) for c in [*cmd, *APP_ARGS])
     return f"""[Unit]
 Description=Radio Booth (Booth Engineer)
 After=network-online.target
@@ -245,9 +263,46 @@ def in_service(cgroup: Path = Path("/proc/self/cgroup")) -> bool:
 
 def service_here(home: Path | None = None) -> bool:
     """Linux: whether there's a service, and it runs Booth with the same settings file as this process."""
-    text = _read(_unit_path(home or Path.home()))
-    ours = _config_line()
-    return bool(text) and (ours in text if ours else "BOOTH_CONFIG=" not in text)
+    home = home or Path.home()
+    lines = _read(_unit_path(home)).splitlines()
+    ours = _config_line(home).strip()
+    if in_service():
+        return bool(lines)
+    return ours in lines if ours else bool(lines) and not any("BOOTH_CONFIG=" in line for line in lines)
+
+
+def _changed_by_hand(unit: str) -> bool:
+    """Whether a service isn't as Radio Booth writes it: one somebody changed is theirs, and is kept."""
+
+    def rest(text: str) -> list[str]:
+        ours = ("ExecStart=", "Environment=BOOTH_CONFIG=", 'Environment="BOOTH_CONFIG=')
+        return [line for line in text.splitlines() if line and not line.startswith(ours)]
+
+    return bool(unit) and rest(unit) != rest(systemd_unit(["booth"]))
+
+
+def _ours_to_change(home: Path) -> None:
+    """There's one service; it may run another Booth here, with settings of its own. That one's stays."""
+    if not _unit_path(home).exists() or service_here(home):
+        return
+    # Older versions' services weren't told about settings kept elsewhere, and ran a Booth never set up.
+    usual = home / ".config" / "radiobooth" / "config.json"
+    if "BOOTH_CONFIG=" in _read(_unit_path(home)) or '"device_token"' in _read(usual):
+        raise OSError("another Radio Booth on this computer, with settings of its own, starts at sign-in")
+
+
+def service_has_page(home: Path | None = None) -> bool:
+    """Whether the service runs the app: one changed by hand may still say `booth run`, which has no page."""
+    lines = _read(_unit_path(home or Path.home())).splitlines()
+    return any(line.startswith("ExecStart=") and " app" in line for line in lines)
+
+
+def service_running(run=subprocess.run) -> bool:
+    try:
+        done = run(["systemctl", "--user", "is-active", "--quiet", f"{NAME}.service"], capture_output=True)
+    except OSError:
+        return False
+    return done.returncode == 0
 
 
 def start_service(run=subprocess.run) -> None:
@@ -283,6 +338,8 @@ def menu_entry(home: Path | None = None, cmd: list[str] | None = None) -> None:
             arg = arg.replace(c, "\\" + c)
         return '"' + arg.replace("\\", "\\\\").replace("%", "%%") + '"'
 
+    file = _config_file(home)
+    run = [*(["env", f"BOOTH_CONFIG={file}"] if file else []), *cmd, "app"]
     entry = data / "applications" / f"{NAME}.desktop"
     entry.parent.mkdir(parents=True, exist_ok=True)
     entry.write_text(
@@ -292,7 +349,7 @@ def menu_entry(home: Path | None = None, cmd: list[str] | None = None) -> None:
         "Comment=Radio shows from your own music\n"
         # TryExec: no entry in the menu once Radio Booth has been uninstalled
         f"TryExec={cmd[0]}\n"
-        f"Exec={' '.join(quoted(c) for c in [*cmd, 'app'])}\n"
+        f"Exec={' '.join(quoted(c) for c in run)}\n"
         f"Icon={icon}\n"
         "Terminal=false\n"
         "Categories=AudioVideo;Audio;\n",
@@ -304,6 +361,7 @@ def desktop_env(run=subprocess.run) -> dict[str, str]:
     """Linux: the desktop's environment as systemd knows it now. The service can start before the desktop
     does, and then has no idea of the screen that opening a folder takes."""
     keys = ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "DBUS_SESSION_BUS_ADDRESS", "XDG_CURRENT_DESKTOP")
+    keys += ("KDE_SESSION_VERSION", "KDE_FULL_SESSION")  # xdg-open picks KDE's opener by these
     try:
         out = run(["systemctl", "--user", "show-environment"], capture_output=True, text=True, timeout=5)
     except (OSError, subprocess.SubprocessError):
@@ -342,8 +400,8 @@ def installed(platform: str = sys.platform, home: Path | None = None) -> bool:
         return (startup / "Radio Booth.lnk").exists() or (startup / "Radio Booth.cmd").exists()
     if platform == "darwin":
         return _mac_paths(home)[0].exists()
-    unit = _unit_path(home)  # and enabled: `systemctl --user disable` leaves the file
-    return unit.exists() and os.path.lexists(unit.parent / "default.target.wants" / unit.name)
+    unit = _unit_path(home)  # for this Booth, and enabled: `systemctl --user disable` leaves the file
+    return service_here(home) and os.path.lexists(unit.parent / "default.target.wants" / unit.name)
 
 
 def outdated(platform: str = sys.platform, home: Path | None = None) -> bool:
@@ -358,14 +416,9 @@ def outdated(platform: str = sys.platform, home: Path | None = None) -> bool:
         except OSError:
             return False
 
-    # Only the service as Radio Booth wrote it: one somebody changed by hand is theirs.
-    def split(unit: str) -> tuple[str, list[str]]:
-        lines = unit.splitlines()
-        exe = next((line for line in lines if line.startswith("ExecStart=")), "")
-        return exe, [line for line in lines if line != exe]
-
-    exe, rest = split(_read(_unit_path(home)))
-    return exe.endswith(" run") and rest == split(systemd_unit(["booth"]))[1]
+    unit = _read(_unit_path(home))
+    exe = next((line for line in unit.splitlines() if line.startswith("ExecStart=")), "")
+    return exe.endswith(" run") and not _changed_by_hand(unit)
 
 
 def start_menu(home: Path | None = None, cmd: list[str] | None = None, make=None) -> None:
@@ -419,16 +472,22 @@ def install(
             app_home(platform, home).unlink(missing_ok=True)
             done += " To see its page, open Radio Booth from your Applications folder."
         return done
+    _ours_to_change(home)
     unit = _unit_path(home)
+    before = _read(unit)
     unit.parent.mkdir(parents=True, exist_ok=True)
-    unit.write_text(systemd_unit(cmd, _config_line()), encoding="utf-8")
+    if not _changed_by_hand(before):
+        unit.write_text(systemd_unit(cmd, _config_line(home)), encoding="utf-8")
     try:
         checked(run, ["systemctl", "--user", "daemon-reload"])
         checked(run, ["systemctl", "--user", "enable", f"{NAME}.service"])
         if start:
             start_service(run)  # picks up new settings too
-    except OSError:  # no systemd for this user, say: leave nothing behind that looks set up
-        remove(platform, home, run)
+    except OSError:  # no systemd for this user here, say: leave it as it was
+        if before:
+            unit.write_text(before, encoding="utf-8")
+        else:
+            remove(platform, home, run)
         raise
     with contextlib.suppress(OSError):
         menu_entry(home, cmd)
@@ -456,9 +515,11 @@ def remove(platform: str = sys.platform, home: Path | None = None, run=subproces
         return (
             "Radio Booth won't start by itself any more. Open Radio Booth from Applications when you want it."
         )
+    _ours_to_change(home)
     with contextlib.suppress(OSError):
         run(["systemctl", "--user", "disable", f"{NAME}.service"], capture_output=True)
-    _unit_path(home).unlink(missing_ok=True)
+    if not _changed_by_hand(_read(_unit_path(home))):
+        _unit_path(home).unlink(missing_ok=True)
     return (
         "Radio Booth won't start by itself any more. Open Radio Booth from your applications menu, or run "
         "`booth app`, when you want it."

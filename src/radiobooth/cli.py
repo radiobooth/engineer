@@ -433,7 +433,7 @@ def delivery_settings(command: str, library: str | None, dest: str | None):
     if missing:
         print(f"booth {command}: missing {', '.join(missing)}. Run `booth setup` first.", file=sys.stderr)
         return None
-    if not Path(dest).is_dir():
+    if not os.path.isdir(dest):
         print(f"booth {command}: {dest} isn't a folder here (is the share mounted?).", file=sys.stderr)
         return None
     return url, token, library, dest
@@ -456,7 +456,7 @@ def deliver(args: argparse.Namespace) -> int:
             return 1
         server = engine.music_server(saved)
         dest = Path(args.dest or found["dest"]).expanduser()
-        if not dest.is_dir():
+        if not os.path.isdir(dest):
             print(f"booth deliver: {dest} isn't a folder here (is the share mounted?).", file=sys.stderr)
             return 1
         try:
@@ -583,7 +583,7 @@ def run(args: argparse.Namespace) -> int:
         return NEEDS_SETUP
     # A folder that isn't there yet (a share mounted a moment after a NAS starts its containers) is waited
     # for below, as it is while Booth runs; only a single check-in gives up at once.
-    absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
+    absent = next((f for f in folders if not os.path.isdir(os.path.expanduser(f))), None)
     if absent and args.once:
         print(f"booth run: {absent} isn't a folder here (is the drive or share connected?).", file=sys.stderr)
         return NEEDS_SETUP
@@ -679,7 +679,7 @@ def folders_there(settings: dict, log, wait=None) -> dict:
     while True:
         settings = load_or(settings)
         folders = engine.needs(settings)[2]
-        absent = next((f for f in folders if f and not Path(f).expanduser().is_dir()), None)
+        absent = next((f for f in folders if f and not os.path.isdir(os.path.expanduser(f))), None)
         if engine.ready(settings) and not absent:
             return settings
         what = (

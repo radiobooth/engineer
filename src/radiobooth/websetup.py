@@ -399,6 +399,7 @@ class WebSetup:
                     f"folder ({e.strerror or e}). In Plex, point the library at a folder that exists, then"
                     " try again."
                 ) from None
+            ob.check_writable(path)
             self._save_plex(path)
         elif breaks is None:
             raise SetupError(

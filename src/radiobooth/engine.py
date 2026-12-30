@@ -42,6 +42,34 @@ def setting(settings: dict, env: str, key: str) -> str | None:
     return os.environ.get(env) or settings.get(key) or None
 
 
+# Settings the environment can give, and the name each is saved under.
+FROM_ENV = {
+    "BOOTH_SOURCE": "music_source",
+    "BOOTH_MUSIC_LIBRARY": "music_library",
+    "BOOTH_BREAKS_LIBRARY": "breaks_library",
+    "BOOTH_BREAKS_DIR": "breaks_dir",
+    "BOOTH_MUSIC_FOLDER": "music_folder",
+    "BOOTH_SHOWS_FOLDER": "shows_folder",
+    "PLEX_URL": "plex_url",
+    "PLEX_TOKEN": "plex_token",
+    "SUBSONIC_URL": "subsonic_url",
+    "SUBSONIC_USER": "subsonic_user",
+    "SUBSONIC_PASSWORD": "subsonic_password",
+}
+
+
+def only_in_env(settings: dict) -> list[str]:
+    """The variables this Booth's settings come from that aren't saved: a service wouldn't have them. Only
+    those its kind of setup reads: a $PLEX_TOKEN there for something else doesn't matter to a folder."""
+    if folder_mode(settings):
+        used = ("BOOTH_SOURCE", "BOOTH_MUSIC_FOLDER", "BOOTH_SHOWS_FOLDER")
+    else:
+        server = "SUBSONIC_" if subsonic_mode(settings) else "PLEX_"
+        names = ("BOOTH_SOURCE", "BOOTH_MUSIC_LIBRARY", "BOOTH_BREAKS_LIBRARY", "BOOTH_BREAKS_DIR")
+        used = (*names, *(v for v in FROM_ENV if v.startswith(server)))
+    return [v for v in used if os.environ.get(v) and os.environ[v] != settings.get(FROM_ENV[v])]
+
+
 def delivery_settings(settings: dict) -> tuple[dict, list[str]]:
     """What delivering into Plex needs, and the names of what's missing."""
     found = {
@@ -1273,7 +1301,7 @@ class Engine:
                 if stop.wait(WATCH_S):
                     break
                 continue
-            absent = next((f for f in folders if not Path(f).expanduser().is_dir()), None)
+            absent = next((f for f in folders if not os.path.isdir(os.path.expanduser(f))), None)
             if absent:
                 self.log(f"The folder {absent} isn't there (is the drive or share connected?).")
                 self.state = NEEDS_FOLDER
@@ -1282,7 +1310,7 @@ class Engine:
                 while waited < self._retry_s and not stop.wait(WATCH_S):
                     waited += WATCH_S
                     now = self._load_or(settings)
-                    if wiring(now) != before or Path(absent).expanduser().is_dir():
+                    if wiring(now) != before or os.path.isdir(os.path.expanduser(absent)):
                         break
                 continue
             if self.state in (NOT_SET_UP, NEEDS_FOLDER):  # set up (or plugged in) meanwhile: read it now

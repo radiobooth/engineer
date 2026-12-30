@@ -560,7 +560,7 @@ _scanning = threading.Lock()  # one scan at a time: a second one waits, then fin
 def music_root(folder: str | Path) -> Path:
     """The music folder as the index knows it."""
     folder = Path(folder).expanduser().resolve()
-    if not folder.is_dir():
+    if not os.path.isdir(folder):
         raise FileNotFoundError(f"No folder at {folder}")
     return folder
 

@@ -137,8 +137,11 @@ def open_folder(path: Path, platform: str = sys.platform, popen=subprocess.Popen
         elif platform == "darwin":
             popen(["open", str(path)], close_fds=True)
         else:
-            env = autostart.desktop_env() if autostart.in_service() else {}
-            popen(["xdg-open", str(path)], close_fds=True, env={**os.environ, **env})
+            cmd, env = ["xdg-open", str(path)], {}
+            if autostart.in_service():  # out of the service, whose end would close the file manager too
+                cmd = ["systemd-run", "--user", "--scope", "--quiet", *cmd]
+                env = autostart.desktop_env()
+            popen(cmd, close_fds=True, env={**os.environ, **env})
 
 
 # What App's messages tell the person to do next, on the page or (`booth` commands) in a terminal.
@@ -185,7 +188,10 @@ class App:
         )
         self.quit = threading.Event()
         self.restarting: bool | str = False  # "background": the Linux service is taking over
-        self.hand_over = False  # once this ends, start the Linux service in its place
+        self.hand_over: object | None = None  # the Linux service takes over once nothing is under way here
+        self._leaving = threading.Lock()
+        settings = config.load()
+        self._was_ready = music_ready(settings) and bool(settings.get("device_token"))
         self._named = -float("inf")  # when the shows list last asked for the account's name (monotonic)
         self._paired = 0  # counts pairings, so a name asked for before the latest one isn't kept
         self.copy: dict | None = None  # the latest show copied to a folder: how it's going, or how it went
@@ -209,29 +215,60 @@ class App:
         if music_ready(settings) and settings.get("device_token"):
             if not settings.get("set_up_once"):
                 config.update({"set_up_once": True})
-                if autostart.available(self.platform) and not autostart.installed(self.platform):
+                # On Linux, not where Booth was set up before this: `booth setup` asked about it there.
+                asked = self._was_ready and self.platform not in ("win32", "darwin")
+                if (
+                    autostart.available(self.platform)
+                    and not autostart.installed(self.platform)
+                    and not asked
+                ):
                     # Recommended, and what testers expect: shows arrive without opening anything.
-                    with contextlib.suppress(OSError):
+                    try:
                         self.engine.log(self.start_at_sign_in())
-            if not self.hand_over:
-                self.engine.start()
+                    except OSError as e:
+                        self.engine.log(
+                            f"Couldn't set Radio Booth to start when you sign in ({e}). Leave it "
+                            "open: it stops when it's closed."
+                        )
+            self.engine.start()
 
     def start_at_sign_in(self) -> str:
         """Set Booth to start at sign-in. On Linux that's a service, which also takes over from this Booth
         (unless this is it): one started in a terminal would stop when that's closed."""
         if self.platform in ("win32", "darwin"):
             return autostart.install(self.platform)
+        in_service = autostart.in_service()
+        if not in_service and (names := engine.only_in_env(config.load())):
+            raise OSError(f"it's set up with {', '.join(names)}, which only this terminal has")
         said = autostart.install(self.platform, start=False)
-        if not autostart.in_service() and not self.hand_over:
-            self.hand_over, self.restarting = True, "background"
+        if in_service:
+            return said
+        if not self.hand_over:
+            self.hand_over = asked = object()
+            threading.Thread(target=self._leave, args=(asked,), name="booth-hand-over", daemon=True).start()
+        return (
+            "Radio Booth will start each time you sign in. It moves to the background as soon as nothing is "
+            "under way here: leave the terminal open until it says so."
+        )
 
-            def leave() -> None:
-                time.sleep(1)  # answer the page first
-                self.engine.stop(wait=None)  # any show in hand is delivered first
+    def _leave(self, asked: object, pause: float = 1) -> None:
+        """Hand over to the service once nothing is under way: a first read of a big music folder, a show on
+        its way or being copied. Until then Booth carries on here. Off again meanwhile: it just stays."""
+        with self._leaving:  # one at a time: off and on again asks anew
+            time.sleep(pause)  # answer the page first
+            while self.hand_over is asked and (
+                self.engine.busy or (self.copy and not self.copy.get("finished"))
+            ):
+                time.sleep(pause)
+            if self.hand_over is not asked or self.quit.is_set():
+                return
+            self.restarting = "background"
+            self.engine.stop(wait=None)
+            if self.hand_over is asked:
                 self.quit.set()
-
-            threading.Thread(target=leave, name="booth-hand-over", daemon=True).start()
-        return said
+            else:  # changed their mind at the last moment
+                self.restarting = False
+                self.engine.start()
 
     def restart(self) -> None:
         """After an update: start the new version and stop this one, once any show in hand is delivered."""
@@ -280,6 +317,7 @@ class App:
             "autostart": {
                 "available": autostart.available(self.platform),
                 "on": autostart.installed(self.platform),
+                "moving": bool(self.hand_over),
             },
             "restarting": self.restarting,
             "copy": self.copy,
@@ -816,7 +854,13 @@ class App:
             return self.pair_choice(str(body.get("choice", "")))
         elif action == "autostart":
             try:
-                said = self.start_at_sign_in() if body.get("on") else autostart.remove(self.platform)
+                if body.get("on"):
+                    said = self.start_at_sign_in()
+                    if self.hand_over:
+                        self.engine.log(said)
+                else:
+                    said = autostart.remove(self.platform)
+                    self.hand_over = None
             except OSError as e:
                 raise SetupError(f"Couldn't change that ({e}).") from None
             return {"said": said}
@@ -829,6 +873,7 @@ class App:
         elif action == "restart_engine":
             self.engine.start()
         elif action == "quit":
+            self.hand_over = None
             threading.Timer(0.5, self.quit.set).start()  # answer the page first
         else:
             raise SetupError("Radio Booth doesn't know that button.")
@@ -980,6 +1025,9 @@ def notice(text: str, platform: str = sys.platform) -> None:
             import ctypes
 
             ctypes.windll.user32.MessageBoxW(None, text, "Radio Booth", 0x40)  # MB_ICONINFORMATION
+    elif platform.startswith("linux") and not sys.stderr.isatty():  # opened from the applications menu
+        with contextlib.suppress(OSError):
+            subprocess.Popen(["notify-send", "--app-name=Radio Booth", "Radio Booth", text], close_fds=True)
 
 
 def open_running(open_browser: Callable[[str], bool], wait_s: float = 15) -> bool:
@@ -1010,11 +1058,11 @@ def open_service(open_browser: Callable[[str], bool]) -> bool:
     try:
         if autostart.outdated():  # it runs without the page, as older versions set it up
             autostart.update_service()
-            autostart.start_service()
-        elif config.is_locked(config.path().parent / "run.lock"):
-            return False  # running already, as the service or not: the usual way finds its page
-        else:
-            autostart.start_service()
+        if not autostart.service_has_page() or config.is_locked(config.path().parent / "run.lock"):
+            # Running already: the usual way finds its page. An older version has none until it's started
+            # again, which is for the person to do: it may be in the middle of a show.
+            return False
+        autostart.start_service()
     except OSError:
         return False
     return open_running(open_browser)
@@ -1047,8 +1095,23 @@ def main(
         time.sleep(0.5)
         lock = single_instance(lock_path)
     if lock is None:
-        if background or open_running(open_browser):
+        if background:
+            # The service tries again in a while (Restart=on-failure), for when that other Booth ends.
+            return 5 if autostart.in_service() else 0
+        if open_running(open_browser):
             return 0
+        if linux and autostart.service_here() and autostart.service_running():
+            first = (
+                "When"
+                if autostart.service_has_page()
+                else "Its service was changed by hand: run `systemctl --user edit --full radiobooth` and "
+                "make ExecStart end in `app --background` instead of `run`. Then, when"
+            )
+            notice(
+                f"Radio Booth is running, but without its page. {first} no show is on its way, run "
+                "`systemctl --user restart radiobooth` in a terminal, and open Radio Booth again."
+            )
+            return 5
         notice(
             "Radio Booth is already running on this computer, in an older version or as `booth run`, so it "
             "has no page to show. Close that Radio Booth (its window, or `booth run`), then open Radio Booth"
@@ -1066,7 +1129,7 @@ def main(
                 autostart.start_menu()
 
         threading.Thread(target=start_menu, name="booth-start-menu", daemon=True).start()
-    if linux and not onboard.in_container():
+    if linux and not onboard.in_container() and not autostart.other_settings():
         with contextlib.suppress(OSError):
             autostart.menu_entry()
     app = App(name)
@@ -1093,14 +1156,18 @@ def main(
     with contextlib.suppress(OSError):
         page_file().unlink()
     config.unlock_close(lock)
-    if app.hand_over:
+    if app.hand_over and app.restarting == "background":
         try:
             autostart.start_service()
         except OSError as e:
             print(
-                f"Radio Booth couldn't start in the background ({e}). Run `booth app` again.", file=sys.stderr
+                f"Radio Booth couldn't start in the background ({e}), so it carries on here. Leave this "
+                "terminal open.",
+                file=sys.stderr,
             )
-            return 1
+            with contextlib.suppress(OSError):
+                autostart.remove()
+            return main(name, background=True, lock_path=lock_path)  # the page left open finds it again
         print(
             "Radio Booth now runs in the background, and starts when you sign in. You can close this "
             "terminal. To see its page again, open Radio Booth from your applications menu, or run "

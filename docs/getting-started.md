@@ -98,7 +98,8 @@ moves itself into your Applications folder, so you can delete the download, and 
 **Linux:** run `booth app` in the terminal, and leave the terminal open until setup is done. (If it says
 `booth: command not found`, run `uv tool update-shell` and open a new terminal.) On a computer without a desktop,
 say a server you reach over SSH, run `booth setup` instead: it asks the same things right in the terminal
-([more about that](other-setups.md#without-a-browser)).
+([more about that](other-setups.md#without-a-browser)). Then run `sudo loginctl enable-linger "$USER"` once, or
+Radio Booth stops when you sign out.
 
 Your browser opens **Radio Booth's page** (this one is on the computer; the Radio Booth page on your phone is the other
 one). That's Radio Booth. There's no other window: Radio Booth runs in the background.
@@ -273,7 +274,7 @@ paste it into Radio Booth, and keep it connected:
   example `smb://mynas.local`), and pick the shared folder. Then find the folder, hold **Option**, right-click
   it and choose **Copy "…" as Pathname**. It looks like `/Volumes/audio/Radio Booth`.
 - **Linux:** [mount the shared folder](#mount-a-shared-folder-on-linux). Its path is where you mounted it, for
-  example `/mnt/audio/Radio Booth`. A folder opened in your file manager won't do: that connection goes away when
+  example `/mnt/audio`, plus the folder's name when it's inside the share: `/mnt/audio/Radio Booth`. A folder opened in your file manager won't do: that connection goes away when
   you sign out.
 
 ### Keep the shared folder connected

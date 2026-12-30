@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import contextlib
+import os
 import sys
 import webbrowser
 from pathlib import Path
@@ -103,9 +105,12 @@ def guided(
     if folder:
         read_music(settings)
     background = False
-    if not onboard.in_container() and yes(
+    wanted = not onboard.in_container() and yes(
         "Start Radio Booth automatically when you sign in to this computer? (Recommended)", ask
-    ):
+    )
+    with contextlib.suppress(OSError, ValueError):  # asked: the page needn't turn it on by itself later
+        config.update({"set_up_once": True})
+    if wanted:
         try:
             say(autostart.install())
             background = sys.platform != "win32"  # Windows starts it at the next sign-in
@@ -161,7 +166,7 @@ def current_music(settings: dict) -> str | None:
     """The music setup that's there and still works, in a few words, else None."""
     if engine.folder_mode(settings):
         found, missing = engine.folder_settings(settings)
-        if missing or not all(Path(f).expanduser().is_dir() for f in found.values()):
+        if missing or not all(os.path.isdir(os.path.expanduser(f)) for f in found.values()):
             return None
         return f"Your music is set up: the folder {found['music']}, with shows going to {found['shows']}."
     if engine.subsonic_mode(settings):
@@ -169,7 +174,7 @@ def current_music(settings: dict) -> str | None:
     if engine.applemusic_mode(settings):
         return current_apple_music(settings)
     keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
-    if not (all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()):
+    if not (all(settings.get(k) for k in keys) and os.path.isdir(settings["breaks_dir"])):
         return None
     if not still_signed_in(settings["plex_url"], settings["plex_token"]):
         return None
@@ -187,7 +192,7 @@ def folder_step(settings: dict, *, ask, music: str | None = None, shows: str | N
     setup = WebSetup(lambda: "", "", on_saved=lambda: None)
     if music:  # named on the command line: checked once, never asked again
         where = Path(music.strip().strip('"')).expanduser()
-        if not where.is_absolute() or not where.is_dir():
+        if not where.is_absolute() or not os.path.isdir(where):
             raise SetupError(f"Radio Booth can't find the music folder {music}. Give its full path.")
     while True:
         music_now = music or ask("Where's your music? Type the folder's full path: ").strip()
@@ -243,7 +248,7 @@ def read_music(settings: dict) -> None:
 def current_subsonic(settings: dict) -> str | None:
     """A Subsonic setup that's there and still signs in, in a few words, else None."""
     found, missing = engine.subsonic_settings(settings)
-    if missing or not Path(found["dest"]).expanduser().is_dir():
+    if missing or not os.path.isdir(os.path.expanduser(found["dest"])):
         return None
     name = engine.server_name(settings)
     try:
@@ -321,7 +326,7 @@ def subsonic_step(settings: dict, *, ask, secret=None, offer_keep: bool = True) 
 def current_apple_music(settings: dict) -> str | None:
     """An Apple Music setup that's there, in a few words, else None."""
     found, missing = engine.applemusic_settings(settings)
-    if missing or not Path(found["dest"]).expanduser().is_dir():
+    if missing or not os.path.isdir(os.path.expanduser(found["dest"])):
         return None
     return f"Apple Music is already set up (the DJ's breaks go into {found['dest']})."
 
@@ -368,7 +373,7 @@ def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> 
 
     say("Step 2 of 3: Plex")
     keys = ("plex_url", "plex_token", "music_library", "breaks_library", "breaks_dir")
-    ready = all(settings.get(k) for k in keys) and Path(settings["breaks_dir"]).is_dir()
+    ready = all(settings.get(k) for k in keys) and os.path.isdir(settings["breaks_dir"])
     if (
         offer_keep
         and ready
@@ -421,6 +426,7 @@ def plex_step(settings: dict, *, ask, open_browser, offer_keep: bool = True) -> 
                 f" folder ({e.strerror or e}). In Plex, point the library at a folder that exists, then"
                 " run setup again."
             ) from None
+        onboard.check_writable(path)
         breaks_dir = path
     else:
         breaks_dir = remote_breaks_dir(breaks, server.get("name"), ask)
@@ -462,8 +468,8 @@ def remote_breaks_dir(breaks: dict | None, server_name: str | None, ask) -> str:
         " on that computer."
     )
     while True:
-        path = ask("Where is that same folder from this computer? ").strip().strip('"')
-        if path and Path(path).is_dir():
+        path = os.path.expanduser(ask("Where is that same folder from this computer? ").strip().strip('"'))
+        if path and os.path.isdir(path):
             return str(watched_folder(Path(path), [onboard.section_path(breaks) or ""]))
         say("That folder isn't reachable from here. Check that it's shared and connected, then try again.")
 

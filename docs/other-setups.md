@@ -51,6 +51,12 @@ works (you can't write next to your music), setup says so; then make the library
 can read and you can write to, as in [the Plex side](setup/plex.md#plex-on-a-nas-or-another-computer), and run
 setup again.
 
+**Plex in Docker on the same Linux machine.** Plex in a container only sees the folders you gave it, so make its
+`Radio Booth` library yourself. Make a folder on the computer that you can write to
+(say `sudo install -d -o "$USER" /srv/radiobooth`), give it to Plex's container
+at that same path (`-v /srv/radiobooth:/srv/radiobooth`), and add it in Plex as a **Music** library named exactly
+`Radio Booth`. Then set up Radio Booth.
+
 **Plex on another machine.** [Mount the shared folder](getting-started.md#mount-a-shared-folder-on-linux) first,
 permanently (SMB as described there, or NFS). Then follow
 [Plex on another computer](setup/plex.md#plex-on-a-nas-or-another-computer) and give setup the mounted path.

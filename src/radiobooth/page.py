@@ -342,7 +342,7 @@ HTML = f"""<!doctype html>
     </div>
     <div class="row" id="row-autostart">
       <div><b>Start when I sign in</b>
-        <p class="muted">So shows arrive without opening anything. Recommended.</p></div>
+        <p class="muted" id="autostart-text">So shows arrive without opening anything. Recommended.</p></div>
       <label class="switch"><input type="checkbox" id="autostart"><span></span></label>
     </div>
     <div class="row">
@@ -740,6 +740,9 @@ function render(s) {
   show($("settings"), ready);
   show($("row-autostart"), s.autostart.available);
   $("autostart").checked = s.autostart.on;
+  $("autostart-text").textContent = s.autostart.moving
+    ? "Radio Booth moves to the background once nothing is under way here. Leave the terminal open until then."
+    : "So shows arrive without opening anything. Recommended.";
   const u = s.update;
   const ua = $("update-actions");
   ua.replaceChildren();

@@ -308,7 +308,8 @@ def test_autostart_files(tmp_path, monkeypatch):
 
     autostart.install("linux", tmp_path, run=lambda *a, **k: ran.append(a[0]))
     unit = (tmp_path / ".config/systemd/user/radiobooth.service").read_text()
-    assert "ExecStart=C:\\Users\\Al\\Downloads\\booth.exe app --background\n" in unit  # the page runs too
+    exe = "C:\\Users\\Al\\Downloads\\booth.exe".replace("\\", "\\\\")
+    assert f'ExecStart="{exe}" app --background\n' in unit  # the page runs too
     assert ran[-1] == ["systemctl", "--user", "restart", "radiobooth.service"]
 
 

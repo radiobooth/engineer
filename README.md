@@ -120,11 +120,10 @@ first.
 
 ### Make shows with Claude, ChatGPT or Gemini
 
-Add Radio Booth to your assistant as a custom connector at `https://my.radiobooth.fm/mcp`. It can then make
-shows in a chat: it picks the songs from your library and writes the DJ's breaks, and Radio Booth voices and
-delivers them as usual. It can also browse your library without making a show ("what jazz from the 60s do I
-have?"). See
-[Make shows with your own AI assistant](https://github.com/radiobooth/engineer/blob/main/docs/getting-started.md#make-shows-with-your-own-ai-assistant).
+Connect your assistant to Radio Booth, once, and it can make shows in a chat: it picks the songs from your library
+and writes the DJ's breaks, and Radio Booth voices and delivers them as usual. It can also browse your library
+without making a show ("what jazz from the 60s do I have?"). Follow the steps for yours at
+[my.radiobooth.fm/assistant](https://my.radiobooth.fm/assistant).
 
 ## What leaves your computer
 

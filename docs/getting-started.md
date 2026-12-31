@@ -162,66 +162,12 @@ other show. Radio Booth needs to be set up on your computer first (steps 1 to 4 
 
 ### Connect it
 
-You add Radio Booth in your assistant's settings, once, by giving it this address (your phone's Radio Booth page
-shows it too, under **Your assistant**):
+Follow the steps for yours at [my.radiobooth.fm/assistant](https://my.radiobooth.fm/assistant). It takes a couple
+of minutes, once, in a web browser on a computer. The address your assistant asks for is:
 
 ```
 https://my.radiobooth.fm/mcp
 ```
-
-It's an address for your assistant, not a web page to open yourself. Use a web browser on a computer; after that
-it works in the assistant's phone app too.
-
-**Claude**
-
-1. Open [this link](https://claude.ai/customize/connectors?modal=add-custom-connector&connectorName=Radio%20Booth&connectorUrl=https%3A%2F%2Fmy.radiobooth.fm%2Fmcp).
-   Claude opens with the name and address already filled in, and points out that they came from a link.
-2. Click **Continue** if it's there, leave everything else as it is, and click **Add**.
-3. If Radio Booth's page doesn't open by itself, click **Connect** next to Radio Booth.
-
-If the link doesn't work, open [Claude's connectors page](https://claude.ai/customize/connectors), click **+ Add**,
-then **Add custom connector**, and paste the address. The free plan allows one connector added this way. On a work
-account, its owner has to add it first.
-
-**ChatGPT**
-
-1. Open [ChatGPT's Plugins page](https://chatgpt.com/plugins).
-2. Click the **+** button, then **Add custom MCP server**.
-3. Name it `Radio Booth`. Under **Connection**, paste the address as the server URL.
-4. For authentication, choose **OAuth**. Leave any client ID or secret empty.
-5. Tick **I understand and want to continue**, then click **Create as a plugin**.
-6. Click **Install**.
-
-This needs a paid ChatGPT plan, and OpenAI limits it on some of those. If there's no **Add custom MCP server**, or
-ChatGPT can look at your library but not make a show, that's probably your plan.
-
-**Gemini**
-
-1. Open [gemini.google.com](https://gemini.google.com), then **Settings** and **Connected Apps**. If it's not
-   there, it's inside **Personal Intelligence**.
-2. Under **Custom apps**, click **Add a custom app**.
-3. Paste the address and click **Next**.
-4. Follow the steps it shows. Leave any client ID or secret empty.
-
-Google asks for a personal Google Account (not work or school), age 18 or over, the US, English, and Gemini's
-**History** turned on.
-
-### Allow it
-
-Your assistant then opens a Radio Booth page that asks whether it may make shows for you. Click **Allow**, and
-you're back in your assistant.
-
-If that page asks you to sign in first, use your passkey or an emailed code. If you've only used your phone's
-sign-in link: on your phone's Radio Booth page, tap **Sign in on another device** at the bottom, and type the code
-it shows into the computer.
-
-### Check that it works
-
-Start a **new** chat and ask: "Which DJs does Radio Booth have?" Your assistant may ask whether it can use Radio
-Booth: say yes. If it lists the DJs, you're connected.
-
-If it doesn't seem to know Radio Booth, turn it on for that chat. In Claude, click **+** by the message box, then
-**Connectors**. In ChatGPT and Gemini, type **@** and pick Radio Booth.
 
 ### Ask for a show
 
@@ -237,9 +183,8 @@ your phone's Radio Booth page with your other shows, where you can rate it and f
 - A show your assistant leaves unfinished for 3 hours is dropped. You can also cancel it on your phone's
   Radio Booth page, or ask your assistant to.
 - If your assistant says a Radio Booth tool is missing or doesn't work after Radio Booth has been updated, have it
-  fetch Radio Booth's tools again, then ask in a new chat. In Claude, open **Customize > Connectors**, open the
-  menu next to Radio Booth, and choose **Refresh tool list**. In ChatGPT, open Radio Booth on the
-  [Plugins page](https://chatgpt.com/plugins), and choose **Refresh**. In Gemini, or if you don't see a refresh, turn the connector off and on.
+  fetch Radio Booth's tools again, then ask in a new chat. See
+  [how for each assistant](https://my.radiobooth.fm/assistant#tools).
 
 ### Ask about your collection
 

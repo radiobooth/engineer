@@ -65,6 +65,13 @@ def how_to_update(platform: str = sys.platform) -> str:
             "Update it by pulling the new image (ghcr.io/radiobooth/engineer) and starting the container "
             "again, for example `docker compose pull` then `docker compose up -d`."
         )
+    from radiobooth import autostart
+
+    if platform.startswith("linux") and autostart.installed(platform):
+        return (
+            "Update it with `uv tool upgrade radiobooth`, then `systemctl --user restart radiobooth`, in a "
+            "terminal."
+        )
     return "Update it with `uv tool upgrade radiobooth`, then start Radio Booth again."
 
 

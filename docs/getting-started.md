@@ -17,10 +17,10 @@ music lives decides one step, and each setup has a page of its own for that.
 
 | Your music is in | Shows arrive as | Radio Booth runs on | Read |
 | --- | --- | --- | --- |
-| **Plex** | A playlist in Plex and Plexamp, at home or away | Any Windows PC or Mac at home (or Linux, Docker) | [Plex](setup/plex.md) |
-| **Navidrome** (or another Subsonic server) | A playlist in Navidrome and Subsonic apps | Any Windows PC or Mac at home (or Linux, Docker) | [Navidrome](setup/navidrome.md) |
+| **Plex** | A playlist in Plex and Plexamp, at home or away | Any Windows PC, Mac or Linux computer at home (or Docker) | [Plex](setup/plex.md) |
+| **Navidrome** (or another Subsonic server) | A playlist in Navidrome and Subsonic apps | Any Windows PC, Mac or Linux computer at home (or Docker) | [Navidrome](setup/navidrome.md) |
 | **Apple Music** (the Music app on a Mac) | A playlist in Music, synced to your iPhone with iCloud Music Library | The Mac with your Music library | [Apple Music](setup/apple-music.md) |
-| **A folder** of music files | A playlist file in a shows folder, for your music player | Any Windows PC or Mac at home (or Linux, Docker) | [A folder](setup/folder.md) |
+| **A folder** of music files | A playlist file in a shows folder, for your music player | Any Windows PC, Mac or Linux computer at home (or Docker) | [A folder](setup/folder.md) |
 
 Everything below is the same for all four. Navidrome needs a folder for the DJ's breaks before step 4, so
 read [its page](setup/navidrome.md) first; the others only come in at step 4.
@@ -32,7 +32,7 @@ Do you listen with **Music Assistant**? Set up Navidrome or a folder, then see
 
 - **Your music**, in one of the setups above. Apart from Apple Music, it can be on any computer in your home:
   a NAS, a media PC, an old computer in a closet, or the one in front of you.
-- **A Windows PC or a Mac to run Radio Booth.** Either the computer your music is on, or any other one at home
+- **A Windows PC, a Mac or a Linux computer to run Radio Booth.** Either the computer your music is on, or any other one at home
   that can reach it over your home network. It needs to be on and awake when you ask for a show, and doesn't
   need to stay on otherwise.
 - **Your phone**, with the sign-in link you were sent.
@@ -45,17 +45,20 @@ Do you listen with **Music Assistant**? Set up Navidrome or a folder, then see
   works just as well. You connect that computer to the shared folder once, and paste its path into Radio
   Booth. Read [Music on another computer](#music-on-another-computer) first, then follow the steps below.
 
-If your NAS can run apps itself (Docker), or the music computer runs Linux, Radio Booth can run there too: see
-[Other ways to set up Radio Booth](other-setups.md).
+If your NAS can run apps itself (Docker), Radio Booth can run there too: see
+[Docker, for example on a NAS](other-setups.md#docker-for-example-on-a-nas).
 
 ## 1. Sign in on your phone
 
 Open the sign-in link you were sent, on your phone. You'll see your Radio Booth page. Keep it handy: add it to
 your home screen or bookmark it. The link is yours alone; please don't share it.
 
-## 2. Download Radio Booth on the computer with your music
+<a id="2-download-radio-booth-on-the-computer-with-your-music"></a>
 
-Go to the [latest release](https://github.com/radiobooth/engineer/releases/latest) and download:
+## 2. Get Radio Booth on the computer with your music
+
+**Windows and Mac:** go to the [latest release](https://github.com/radiobooth/engineer/releases/latest) and
+download:
 
 - **Windows:** `RadioBooth-Windows.exe`. Your browser may warn that the file "isn't commonly downloaded",
   because Radio Booth is new. It's safe to keep: in **Chrome**, click **Keep** (or **Download suspicious file**);
@@ -63,6 +66,23 @@ Go to the [latest release](https://github.com/radiobooth/engineer/releases/lates
 - **Mac:** `RadioBooth-macOS.zip`. Safari unzips it for you; with another browser, double-click it in
   Downloads. You get the **Radio Booth** app. It works on any Mac from macOS 11 (Big Sur) on, Apple silicon
   or Intel.
+
+**Linux:** Radio Booth installs from the terminal, with a small free tool called
+[uv](https://docs.astral.sh/uv/getting-started/installation/). Any recent 64-bit Linux works, Intel/AMD or ARM
+(Raspberry Pi 4 or 5 included): Ubuntu, Debian, Mint, Fedora, Arch and the like.
+
+1. Get uv, unless you have it already. Open a terminal and run:
+
+   ```sh
+   curl -LsSf https://astral.sh/uv/install.sh | sh
+   ```
+
+   No curl? Use `wget -qO- https://astral.sh/uv/install.sh | sh`.
+2. Close the terminal, open a new one (so it finds uv), and install Radio Booth:
+
+   ```sh
+   uv tool install radiobooth
+   ```
 
 ## 3. Open it
 
@@ -74,6 +94,12 @@ Booth for malicious software, because Radio Booth is new and not yet registered 
 open **System Settings > Privacy & Security**, scroll down, click **Open Anyway** next to "Radio Booth" and
 confirm with your password. (On macOS 11 or 12 it's **System Preferences > Security & Privacy**.) Radio Booth then
 moves itself into your Applications folder, so you can delete the download, and opens.
+
+**Linux:** run `booth app` in the terminal, and leave the terminal open until setup is done. (If it says
+`booth: command not found`, run `uv tool update-shell` and open a new terminal.) On a computer without a desktop,
+say a server you reach over SSH, run `booth setup` instead: it asks the same things right in the terminal
+([more about that](other-setups.md#without-a-browser)). Then run `sudo loginctl enable-linger "$USER"` once, or
+Radio Booth stops when you sign out.
 
 Your browser opens **Radio Booth's page** (this one is on the computer; the Radio Booth page on your phone is the other
 one). That's Radio Booth. There's no other window: Radio Booth runs in the background.
@@ -100,10 +126,12 @@ page on the computer and click **Connect**. The code works once and lasts 10 min
 
 When both are done, the light at the top of Radio Booth's page turns pink and says **On air**. Radio Booth also sets
 itself to start by itself, in the background, whenever you sign in to the computer. (You can turn that off
-on Radio Booth's page under **Settings**.)
+on Radio Booth's page under **Settings**.) On Linux, it moves to the background at that point: the terminal says
+so, and you can close it.
 
 You can close the browser tab: Radio Booth keeps running. To see Radio Booth's page again, open **Radio Booth** from the
-Start menu (Windows) or from Applications, Launchpad or Spotlight (Mac). On a Mac you may see a note that a
+Start menu (Windows), from Applications, Launchpad or Spotlight (Mac), or from your applications menu (Linux, or
+run `booth app`). On a Mac you may see a note that a
 background item was added; that's Radio Booth, and it's listed under **System Settings > General > Login Items**.
 
 That's it.
@@ -209,8 +237,8 @@ assistant**. It can't reach your Radio Booth from then on; to use it again, conn
 
 ## Music on another computer
 
-Your music is on a NAS, a media PC or another computer, and Radio Booth runs on a Windows PC or Mac in the
-same home. Radio Booth reaches your music over your home network; nothing is opened to the internet. What it
+Your music is on a NAS, a media PC or another computer, and Radio Booth runs on a Windows PC, Mac or Linux
+computer in the same home. Radio Booth reaches your music over your home network; nothing is opened to the internet. What it
 needs from that computer depends on your setup:
 
 - **Plex**: Plex itself is reached over the network. Radio Booth only needs a folder for the DJ's breaks that
@@ -235,6 +263,9 @@ paste it into Radio Booth, and keep it connected:
 - **Mac:** in Finder, choose **Go > Connect to Server**, type `smb://` and the NAS or computer's name (for
   example `smb://mynas.local`), and pick the shared folder. Then find the folder, hold **Option**, right-click
   it and choose **Copy "…" as Pathname**. It looks like `/Volumes/audio/Radio Booth`.
+- **Linux:** [mount the shared folder](#mount-a-shared-folder-on-linux). Its path is where you mounted it, for
+  example `/mnt/audio`, plus the folder's name when it's inside the share: `/mnt/audio/Radio Booth`. A folder opened in your file manager won't do: that connection goes away when
+  you sign out.
 
 ### Keep the shared folder connected
 
@@ -247,6 +278,31 @@ says **Didn't work** on your phone; reconnect the folder and ask again.
   **System Settings > General > Login Items**, click **+** under "Open at Login", and choose the shared
   folder (it's under **Locations** in the Finder sidebar while connected). If your Mac asks whether Radio
   Booth may access files on a network volume, click **Allow**.
+- **Linux:** a folder in `/etc/fstab`, as below, reconnects by itself.
+
+### Mount a shared folder on Linux
+
+This is for a Windows-style (SMB) share, which nearly every NAS has. Put your NAS's address, shared folder, user
+name and password in place of the ones here.
+
+1. Install the SMB tools: `sudo apt install cifs-utils` on Ubuntu, Debian or Mint, `sudo dnf install cifs-utils`
+   on Fedora, `sudo pacman -S cifs-utils` on Arch.
+2. Make the folder it will appear in: `sudo mkdir -p /mnt/audio`
+3. Save your NAS sign-in where only the system can read it. Run `sudo install -m 600 /dev/null /etc/nas-login`,
+   then `sudo nano /etc/nas-login`, and type these two lines:
+
+   ```
+   username=you
+   password=your-nas-password
+   ```
+4. Run `sudo nano /etc/fstab` and add this as one line at the end. (`id -u` says your user number, if it isn't
+   1000. A space in the shared folder's name is typed `\040`.)
+
+   ```
+   //192.168.1.20/audio /mnt/audio cifs credentials=/etc/nas-login,uid=1000,gid=1000,_netdev,nofail,x-systemd.automount 0 0
+   ```
+5. Connect it: `sudo systemctl daemon-reload`, then `sudo mount /mnt/audio`. Your files are there now, and after
+   every restart: check with `ls /mnt/audio`.
 
 Both computers need to be at home, on the same network. A shared folder across the internet isn't supported.
 
@@ -308,7 +364,7 @@ The full details are in [`protocol/`](../protocol/).
 
 ## If something goes wrong
 
-Open **Radio Booth** (Start menu, or Applications on a Mac) to see Radio Booth's page. The box at the top says what
+Open **Radio Booth** (Start menu, Applications on a Mac, your applications menu on Linux) to see Radio Booth's page. The box at the top says what
 Radio Booth is doing and, if something needs you, what to do.
 
 - **The show stays at "Waiting for your computer".** Radio Booth isn't running, or the computer is asleep.
@@ -330,11 +386,11 @@ With the Windows or Mac app, you don't need to: Radio Booth updates itself. Ever
 version, and installs it when no show is on its way. Radio Booth's page shows which version you have, under
 **Settings**.
 
-Installed as a command (`uv tool install`, on Linux for example) or as a Docker image, Radio Booth does **not**
+On Linux (or anywhere you installed the command with `uv tool install`) and in Docker, Radio Booth does **not**
 update itself. It checks just the same, and says when a new version is out: in its log, on its page and in
 `booth status`. Update it the way you installed it:
 
-- **The command:** `uv tool upgrade radiobooth`, then start Radio Booth again
+- **Linux, or the command:** `uv tool upgrade radiobooth`, then start Radio Booth again
   (`systemctl --user restart radiobooth` if it starts by itself on Linux).
 - **Docker:** pull the new image and start the container again on it, for example
   `docker compose pull` then `docker compose up -d`. Your settings stay in the config folder or volume.

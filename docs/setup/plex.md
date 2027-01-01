@@ -19,9 +19,9 @@ Other setups: [Navidrome](navidrome.md) · [Apple Music](apple-music.md) · [A f
 - **Plex Media Server**, on this computer or another one at home (a NAS, a media PC), signed in with the
   Plex account that **owns** it. A server someone else shares with you won't work: Radio Booth has to add a
   library to it.
-- **A Windows PC or Mac to run Radio Booth**: the Plex computer itself, or any computer at home that can reach
-  it. Radio Booth can also run on Linux or in Docker, for example on the NAS:
-  see [Other setups](../other-setups.md).
+- **A Windows PC, Mac or Linux computer to run Radio Booth**: the Plex computer itself, or any computer at home
+  that can reach it. Radio Booth can also run in Docker, for example on the NAS:
+  see [Other setups](../other-setups.md#docker-for-example-on-a-nas).
 
 ## Connect it
 
@@ -33,7 +33,7 @@ Radio Booth then adds a small music library to Plex called **Radio Booth**. The 
 never mix into your own music. With Plex on another computer, Radio Booth can't add it from here: make it
 yourself first, as below.
 
-In a terminal, `booth setup --plex` does the same.
+On Linux, or in a terminal anywhere, `booth setup --plex` does the same.
 
 ## Plex on a NAS or another computer
 

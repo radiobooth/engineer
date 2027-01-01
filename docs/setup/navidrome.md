@@ -24,7 +24,7 @@ Listening with Music Assistant? See [Playing shows in Music Assistant](music-ass
   albums: see below), and a user name and password you sign in to it with. An admin's is best, so Radio
   Booth can ask it to look for new files straight away.
 - **A folder for the DJ's breaks** that Navidrome reads and the computer running Radio Booth can write to.
-- **A Windows PC or Mac to run Radio Booth**, at home with the server. Radio Booth can also run on Linux or in
+- **A Windows PC, Mac or Linux computer to run Radio Booth**, at home with the server. Radio Booth can also run in
   Docker, for example on the same NAS: see [Other setups](../other-setups.md#docker-for-example-on-a-nas).
 
 ## Set up the breaks folder, once
@@ -54,7 +54,7 @@ On Radio Booth's page, click **It's in Navidrome**. Type the server's address as
 user's. If your server has more than one library, click the one with your music. Then paste the breaks
 folder's path when Radio Booth asks where it is from this computer.
 
-In a terminal, `booth setup --navidrome` does the same.
+On Linux, or in a terminal anywhere, `booth setup --navidrome` does the same.
 
 Navidrome notices new files in its folders by itself within seconds, so a show arrives even if Radio Booth's
 user isn't an admin; with an admin, Radio Booth also asks it to scan straight away.

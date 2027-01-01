@@ -4,6 +4,14 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.5
+
+- **Radio Booth's page on Linux, all the time.** Radio Booth now has its page while it runs in the background on
+  Linux, as on Windows and Mac: open Radio Booth from your applications menu, or run `booth app`. New to Linux?
+  Setup happens on that page too. After updating, run `systemctl --user restart radiobooth` once.
+- **A network folder that isn't connected no longer stops Radio Booth.** On some Linux computers, Radio Booth
+  closed when the NAS was off. It now says the folder isn't connected, and carries on once it's back.
+
 ## 0.6.4
 
 - **Apple Music shows reach your iPhone sooner.** A new show could take hours to turn up on your other devices.

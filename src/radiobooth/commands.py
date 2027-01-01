@@ -6,13 +6,13 @@ notices changed settings by itself."""
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shlex
 import sys
 import time
 from collections.abc import Callable
 from datetime import datetime
-from pathlib import Path
 
 from radiobooth import __version__, config, engine, onboard, qr, update
 from radiobooth.onboard import SetupError
@@ -125,7 +125,7 @@ def status(args: argparse.Namespace) -> int:
             say(f"Shows go into: Plex, with the DJ's breaks in {found['library']!r} ({found['dest']})")
     _, _, folders = engine.needs(settings)
     for f in folders:
-        if f and not Path(f).expanduser().is_dir():
+        if f and not os.path.isdir(os.path.expanduser(f)):
             say(f"  {f} isn't a folder here (is the drive or share connected?)")
     server = make_server(settings)
     if settings.get("device_token"):

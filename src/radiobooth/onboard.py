@@ -123,6 +123,15 @@ def writable(folder: Path) -> bool:
     return False
 
 
+def check_writable(folder: str) -> None:
+    """The `Radio Booth` Plex library's folder has to be one Booth can write the DJ's breaks in."""
+    if not writable(Path(folder)):
+        raise SetupError(
+            f"Your {BREAKS_LIBRARY!r} Plex library uses {folder}, and Radio Booth can't write in that "
+            "folder. Make yourself its owner, or let your user write there, then try again."
+        )
+
+
 def default_breaks_dir(watched: list[str], plex_uid: int | None = None) -> Path:
     """The first candidate folder that no Plex library already watches, that holds no library's folder, that
     Booth can make and that Plex can read. On Linux, Plex usually runs as its own user, which often can't

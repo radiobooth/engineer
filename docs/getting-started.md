@@ -190,21 +190,12 @@ other show. Radio Booth needs to be set up on your computer first (steps 1 to 4 
 
 ### Connect it
 
-Add Radio Booth to your assistant as a custom connector, with this address (your phone's Radio Booth page shows it
-too, under **Your assistant**):
+Follow the steps for yours at [my.radiobooth.fm/assistant](https://my.radiobooth.fm/assistant). It takes a couple
+of minutes, once, in a web browser on a computer. The address your assistant asks for is:
 
 ```
 https://my.radiobooth.fm/mcp
 ```
-
-- **Claude** (on claude.ai or in the Claude app): open **Settings > Connectors**, click **Add custom
-  connector**, name it `Radio Booth` and paste the address.
-- **ChatGPT** or **Gemini**: add a custom connector (or app) in its settings with the same address. If it
-  asks for a client ID or a client secret, leave them empty.
-
-Your assistant then opens a Radio Booth page asking whether to allow it. Click **Allow**. That page uses your
-Radio Booth sign-in: if it asks you to sign in, open your sign-in link in that same browser, then come back and
-reload the page.
 
 ### Ask for a show
 
@@ -220,9 +211,8 @@ your phone's Radio Booth page with your other shows, where you can rate it and f
 - A show your assistant leaves unfinished for 3 hours is dropped. You can also cancel it on your phone's
   Radio Booth page, or ask your assistant to.
 - If your assistant says a Radio Booth tool is missing or doesn't work after Radio Booth has been updated, have it
-  fetch Radio Booth's tools again, then ask in a new chat. In Claude, open **Customize > Connectors**, open the
-  menu next to Radio Booth, and choose **Refresh tool list**. In ChatGPT, open Radio Booth in the settings where
-  you added it, and choose **Refresh**. In Gemini, or if you don't see a refresh, turn the connector off and on.
+  fetch Radio Booth's tools again, then ask in a new chat. See
+  [how for each assistant](https://my.radiobooth.fm/assistant#tools).
 
 ### Ask about your collection
 

@@ -267,6 +267,7 @@ def test_names_from_folders_only_where_the_layout_matches_the_tags(tmp_path):
         "title": "Wave of Mutilation",
         "track_number": 7,
         "duration_ms": 1,
+        "file_format": {"codec": "FLAC", "lossless": True},
         "from_path": True,
     }
     assert sorted(report.samples[folder.NO_NAMES]) == [
@@ -553,7 +554,6 @@ def test_a_collection_check_reads_the_index_as_it_is(tmp_path):
     built, _ = scan(root, home)
     tagged(root, "B/Later/01.flac", TITLE="Two", ARTIST="B", ALBUM="Later")  # not read yet
     looked = folder.indexed_catalog(root, "Music", KEY, home)
-    [kind] = [t.pop("file_format") for t in looked["tracks"]]  # only a look has it, never a show
-    assert kind == {"codec": "FLAC", "lossless": True}
+    assert looked["tracks"][0]["file_format"] == {"codec": "FLAC", "lossless": True}
     assert looked["tracks"] == built["tracks"] and looked["source"] == built["source"]
     assert [t["title"] for t in looked["tracks"]] == ["One"]

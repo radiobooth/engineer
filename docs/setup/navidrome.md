@@ -81,9 +81,10 @@ Copies and single files go into `Copies` in the `Radio Booth shows` folder in yo
 ## What the DJ knows
 
 Everything in your files' tags that Navidrome reads (titles, artists, albums, years, genres, record labels,
-MusicBrainz ids), your **star ratings** from Navidrome, and classical works and movements when they're
-tagged. Like every setup, the DJ also knows which of your Radio Booth shows had a song and when songs turned
-up in your library since you started using Radio Booth.
+MusicBrainz ids), your **star ratings** from Navidrome, and classical works and movements when they're tagged.
+It also knows what kind of file each song is (FLAC or MP3, say), so you can ask for a show of only your
+lossless files. Like every setup, the DJ also knows which of your Radio Booth shows had a song and when songs
+turned up in your library since you started using Radio Booth.
 
 ## Sharing with someone at home
 

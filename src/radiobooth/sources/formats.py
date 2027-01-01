@@ -1,12 +1,12 @@
-"""What kind of audio a song's file is, for the listener's assistant ("should I buy a better copy of this?",
-lookup.py): {"codec": "MP3", "lossless": False, "kbps": 192}. Each source says what it knows; a detail it
-can't tell is left out, never guessed. Only a look at the library (`formats=True`) reads this: a show's
-catalog has no place for it (protocol/catalog.schema.json).
+"""What kind of audio a song's file is, for a show chosen by it ("only my FLACs") and for the
+listener's assistant ("should I buy a better copy of this?", lookup.py): {"codec": "MP3", "lossless": False,
+"kbps": 192}. Each source says what it knows; a detail it can't tell is left out, never guessed. It's each
+catalog track's `file_format` (protocol/catalog.schema.json).
 """
 
 from __future__ import annotations
 
-FORMAT = "file_format"  # where a look's tracks carry it
+FORMAT = "file_format"  # the catalog field that carries it
 
 # What sources call an encoding (Plex's audioCodec, a file's ending): its name here, and whether it's
 # lossless (None: it can be either).

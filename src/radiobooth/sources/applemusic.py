@@ -59,10 +59,10 @@ COLUMNS = (
     "movementNumber",
     "movementCount",
     "class",
+    "kind",  # with bitRate, the file's format (file_format)
+    "bitRate",
     "comment",  # only to know Radio Booth's own breaks (BREAK_MARK); never sent
 )
-
-FORMAT_COLUMNS = ("kind", "bitRate")  # read only for a look at the library (formats.py)
 
 BREAK_MARK = "Radio Booth break"  # the comment on every break Radio Booth adds to the library
 
@@ -578,17 +578,13 @@ def build_catalog(
     library: str | None = None,
     ours: Callable[[], set[str]] | None = None,
     state: dict | None = None,
-    with_formats: bool = False,
 ) -> tuple[dict, int]:
     """The catalog of the Music app's library, and the skipped-track count. `library`: the one a show asked
     for (only LIBRARY is here). `ours()`: the persistent IDs of Radio Booth's own breaks and archived shows
-    in the library, left out. `state`, when given, gets "unused": the ids of tracks that can't be used.
-    `with_formats`: each track says its file's format too, for a look at the library, not a show
-    (formats.py)."""
+    in the library, left out. `state`, when given, gets "unused": the ids of tracks that can't be used."""
     if library and library != LIBRARY:
         raise MusicNoSuchLibrary(f"This Mac has no library called {library!r}; its music is in {LIBRARY}.")
-    names = COLUMNS + (FORMAT_COLUMNS if with_formats else ())
-    cols = app.tracks(names)
+    cols = app.tracks(COLUMNS)
     skip = ours() if ours else set()
     ids = cols["persistentID"]
     lost = {str(x) for x in cols.get("missingFiles") or []}  # files moved or deleted outside Music
@@ -600,7 +596,7 @@ def build_catalog(
         if not pid or pid in skip or pid in seen:
             continue
         seen.add(pid)
-        song = {c: _at(cols.get(c), i) for c in names}
+        song = {c: _at(cols.get(c), i) for c in COLUMNS}
         status = _norm(song.get("cloudStatus"))
         here = files_known and pid not in lost and _norm(song.get("class")) == "filetrack"
         if here and status in FILE_PLAYS:
@@ -610,8 +606,7 @@ def build_catalog(
             skipped += 1
             unused.append(pid)
         else:
-            if with_formats:
-                formats.put(track, file_format(song))
+            formats.put(track, file_format(song))
             tracks.append(track)
     if state is not None:
         state["scanning"] = False

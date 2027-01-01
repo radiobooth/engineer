@@ -631,7 +631,6 @@ def build_catalog(
     break_sizes: Callable[[], Iterable[int]] | None = None,
     state: dict | None = None,
     during_scan: bool = False,
-    with_formats: bool = False,
 ) -> tuple[dict, int]:
     """The catalog for one music library (by name; None: all but `breaks`, the library that holds Radio
     Booth's breaks), and the skipped-track count. `break_sizes()`: the sizes of the break files in the breaks
@@ -639,8 +638,7 @@ def build_catalog(
     out. While the server scans, a library with no usable songs yet raises SubsonicScanning (the show waits),
     and so does what may be the library's first scan, without `during_scan` (as for Plex). `state`, when
     given, gets "scanning" (whether the server was scanning, so this read may be partial) and "unused": the
-    ids of songs that can't be used. `with_formats`: each track says its file's format too, for a look at the
-    library, not a show (formats.py)."""
+    ids of songs that can't be used."""
     about = client.about()
     status = scan_status(client)
     busy = bool(status.get("scanning"))
@@ -680,8 +678,7 @@ def build_catalog(
                 if song.get("id") and not song.get("isDir"):
                     unused.append(str(song["id"]))
             else:
-                if with_formats:
-                    formats.put(track, formats.describe(song.get("suffix"), song.get("bitRate")))
+                formats.put(track, formats.describe(song.get("suffix"), song.get("bitRate")))
                 tracks.append(track)
     if busy and not check({"tracks": tracks})[0]["tracks"]:
         raise SubsonicScanning(

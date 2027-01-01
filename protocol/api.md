@@ -268,7 +268,8 @@ didn't, each with its title, its artist when that isn't the album's, and its dis
 worth buying: up to 5, most songs first, each with how many `songs`, whether it's `lossless`, and, when it isn't
 known to be, the lowest and highest bitrate in kbps. A song says its own `format`, `lossless` and `kbps`. What
 the music server, app or file doesn't tell is left out: an `.m4a` song whose encoding isn't clear is "AAC or
-ALAC", with no `lossless`. A show's catalog has none of this.
+ALAC", with no `lossless`. A show's catalog has the
+same about each song, as its `file_format`.
 Optional fields are left out when the tags don't have them; a song with no album is an entry without
 `album`. With an `artist` and something more, `artist_albums` lists up to 50 of that artist's other albums
 here, oldest first. With an `artist` nobody in the library matches, `close_artists` names up to 5 that are

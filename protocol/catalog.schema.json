@@ -54,6 +54,17 @@
         "composers": {"type": "array", "items": {"type": "string"}},
         "label": {"type": "string", "description": "Record label."},
         "duration_ms": {"type": "integer", "minimum": 1},
+        "file_format": {
+          "type": "object",
+          "description": "What kind of audio the file is, so a show can be made of only lossless files, say. What the music server, app or file doesn't tell is left out.",
+          "required": ["codec"],
+          "additionalProperties": false,
+          "properties": {
+            "codec": {"type": "string", "minLength": 1, "description": "The encoding's name, e.g. \"FLAC\", \"MP3\" or \"AAC\"; \"AAC or ALAC\" for an .m4a file that doesn't say which."},
+            "lossless": {"type": "boolean", "description": "Left out when it isn't known."},
+            "kbps": {"type": "integer", "minimum": 1, "description": "The bitrate. Left out for a lossless file, where it doesn't say how good it sounds."}
+          }
+        },
         "added_at": {"type": "string", "format": "date-time", "description": "No longer sent (Booth Engineer 0.5.8 on) and ignored by Booth DJ: a music server's add date is when it first scanned a track, not when the listener got it. joined_after and joined_by take its place."},
         "play_count": {"type": "integer", "minimum": 0, "description": "No longer sent (Booth Engineer 0.5.8 on) and ignored by Booth DJ: a music server's play count misses every other player the listener uses."},
         "last_played_at": {"type": "string", "format": "date-time", "description": "No longer sent (Booth Engineer 0.5.8 on): a music server's last play misses every other player the listener uses."},

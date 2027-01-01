@@ -1,4 +1,4 @@
-"""What kind of file each song is (sources/formats.py), as each source tells it, for a look at the library."""
+"""What kind of file each song is (sources/formats.py), as each source tells it."""
 
 import pytest
 from test_applemusic import FakeMusic
@@ -36,9 +36,11 @@ def test_describe(said, found):
     assert formats.describe(*said) == found
 
 
-def test_a_show_never_carries_it():
-    song = {"id": "1", "title": "x", "artist": "y", "duration_ms": 1, formats.FORMAT: {"codec": "MP3"}}
-    assert formats.FORMAT not in catalogs.check({"tracks": [song]})[0]["tracks"][0]
+def test_a_show_carries_it():
+    song = {"id": "1", "title": "x", "artist": "y", "duration_ms": 1}
+    for found in (formats.describe("mp3", 192), formats.describe("flac"), formats.describe("m4a")):
+        assert catalogs.check_track(song | {formats.FORMAT: found})[0][formats.FORMAT] == found
+    assert catalogs.check_track(song | {formats.FORMAT: {"codec": "MP3", "path": "/x"}})[0] == song
 
 
 def test_plex_formats(monkeypatch):
@@ -52,10 +54,8 @@ def test_plex_formats(monkeypatch):
     assert plex.file_format({"Media": [wav]}) == {"codec": "WAV", "lossless": True}
     assert plex.file_format({"Media": [{"Part": []}, "odd"]}) is None and plex.file_format({}) is None
     monkeypatch.setitem(TRACKS[0], "Media", media[:1])
-    looked = plex.build_catalog(FakePlex(page_size=500), with_formats=True)[0]["tracks"]
+    looked = plex.build_catalog(FakePlex(page_size=500))[0]["tracks"]
     assert looked[0][formats.FORMAT] == {"codec": "MP3", "lossless": False, "kbps": 320}
-    shown = plex.build_catalog(FakePlex(page_size=500))[0]["tracks"]
-    assert not any(formats.FORMAT in t for t in shown)
 
 
 def test_apple_music_formats():
@@ -64,15 +64,13 @@ def test_apple_music_formats():
     music.song("B", "Ripped", kind="Apple Lossless audio file", bitRate=812)
     music.song("C", "Old", kind="MPEG audio file", bitRate=128)
     music.song("D", "Unsaid", kind="Something else", bitRate=128)
-    looked = applemusic.build_catalog(MusicApp(runner=music), with_formats=True)[0]["tracks"]
+    looked = applemusic.build_catalog(MusicApp(runner=music))[0]["tracks"]
     assert [t.get(formats.FORMAT) for t in looked] == [
         {"codec": "AAC", "lossless": False, "kbps": 256},
         {"codec": "ALAC", "lossless": True},
         {"codec": "MP3", "lossless": False, "kbps": 128},
         None,
     ]
-    applemusic.build_catalog(MusicApp(runner=music))
-    assert "kind" not in music.calls[-1][1]["columns"]  # a show doesn't ask for it
 
 
 def test_folder_formats():
@@ -118,7 +116,5 @@ def test_subsonic_formats(monkeypatch):
     monkeypatch.setattr(subsonic, "_albums", lambda c, f: [])
     monkeypatch.setattr(subsonic, "_artist_ids", lambda c, f: {})
     monkeypatch.setattr(subsonic, "_songs", lambda c, f: iter([dict(song)]))
-    [looked] = subsonic.build_catalog(Server(), with_formats=True)[0]["tracks"]
+    [looked] = subsonic.build_catalog(Server())[0]["tracks"]
     assert looked[formats.FORMAT] == {"codec": "MP3", "lossless": False, "kbps": 256}
-    [shown] = subsonic.build_catalog(Server())[0]["tracks"]
-    assert formats.FORMAT not in shown

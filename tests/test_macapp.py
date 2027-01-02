@@ -144,7 +144,7 @@ def test_the_app_bundle_is_put_together(tmp_path):
     resources = app / "Contents" / "Resources"
     assert (resources / "LICENSE").read_text().lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
     assert (resources / "NOTICES.txt").read_text() == "notices"
-    assert info["NSHumanReadableCopyright"] == f"{radiobooth.__copyright__} GNU GPL v3 or later."
+    assert info["NSHumanReadableCopyright"] == f"{radiobooth.__copyright__}. GNU GPL v3 or later."
 
 
 def load_notices():
@@ -250,7 +250,7 @@ def test_notices_name_the_holder_the_version_source_and_python(notices):
     assert "/engineer/tree/abc123\n" in notices.render(
         "0.3.0", "abc123", ff, "3.13.9"
     )  # a build, not a release
-    assert "Thomas Bohmbach, Jr. GNU GPL v3 or later." in version_info.render("0.3.0")
+    assert "Radio Booth LLC. GNU GPL v3 or later." in version_info.render("0.3.0")
     notices.python_license = lambda: (_ for _ in ()).throw(SystemExit("no license"))
     with pytest.raises(SystemExit):
         notices.render("0.3.0", ffmpeg=ff, python_version="3.13.9")

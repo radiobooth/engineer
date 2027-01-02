@@ -139,7 +139,7 @@ def test_versions_agree():
 def test_license_shows_the_gpl(capsys):
     assert cli.main(["license"]) == 0
     out = capsys.readouterr().out
-    assert "Thomas Bohmbach, Jr." in out and "NO WARRANTY" in out and "GNU GENERAL PUBLIC LICENSE" in out
+    assert "Radio Booth LLC" in out and "NO WARRANTY" in out and "GNU GENERAL PUBLIC LICENSE" in out
 
 
 def test_license_inside_the_app_says_it_once(tmp_path, monkeypatch, capsys):

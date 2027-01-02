@@ -13,7 +13,9 @@ iCloud Music Library: a playlist that takes a file just added to the library can
 later, until iCloud has the new file. And one made while a file in it is still uploading can take hours to
 reach the listener's other devices, where one made after the upload takes minutes (a tester's Mac, macOS
 27.3.1: an upload took about two minutes). So the breaks go into the library first, the playlist is made once
-iCloud has them all, and it's checked once more after that and filled again if it came out short.
+iCloud has them all, and it's checked once more after that and filled again if it came out short. When the
+uploads take too long to wait for, the playlist is made anyway and noted, and `unstick` gets it going once
+they're done: left alone, it might never reach the other devices.
 """
 
 from __future__ import annotations
@@ -47,6 +49,7 @@ log = logging.getLogger(__name__)
 SETTLE_S = 20  # seconds between adding breaks and making the playlist, and again before checking it
 UPLOAD_S = 600  # the longest to wait for iCloud to have a show's breaks before making its playlist anyway
 POLL_S = 10  # seconds between looks at whether it has them
+UNSTICK_S = 3 * 24 * 3600  # how long to keep looking for a slow upload to finish, for `unstick`
 FILLS = 2  # times a playlist that came out short is filled again
 
 
@@ -81,38 +84,48 @@ def _note(
     breaks: dict[str, str],
     *,
     failed: bool = False,
+    uploading: float | None = None,
 ) -> None:
     """Note beside the breaks which show and playlist they are, and their persistent IDs (id -> file name).
-    `failed`: a try that failed and couldn't take out what it put in (the next delivery does, see _tidy)."""
+    `failed`: a try that failed and couldn't take out what it put in (the next delivery does, see _tidy).
+    `uploading`: the playlist was made (at this time.time()) with breaks still uploading (see unstick)."""
     note = {"show_id": show_id, "playlist_key": playlist_id, "title": title, "breaks": breaks}
     if failed:
         note["failed"] = True
+    if uploading is not None:
+        note["uploading"] = uploading
+    _save_note(folder, note)
+
+
+def _save_note(folder: Path, note: dict) -> None:
     part = folder / f"{NOTE}.part"  # whole or not at all: a catalog read meanwhile never sees half of it
     part.write_text(json.dumps(note), encoding="utf-8")
     os.replace(part, folder / NOTE)
 
 
-def _wait_for_icloud(app: MusicApp, breaks: list[str], settle: float, sleep) -> None:
-    """Wait until iCloud Music Library has these breaks, `settle` seconds at least and about UPLOAD_S at most.
+def _wait_for_icloud(app: MusicApp, breaks: list[str], settle: float, sleep) -> bool:
+    """Wait until iCloud Music Library has these breaks, `settle` seconds at least and about UPLOAD_S at most
+    (False when it still doesn't have them all then).
     With iCloud Music Library off there's nothing to wait for. Not being able to tell never fails a show."""
     sleep(settle)
     try:
         if not breaks or not app.in_cloud():
-            return
+            return True
         waited = settle
         while left := app.uploading(breaks):
             if waited >= UPLOAD_S:
                 log.warning(
                     "iCloud Music Library still doesn't have %d of the show's breaks after %d minutes: making"
-                    " the playlist anyway. It may take a while to reach other devices.",
+                    " the playlist anyway. It reaches other devices once they're uploaded.",
                     left,
                     waited // 60,
                 )
-                return
+                return False
             sleep(POLL_S)
             waited += POLL_S
     except MusicError as e:
         log.warning("Couldn't check whether iCloud Music Library has the show's breaks: %s", e)
+    return True
 
 
 def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str, settle: float, sleep):
@@ -143,13 +156,13 @@ def _put_in(app: MusicApp, package: dict, folder: Path, names: dict, title: str,
             raise MusicError(f"Couldn't write in {folder}: {e.strerror or e}") from None
     if lost := sorted(bid for bid, pid in found.items() if not pid):
         raise MusicError(f"The Music app didn't add breaks {lost} from {folder} to its library.")
-    if settle:
-        _wait_for_icloud(app, list(breaks), settle, sleep)
+    uploaded = _wait_for_icloud(app, list(breaks), settle, sleep) if settle else True
     wanted = [found[i["id"]] if i["type"] == "break" else str(i["track_id"]) for i in package["items"]]
     # Made empty and noted before it's filled: a playlist an error cuts short is still found.
     key, made_title = app.make_playlist(title)
     with contextlib.suppress(OSError):  # without its id the playlist is found by name
-        _note(folder, package["show_id"], key, made_title, breaks)
+        uploading = None if uploaded else time.time()
+        _note(folder, package["show_id"], key, made_title, breaks, uploading=uploading)
     missing = app.fill_playlist(key, wanted)
     if lost := sorted(set(breaks) & set(missing)):
         raise MusicError(f"The Music app lost {len(lost)} of the show's breaks before the playlist was made.")
@@ -311,6 +324,61 @@ def _tidy(app: MusicApp, dest_root: Path, skip: Path) -> None:
             show = find_show(app, dest_root, str(note.get("show_id") or ""), folder=f, any_playlist=True)
             _take_out(app, show)
             shutil.rmtree(f)
+
+
+def unstick(app: MusicApp, dest_root: Path, *, sleep=time.sleep, now=time.time) -> list[str]:
+    """Get playlists made before their breaks had uploaded going, now that they have: the titles of those.
+
+    Such a playlist can stay off the listener's other devices for good, until something in it is edited (a
+    tester's Mac: adding a song had it there at once). So its first track is added at the end, and taken out
+    again a little later: gentler than making the playlist again, which could stop it playing. What was added
+    is noted first, so closing Radio Booth in between never leaves it there. Never opens the Music app."""
+    waiting = []
+    try:
+        folders = list(dest_root.iterdir())
+    except OSError:
+        return []
+    for f in folders:
+        if SHOW_FOLDER.match(f.name):
+            note = _read_note(f)
+            if isinstance(note.get("uploading"), int | float):
+                waiting.append((f, note))
+    if not waiting or not app.running():
+        return []
+    done = []
+    for folder, note in waiting:
+        try:
+            if now() - note["uploading"] < UNSTICK_S:
+                if app.uploading([str(b) for b in note.get("breaks") or {}]):
+                    continue
+                if _nudge(app, folder, note, sleep):
+                    done.append(str(note.get("title") or folder.name))
+        except MusicNotFound:
+            pass  # the listener deleted the playlist: nothing to get going
+        for k in ("uploading", "nudge"):
+            note.pop(k, None)
+        with contextlib.suppress(OSError):  # removed meanwhile
+            _save_note(folder, note)
+    return done
+
+
+def _nudge(app: MusicApp, folder: Path, note: dict, sleep) -> bool:
+    """Add a show's first track at the end of its playlist and take it out again. False: nothing to add."""
+    key = str(note.get("playlist_key") or "")
+    nudge = note.get("nudge")
+    if not nudge:  # else one cut short: only its track to take out
+        got = app.playlist(key) if key else None
+        if not got or not got[1]:
+            return False
+        nudge = note["nudge"] = {"track": str(got[1][0]["id"]), "length": len(got[1])}
+        try:
+            _save_note(folder, note)
+        except OSError:
+            return False  # removed meanwhile, or can't be noted
+        app.add_last(key, nudge["track"])
+        sleep(SETTLE_S)
+    app.drop_last(key, nudge["track"], nudge["length"])
+    return True
 
 
 def refresh(app: MusicApp, library: str | None = None) -> None:

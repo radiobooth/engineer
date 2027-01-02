@@ -242,6 +242,26 @@ const OPS = {
       return track === null ? 'removed' : norm(track.cloudStatus());
     });
   },
+  running: function (Music, args) {
+    return Music.running();  // asking anything else would open Music
+  },
+  add_last: function (Music, args) {
+    const playlist = playlistById(Music, args.id);
+    const track = trackById(library(Music), args.track);
+    if (playlist === null || track === null) return {error: 'not_found'};
+    Music.duplicate(track, {to: playlist});
+    return true;
+  },
+  drop_last: function (Music, args) {
+    // Only what add_last put there: this track, last, in a playlist exactly one longer than it was.
+    const playlist = playlistById(Music, args.id);
+    if (playlist === null) return {error: 'not_found'};
+    if (playlist.tracks.length !== args.length + 1) return false;
+    const last = playlist.tracks[args.length];
+    if (last.persistentID() !== args.track) return false;
+    Music.delete(last);  // out of the playlist: the library keeps it
+    return true;
+  },
   delete_tracks: function (Music, args) {
     const lib = library(Music);
     let gone = 0;
@@ -482,6 +502,19 @@ class MusicApp:
         if not isinstance(out, list) or len(out) != len(ids):
             raise MusicUnreadable("The Music app sent an answer Radio Booth couldn't read (cloud_status).")
         return sum(1 for s in out if _norm(s) in UPLOADING)
+
+    def running(self) -> bool:
+        """Whether the Music app is open (asking doesn't open it)."""
+        return self.call("running") is True
+
+    def add_last(self, playlist_id: str, track: str) -> None:
+        """Put a track from the library at the end of a playlist."""
+        self.call("add_last", id=playlist_id, track=track)
+
+    def drop_last(self, playlist_id: str, track: str, length: int) -> bool:
+        """Take out what `add_last` put at the end of a playlist that had `length` tracks (never out of the
+        library). False, leaving it alone, when the playlist has changed since."""
+        return self.call("drop_last", id=playlist_id, track=track, length=length) is True
 
     def delete_tracks(self, ids: list[str]) -> int:
         """Take these tracks out of the library (only ever Radio Booth's own breaks)."""

@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import radiobooth
 from radiobooth import autostart, cli, macapp
 
 
@@ -143,9 +144,7 @@ def test_the_app_bundle_is_put_together(tmp_path):
     resources = app / "Contents" / "Resources"
     assert (resources / "LICENSE").read_text().lstrip().startswith("GNU GENERAL PUBLIC LICENSE")
     assert (resources / "NOTICES.txt").read_text() == "notices"
-    assert (
-        info["NSHumanReadableCopyright"] == "Copyright \u00a9 2026 Thomas Bohmbach, Jr. GNU GPL v3 or later."
-    )
+    assert info["NSHumanReadableCopyright"] == f"{radiobooth.__copyright__} GNU GPL v3 or later."
 
 
 def load_notices():
@@ -234,15 +233,20 @@ def ffmpeg(notices, libs, flags, license="LGPL version 3 or later"):
     return notices.FFmpeg("9.0.2", license, frozenset(flags), tuple(libs))
 
 
+def test_the_readme_has_the_apps_copyright_line():
+    readme = (Path(__file__).parent.parent / "README.md").read_text(encoding="utf-8")
+    assert f"\n{radiobooth.__copyright__}\n" in readme
+
+
 def test_notices_name_the_holder_the_version_source_and_python(notices):
     _, version_info = load_notices()
     ff = ffmpeg(notices, MAC_LIBS, MAC_FLAGS)
     text = notices.render("0.3.0", ffmpeg=ff, python_version="3.13.9", plat="darwin")
-    assert text.startswith("Radio Booth 0.3.0\nCopyright \u00a9 2026 Thomas Bohmbach, Jr.")
+    assert text.startswith(f"Radio Booth 0.3.0\n{radiobooth.__copyright__}")
     assert (
         "radiobooth/engineer/tree/v0.3.0" in text and "== Python 3.13.9 ==" in text and "PSF LICENSE" in text
     )
-    assert "Copyright \u00a9 2026 Thomas Bohmbach, Jr.\n" in text
+    assert f"{radiobooth.__copyright__}\n" in text
     assert "/engineer/tree/abc123\n" in notices.render(
         "0.3.0", "abc123", ff, "3.13.9"
     )  # a build, not a release

@@ -262,7 +262,7 @@ uv run ruff check && uv run ruff format --check
 
 ## License
 
-Copyright © 2026 Thomas Bohmbach, Jr.
+Copyright © 2026-2027 Thomas Bohmbach, Jr.
 
 Booth Engineer is licensed under the GNU General Public License, version 3 or later ([LICENSE](https://github.com/radiobooth/engineer/blob/main/LICENSE)).
 Code published here up to commit 2349c50 (the last before this license change), including every release up

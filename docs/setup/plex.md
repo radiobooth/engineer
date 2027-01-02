@@ -87,10 +87,11 @@ also [get a show on their phone](../getting-started.md#listening-away-from-home)
 
 ## What the DJ knows
 
-Everything in your tags that Plex shows (titles, artists, albums, years, genres, record labels), your
-**star ratings** from Plex, and the work and movement tags of classical recordings, which Radio Booth reads
-from the files themselves. Like every setup, the DJ also knows which of your Radio Booth shows had a song and
-when songs turned up in your library since you started using Radio Booth.
+Everything in your tags that Plex shows (titles, artists, albums, years, genres, record labels), your **star
+ratings** from Plex, and the work and movement tags of classical recordings, which Radio Booth reads from the
+files themselves. It also knows what kind of file each song is (FLAC or MP3, say), so you can ask for a show
+of only your lossless files. Like every setup, the DJ also knows which of your Radio Booth shows had a song
+and when songs turned up in your library since you started using Radio Booth.
 
 ## Sharing with someone at home
 

@@ -39,6 +39,16 @@ TRACK: dict[str, dict] = {
     "composers": _LIST,
     "label": _STRING,
     "duration_ms": {"type": "integer", "minimum": 1},
+    "file_format": {
+        "type": "object",
+        "required": ["codec"],
+        "additionalProperties": False,
+        "properties": {
+            "codec": {"type": "string", "minLength": 1},
+            "lossless": _BOOL,
+            "kbps": {"type": "integer", "minimum": 1},
+        },
+    },
     "added_at": _TIME,
     "play_count": {"type": "integer", "minimum": 0},
     "last_played_at": _TIME,

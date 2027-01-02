@@ -4,6 +4,12 @@ Each release's notes come from its section here (the release workflow refuses a 
 for listeners: what they'll notice, in plain words. Newest first. Keep each change one `- ` bullet (wrapped
 lines indented): that's what Radio Booth's page shows under "What's new".
 
+## 0.6.6
+
+- **Shows from only your best files.** Ask for a show of only your FLACs, only lossless files, or nothing under
+  256 kbps, and the DJ picks from those. For that, Radio Booth now sends what kind of file each song is along
+  with its title and artist when you ask for a show. Your music still never leaves your computer.
+
 ## 0.6.5
 
 - **Radio Booth's page on Linux, all the time.** Radio Booth now has its page while it runs in the background on

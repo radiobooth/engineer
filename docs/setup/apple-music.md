@@ -60,10 +60,11 @@ subscription have no file Radio Booth may copy, and the playlist already plays o
 ## What the DJ knows
 
 Everything the Music app knows about a song (titles, artists, albums, years, genres, composers, and classical
-works and movements), and the **star ratings** you gave songs yourself. Like every setup, the DJ also knows
-which of your Radio Booth shows had a song and when songs turned up in your library since you started using
-Radio Booth. Radio Booth never changes your play counts, ratings or anything else in your library besides its
-own playlists and breaks.
+works and movements), and the **star ratings** you gave songs yourself. It also knows what kind of file each
+song is (AAC or Apple Lossless, say), so you can ask for a show of only your lossless files. Like every setup,
+the DJ also knows which of your Radio Booth shows had a song and when songs turned up in your library since
+you started using Radio Booth. Radio Booth never changes your play counts, ratings or anything else in your
+library besides its own playlists and breaks.
 
 ## Sharing with someone at home
 

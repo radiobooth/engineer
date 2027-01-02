@@ -75,9 +75,10 @@ Copies and single files go into `Copies` in your shows folder. Testers can also
 ## What the DJ knows
 
 What's in your files' tags: titles, artists, albums, years, genres, composers, record labels, MusicBrainz ids,
-and classical works and movements. A folder has no star ratings. Like every setup, the DJ also knows which of
-your Radio Booth shows had a song and when songs turned up in your library since you started using Radio
-Booth.
+and classical works and movements. A folder has no star ratings. It also knows what kind of file each song is
+(FLAC or MP3, say), so you can ask for a show of only your lossless files. Like every setup, the DJ also knows
+which of your Radio Booth shows had a song and when songs turned up in your library since you started using
+Radio Booth.
 
 ## Sharing with someone at home
 

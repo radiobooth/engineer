@@ -1,9 +1,9 @@
 """Read a folder of music files into a catalog: the music source for listeners without a music server.
 
 Booth only reads: files are opened read-only, nothing in the music folder is written, moved or renamed.
-What leaves the computer is the catalog (tags only). Paths, file names, sizes and formats never do, and a
-track's id is a keyed hash of its path (the key stays in local settings), so the service can't confirm a
-guessed path.
+What leaves the computer is the catalog (tags, and what kind of audio each file is). Paths, file names
+and sizes never do, and a track's id is a keyed hash of its path (the key stays in local settings), so the
+service can't confirm a guessed path.
 
 A small SQLite index per music folder, next to Booth's settings, remembers each file's size, modification
 time, id and tags, so a rescan only re-reads files that changed. When a file vanishes and one with the same
@@ -493,9 +493,8 @@ def file_format(f: Found) -> dict | None:
     return formats.describe(ext, (tags.get("bitrate") or 0) / 1000, lossless)
 
 
-def tracks_of(files: list[Found], report: Report, with_formats: bool = False) -> list[dict]:
-    """The catalog tracks for the indexed files, noting in the report what was left out and why.
-    `with_formats`: each says its file's format too, for a look at the library, not a show (formats.py)."""
+def tracks_of(files: list[Found], report: Report) -> list[dict]:
+    """The catalog tracks for the indexed files, noting in the report what was left out and why."""
     usable: list[tuple[Found, dict]] = []
     layouts = trusted_layouts(files)
     for f in files:
@@ -540,13 +539,12 @@ def tracks_of(files: list[Found], report: Report, with_formats: bool = False) ->
     for f, t in usable:
         if f.rel in extra:
             continue
+        formats.put(t, file_format(f))
         t, why = catalogs.check_track(t)  # the same check as before upload, so the report matches it
         if t is None:
             report.skipped[f"details the catalog can't hold ({why})"] += 1
             report.note(f"details the catalog can't hold ({why})", f.rel)
             continue
-        if with_formats:
-            formats.put(t, file_format(f))
         kept.append((f, t))
     for f, _ in kept:
         report.coverage.update(f.tags.get("seen", []))
@@ -602,7 +600,7 @@ def build_catalog(
 def indexed_catalog(folder: str | Path, name: str, key: bytes, home: Path) -> dict:
     """The catalog as the index has it now, without looking through the folder: for a collection check
     (lookup.py), which mustn't hold up a show's read (or show a read on Booth's page) for a folder that the
-    app's own reads keep up to date. Its tracks say their files' formats (formats.py)."""
+    app's own reads keep up to date."""
     folder = music_root(folder)
     index = open_index(folder, key, home)
     try:
@@ -613,5 +611,5 @@ def indexed_catalog(folder: str | Path, name: str, key: bytes, home: Path) -> di
         "protocol": "radiobooth/catalog@0",
         "generated_at": history.stamp(),
         "source": {"kind": "folder", "library": name},
-        "tracks": tracks_of(files, Report(), with_formats=True),
+        "tracks": tracks_of(files, Report()),
     }
